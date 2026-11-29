@@ -44,6 +44,7 @@ var (
 	errCasdoorInvalidInput  = errors.New("casdoor/invalid-input")
 	errCasdoorUnauthorized  = errors.New("casdoor/unauthorized")
 	errCasdoorMfaSession    = errors.New("casdoor/mfa-session")
+	errCasdoorRateLimited   = errors.New("casdoor/rate-limited")
 	errCasdoorOther         = errors.New("casdoor/other")
 )
 
@@ -72,6 +73,7 @@ func normalizeCasdoorErr(err error) error {
 	add(flags&infrastructure.CasdoorErrFlagInvalidInput != 0, errCasdoorInvalidInput)
 	add(flags&infrastructure.CasdoorErrFlagUnauthorized != 0, errCasdoorUnauthorized)
 	add(flags&infrastructure.CasdoorErrFlagMfaSession != 0, errCasdoorMfaSession)
+	add(flags&infrastructure.CasdoorErrFlagRateLimited != 0, errCasdoorRateLimited)
 	if len(kinds) == 0 {
 		return errCasdoorOther
 	}

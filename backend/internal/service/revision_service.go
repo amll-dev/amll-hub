@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +25,7 @@ type RevisionService struct {
 	commentRepo  *repository.CommentRepo
 	audioRepo    *repository.AudioRepo
 	files        *FileService
+	versions     *FileVersionService
 	github       *GitHubService
 	viewers      *ViewerService
 	validate     *ValidateService
@@ -63,6 +63,7 @@ func NewRevisionService(
 		commentRepo: commentRepo,
 		audioRepo:   audioRepo,
 		files:       files,
+		versions:    NewFileVersionService(db, repository.NewFileVersionRepo(db), files),
 		github:      github,
 		viewers:     viewers,
 		db:          db,
@@ -135,8 +136,12 @@ func (s *RevisionService) saveWithRevision(
 		return err
 	}
 
-	// 先落对象存储
-	key, err := s.files.UploadRevisionTTML(ctx, sub.FileName, prepared)
+	// 修订版作为独立版本保存，不覆盖任何历史文件
+	nextNo, err := s.versions.NextVersionNo(ctx, sub.ID)
+	if err != nil {
+		return err
+	}
+	key, err := s.files.UploadRevisionVersionTTML(ctx, sub.ID, nextNo, sub.FileName, prepared)
 	if err != nil {
 		return fmt.Errorf("上传修订版失败: %w", err)
 	}
@@ -185,6 +190,11 @@ func (s *RevisionService) saveWithRevision(
 				ReportMD:     reportMD,
 				Structured:   toJSONObject(in.Structured),
 			}); err != nil {
+				return err
+			}
+			// 修订版作为独立版本记录（标注修订版），待投稿者确认后才切换为当前版本
+			if _, err := s.versions.Add(ctx, tx, sub, nextNo, sub.FileName, key,
+				model.FileVersionKindRevision, reviewerInfo, false); err != nil {
 				return err
 			}
 			return s.postReportToComments(ctx, sub.ID, reviewerInfo, reportMD, comment)
@@ -262,16 +272,13 @@ func (s *RevisionService) saveWithoutRevision(
 
 	switch action {
 	case ActionApprove, ActionReject:
-		// 这两个会触发 GitHub 上传 / 文件删除等外部副作用，必须在事务提交后执行
-		// 先占位记录状态与报告，再由 ReviewService 完成文件搬运；
-		// 上传失败时回滚状态；若 GitHub 已成功但搬运失败，保留状态等待人工修复；报告记录保留。
+		// 这两个动作的外部副作用在事务提交后执行（approve 发布 GitHub，reject 无文件操作）；
+		// 上传失败时回滚状态
 		if err := s.db.WithContext(ctx).Transaction(claim); err != nil {
 			return err
 		}
 		if err := s.applyConclusionSideEffects(ctx, sub, action, user); err != nil {
-			if !errors.Is(err, errSideEffectAfterGithub) {
-				s.revertConclusion(ctx, sub, origStatus)
-			}
+			s.revertConclusion(ctx, sub, origStatus)
 			return err
 		}
 	default:
@@ -287,9 +294,6 @@ func (s *RevisionService) saveWithoutRevision(
 	s.notifyReviewResult(ctx, sub, comment)
 	return nil
 }
-
-// errSideEffectAfterGithub GitHub 上传成功后对象存储搬运失败，不适合回滚状态，需人工检查
-var errSideEffectAfterGithub = errors.New("github upload succeeded but storage move failed")
 
 // conclusionStatus 把审核动作映射为投稿状态
 func conclusionStatus(action string) string {
@@ -312,58 +316,38 @@ func (s *RevisionService) revertConclusion(ctx context.Context, sub *model.Submi
 	revertClaim(ctx, s.subRepo, sub, fromStatus, "revert revision conclusion failed, manual fix required")
 }
 
-// applyConclusionSideEffects 完成 approve/reject 的外部副作用
-// 与 review_service.approve/reject 保持同样的顺序：先推 GitHub，再搬对象存储
+// applyConclusionSideEffects 完成 approve/reject 的外部副作用。
+// 审核通过只把当前选中版本发布到 GitHub；审核不通过只改状态。
+// 两者都不再移动或删除对象存储中的歌词文件。
 func (s *RevisionService) applyConclusionSideEffects(ctx context.Context, sub *model.Submission, action string, user *SubmissionUser) error {
 	if action != ActionApprove {
-		// reject：删除待审核文件（best-effort，失败不影响结论）
-		if err := s.files.Delete(ctx, PendingLyricKey(sub.FileName)); err != nil {
-			logrus.WithFields(logrus.Fields{
-				"submission_id": sub.ID,
-				"error":         err,
-			}).Warn("delete pending lyric on reject failed")
-		}
 		return nil
 	}
 
-	if err := ValidateRepoTTMLFileName(sub.FileName); err != nil {
+	current, err := s.versions.Current(ctx, sub)
+	if err != nil {
+		return err
+	}
+	if err := ValidateRepoTTMLFileName(current.FileName); err != nil {
 		return err
 	}
 
-	reader, err := s.files.Get(ctx, PendingLyricKey(sub.FileName))
+	content, err := s.versions.ReadContent(ctx, current)
 	if err != nil {
 		return fmt.Errorf("读取待审核文件失败: %w", err)
-	}
-	defer func() { _ = reader.Close() }()
-
-	content, err := ReadTTMLLimited(reader, s.files.MaxTTMLSize())
-	if err != nil {
-		return err
 	}
 	prepared, err := PrepareTTML(ctx, s.validate, content, !sub.IsUnrearranged)
 	if err != nil {
 		return err
 	}
 
-	// 正常模式用重排结果覆盖待审核对象，保证对象存储与 GitHub 内容一致
-	if !sub.IsUnrearranged {
-		if err := s.files.UploadTTML(ctx, sub.FileName, prepared); err != nil {
-			return fmt.Errorf("保存重排歌词失败: %w", err)
-		}
-	}
-
-	if err := s.github.UploadFile(ctx, sub.FileName, bytes.NewReader(prepared), user.Name); err != nil {
+	if err := s.github.UploadFile(ctx, current.FileName, bytes.NewReader(prepared), user.Name); err != nil {
 		logrus.WithFields(logrus.Fields{
 			"submission_id": sub.ID,
-			"file":          sub.FileName,
+			"file":          current.FileName,
 			"error":         err,
 		}).Error("github upload failed on approve")
 		return fmt.Errorf("上传 GitHub 失败: %w", err)
-	}
-
-	if err := s.files.Move(ctx, PendingLyricKey(sub.FileName), ApprovedLyricKey(sub.FileName)); err != nil {
-		// GitHub 已成功，保留结论状态等待人工修复
-		return fmt.Errorf("%w: %v", errSideEffectAfterGithub, err)
 	}
 	return nil
 }
@@ -409,10 +393,6 @@ func (s *RevisionService) AdoptRevision(ctx context.Context, user *SubmissionUse
 	if err != nil {
 		return err
 	}
-	revFileKey, err = s.files.UploadRevisionTTML(ctx, sub.FileName, prepared)
-	if err != nil {
-		return fmt.Errorf("保存修订版失败: %w", err)
-	}
 
 	now := time.Now()
 	// 修订版快照：清空字段前先留一份，推 GitHub 失败时 revertAdopt 要靠它恢复
@@ -443,15 +423,13 @@ func (s *RevisionService) AdoptRevision(ctx context.Context, user *SubmissionUse
 		return fmt.Errorf("上传 GitHub 失败: %w", err)
 	}
 
-	// 修订版晋升为正式文件，待审核区的原始文件清理掉
-	if err := s.files.Move(ctx, revFileKey, ApprovedLyricKey(sub.FileName)); err != nil {
-		return fmt.Errorf("移动修订版到正式目录失败（GitHub 已上传，需人工检查）: %w", err)
-	}
-	if err := s.files.Delete(ctx, PendingLyricKey(sub.FileName)); err != nil {
+	// 采纳修订版：把它设为投稿当前版本，历史文件全部保留，不移动/删除
+	adopter := model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar}
+	if _, err := s.versions.EnsureRevisionVersion(ctx, sub, revFileKey, sub.FileName, adopter); err != nil {
 		logrus.WithFields(logrus.Fields{
 			"submission_id": sub.ID,
 			"error":         err,
-		}).Warn("delete original pending lyric after adopt failed")
+		}).Warn("switch current version to adopted revision failed")
 	}
 
 	// 采纳记录进审核历史：操作者是投稿者本人
@@ -632,15 +610,16 @@ func (s *RevisionService) buildEditorContext(ctx context.Context, sub *model.Sub
 	if sub.FileName == "" {
 		return nil, ErrMissingFile
 	}
-	reader, err := s.files.Get(ctx, PendingLyricKey(sub.FileName))
+	// 编辑器加载当前选中的歌词版本
+	current, err := s.versions.Current(ctx, sub)
 	if err != nil {
-		return nil, ErrFileNotFound
+		return nil, err
 	}
-	defer reader.Close()
-	raw, err := readAllString(reader)
+	rawBytes, err := s.versions.ReadContent(ctx, current)
 	if err != nil {
-		return nil, fmt.Errorf("read ttml: %w", err)
+		return nil, err
 	}
+	raw := string(rawBytes)
 
 	audios, err := s.audioRepo.ListBySubmissionID(ctx, sub.ID)
 	if err != nil {
@@ -653,7 +632,7 @@ func (s *RevisionService) buildEditorContext(ctx context.Context, sub *model.Sub
 	}
 	return &EditorContext{
 		TTML:        raw,
-		FileName:    sub.FileName,
+		FileName:    current.FileName,
 		Audios:      audios,
 		NcmIDs:      mergePlatformIDs(sub.NcmID, extractPlatformIDs(map[string]any(sub.Metadata), "ncm_music_id")),
 		QqIDs:       mergePlatformIDs(sub.QqID, extractPlatformIDs(map[string]any(sub.Metadata), "qq_music_id")),
@@ -799,15 +778,6 @@ func toJSONObject(m map[string]any) model.JSONObject {
 		return model.JSONObject{}
 	}
 	return model.JSONObject(m)
-}
-
-// readAllString 读完整个 reader 并转成字符串
-func readAllString(r io.Reader) (string, error) {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
 }
 
 // SetPetitionSync 注入请愿状态同步

@@ -315,6 +315,112 @@ func (h *SubmissionHandler) GetTtml(c *gin.Context) {
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
 }
 
+// ListVersions GET /api/v1/submissions/:id/versions
+// 返回投稿的歌词文件版本列表
+func (h *SubmissionHandler) ListVersions(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		pkg.Unauthorized(c)
+		return
+	}
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		pkg.BadRequest(c, "无效的 id")
+		return
+	}
+
+	isReviewer := false
+	if h.reviewerCache != nil {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	result, err := h.svc.ListVersions(ctx, user, id, isReviewer)
+	if err != nil {
+		writeSubmissionErr(c, err)
+		return
+	}
+	pkg.OK(c, result)
+}
+
+// SetCurrentVersion PUT /api/v1/submissions/:id/versions/current
+// 切换投稿当前选中的歌词版本
+func (h *SubmissionHandler) SetCurrentVersion(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		pkg.Unauthorized(c)
+		return
+	}
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		pkg.BadRequest(c, "无效的 id")
+		return
+	}
+
+	var req struct {
+		VersionID int64 `json:"versionId" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		pkg.BadRequest(c, "参数错误")
+		return
+	}
+
+	isReviewer := false
+	if h.reviewerCache != nil {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	if err := h.svc.SetCurrentVersion(ctx, user, id, req.VersionID, isReviewer); err != nil {
+		writeSubmissionErr(c, err)
+		return
+	}
+	pkg.OKWithMsg(c, nil, "已切换歌词版本")
+}
+
+// GetVersionTtml GET /api/v1/submissions/:id/versions/:versionId/ttml
+// 返回指定版本的 TTML 纯文本内容
+func (h *SubmissionHandler) GetVersionTtml(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		pkg.Unauthorized(c)
+		return
+	}
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		pkg.BadRequest(c, "无效的 id")
+		return
+	}
+	versionID, err := strconv.ParseInt(c.Param("versionId"), 10, 64)
+	if err != nil || versionID <= 0 {
+		pkg.BadRequest(c, "无效的版本 id")
+		return
+	}
+
+	isReviewer := false
+	if h.reviewerCache != nil {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	content, err := h.svc.GetVersionContent(ctx, user, id, versionID, isReviewer)
+	if err != nil {
+		writeSubmissionErr(c, err)
+		return
+	}
+
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
+}
+
 // currentUser 从 gin.Context 提取登录用户信息
 func currentUser(c *gin.Context) *service.SubmissionUser {
 	nameStr := middleware.GetUserName(c)

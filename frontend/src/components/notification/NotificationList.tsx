@@ -26,11 +26,14 @@ export function NotificationList({
   loading,
   onRead,
   onDelete,
+  /** 空状态直角边框 */
+  squareEmptyState = false,
 }: {
   items: Message[];
   loading?: boolean;
   onRead: (m: Message) => void;
   onDelete: (m: Message) => void;
+  squareEmptyState?: boolean;
 }) {
   if (loading) {
     return (
@@ -42,7 +45,7 @@ export function NotificationList({
     );
   }
   if (items.length === 0) {
-    return <EmptyState icon={Inbox} title="暂无消息" size="sm" />;
+    return <EmptyState icon={Inbox} title="暂无消息" size="sm" square={squareEmptyState} />;
   }
   return (
     <div className="divide-y divide-line/60">

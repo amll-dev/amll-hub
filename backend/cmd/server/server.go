@@ -329,7 +329,7 @@ func Run() {
 
 	// 4.3 启动投稿自动拒绝任务
 	autoRejectJob := job.NewAutoRejectJob(
-		db, subRepo, historyRepo, fileSvc, viewerSvc,
+		db, subRepo, historyRepo, viewerSvc,
 		cfg.Submission.AutoRejectAfter, cfg.Submission.AutoRejectInterval,
 	)
 	autoRejectJob.SetNotifier(notifSvc) // T4 触发点

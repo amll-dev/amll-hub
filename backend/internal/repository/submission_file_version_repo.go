@@ -1,0 +1,70 @@
+package repository
+
+import (
+	"context"
+
+	"gorm.io/gorm"
+
+	"github.com/amll-dev/amll-hub/backend/internal/model"
+)
+
+// FileVersionRepo 投稿歌词文件版本仓储
+type FileVersionRepo struct {
+	db *gorm.DB
+}
+
+// NewFileVersionRepo 创建文件版本仓储
+func NewFileVersionRepo(db *gorm.DB) *FileVersionRepo {
+	return &FileVersionRepo{db: db}
+}
+
+// Create 新增版本记录
+func (r *FileVersionRepo) Create(ctx context.Context, tx *gorm.DB, v *model.SubmissionFileVersion) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+	return db.WithContext(ctx).Create(v).Error
+}
+
+// ListBySubmission 按版本号升序返回投稿的全部版本
+func (r *FileVersionRepo) ListBySubmission(ctx context.Context, submissionID int64) ([]model.SubmissionFileVersion, error) {
+	items := make([]model.SubmissionFileVersion, 0, 8)
+	err := r.db.WithContext(ctx).
+		Where("submission_id = ?", submissionID).
+		Order("version_no ASC").
+		Find(&items).Error
+	return items, err
+}
+
+// GetByID 按 id 查询版本
+func (r *FileVersionRepo) GetByID(ctx context.Context, id int64) (*model.SubmissionFileVersion, error) {
+	var v model.SubmissionFileVersion
+	if err := r.db.WithContext(ctx).First(&v, id).Error; err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// GetByObjectKey 按对象 key 查询版本（用于定位审核员修订版对应的版本记录）
+func (r *FileVersionRepo) GetByObjectKey(ctx context.Context, submissionID int64, objectKey string) (*model.SubmissionFileVersion, error) {
+	var v model.SubmissionFileVersion
+	err := r.db.WithContext(ctx).
+		Where("submission_id = ? AND object_key = ?", submissionID, objectKey).
+		First(&v).Error
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// NextVersionNo 返回投稿的下一个版本号
+func (r *FileVersionRepo) NextVersionNo(ctx context.Context, submissionID int64) (int, error) {
+	var maxNo int
+	err := r.db.WithContext(ctx).
+		Model(&model.SubmissionFileVersion{}).
+		Where("submission_id = ?", submissionID).
+		Select("COALESCE(MAX(version_no), 0)").
+		Scan(&maxNo).Error
+	return maxNo + 1, err
+}

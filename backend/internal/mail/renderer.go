@@ -210,7 +210,40 @@ type PetitionParams struct {
 	DetailURL       string
 	SiteURL         string
 	LogoURL         string
+	Label           string // 状态徽章文案
+	ButtonText      string
+	Accent          string // 状态主色
+	BadgeBG         string
+	BadgeFG         string
 	Year            int
+}
+
+// petitionStyle 请愿通知各状态的徽章、配色与按钮文案
+type petitionStyle struct {
+	Label   string
+	Button  string
+	Accent  string
+	BadgeBG string
+	BadgeFG string
+}
+
+var petitionStyles = map[string]petitionStyle{
+	"completed": {
+		Label:   "已完成",
+		Button:  "查看请愿",
+		Accent:  "#e0303f",
+		BadgeBG: "#fbe7e9",
+		BadgeFG: "#e0303f",
+	},
+}
+
+// defaultPetitionStyle linked（已有人投稿）状态的样式
+var defaultPetitionStyle = petitionStyle{
+	Label:   "有新投稿",
+	Button:  "查看请愿",
+	Accent:  "#e0303f",
+	BadgeBG: "#fbe7e9",
+	BadgeFG: "#e0303f",
 }
 
 // RenderReviewResult 渲染审核结果邮件
@@ -326,6 +359,16 @@ func (r *Renderer) RenderAnnouncement(p AnnouncementParams) (string, string, str
 
 // RenderPetition 渲染歌词请愿通知邮件
 func (r *Renderer) RenderPetition(p PetitionParams) (string, string, string, error) {
+	st, ok := petitionStyles[p.Kind]
+	if !ok {
+		st = defaultPetitionStyle
+	}
+	p.Label = firstNonEmpty(p.Label, st.Label)
+	p.ButtonText = firstNonEmpty(p.ButtonText, st.Button)
+	p.Accent = st.Accent
+	p.BadgeBG = st.BadgeBG
+	p.BadgeFG = st.BadgeFG
+
 	switch p.Kind {
 	case "completed":
 		p.Subject = firstNonEmpty(p.Subject, subjectPrefix+"你请愿的《"+p.SongName+"》歌词已完成")

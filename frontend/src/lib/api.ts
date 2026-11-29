@@ -50,6 +50,7 @@ import type {
   Stats,
   SubmissionComment,
   SubmissionDetail,
+  SubmissionFileVersionList,
   SubmissionListResult,
   SubmissionType,
   UserActivity,
@@ -1198,6 +1199,36 @@ export const api = {
   async getSubmissionTtml(id: number): Promise<string> {
     const token = getToken();
     const res = await fetch(`${API_BASE}/api/v1/submissions/${id}/ttml`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (res.status === 401) {
+      clearAuth();
+      window.dispatchEvent(new Event('auth:unauthorized'));
+      throw new Error('登录已失效');
+    }
+    if (!res.ok) {
+      throw new Error(`获取 TTML 失败：HTTP ${res.status}`);
+    }
+    return res.text();
+  },
+
+  /** 投稿歌词文件版本列表 GET /api/v1/submissions/:id/versions */
+  getSubmissionVersions(id: number): Promise<SubmissionFileVersionList> {
+    return request<SubmissionFileVersionList>(`/api/v1/submissions/${id}/versions`);
+  },
+
+  /** 切换当前歌词版本 PUT /api/v1/submissions/:id/versions/current */
+  setSubmissionVersion(id: number, versionId: number): Promise<void> {
+    return request<void>(`/api/v1/submissions/${id}/versions/current`, {
+      method: 'PUT',
+      body: JSON.stringify({ versionId }),
+    });
+  },
+
+  /** 读取指定版本 TTML 纯文本 GET /api/v1/submissions/:id/versions/:versionId/ttml */
+  async getSubmissionVersionTtml(id: number, versionId: number): Promise<string> {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/api/v1/submissions/${id}/versions/${versionId}/ttml`, {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
     if (res.status === 401) {

@@ -99,18 +99,20 @@ export function DetailTopBar({
     <header className="sticky top-0 z-50 border-b border-line bg-card/80 backdrop-blur-xl">
       <div className="flex h-16 items-center justify-between px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="relative flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <Link to="/">
               <img src="/logo.png" alt="AMLL-Hub" className="h-8 w-8 rounded-md object-contain" />
             </Link>
-            <span className="text-lg font-bold tracking-tight text-foreground">
-              AMLL Hub {pageTitle}
-            </span>
+            <div className="relative">
+              <span className="text-lg font-bold tracking-tight text-foreground">
+                AMLL Hub {pageTitle}
+              </span>
+              <span className="absolute inset-x-0 top-full mt-0.5 whitespace-nowrap text-center text-[11px] leading-none text-ink-3">
+                测试版本，不代表最终品质
+              </span>
+            </div>
             <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-500">
               测试版
-            </span>
-            <span className="absolute inset-x-0 top-full mt-0.5 whitespace-nowrap text-center text-[11px] leading-none text-ink-3">
-              测试版本，不代表最终品质
             </span>
           </div>
           <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />

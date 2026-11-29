@@ -86,6 +86,7 @@ export function NotificationPanel({
           loading={isPending}
           onRead={handleRead}
           onDelete={(m) => del.mutate(m.id)}
+          squareEmptyState
         />
       </div>
 

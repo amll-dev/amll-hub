@@ -18,7 +18,6 @@ type AutoRejectJob struct {
 	db          *gorm.DB
 	subRepo     *repository.SubmissionRepo
 	historyRepo *repository.ReviewHistoryRepo
-	files       *service.FileService
 	viewers     *service.ViewerService
 	notifier    service.Notifier
 	after       time.Duration
@@ -35,7 +34,6 @@ func NewAutoRejectJob(
 	db *gorm.DB,
 	subRepo *repository.SubmissionRepo,
 	historyRepo *repository.ReviewHistoryRepo,
-	files *service.FileService,
 	viewers *service.ViewerService,
 	after, interval time.Duration,
 ) *AutoRejectJob {
@@ -49,7 +47,6 @@ func NewAutoRejectJob(
 		db:          db,
 		subRepo:     subRepo,
 		historyRepo: historyRepo,
-		files:       files,
 		viewers:     viewers,
 		after:       after,
 		interval:    interval,
@@ -112,18 +109,8 @@ func (j *AutoRejectJob) runOnce(ctx context.Context) {
 
 	logrus.WithField("count", len(affected)).Info("auto-reject: marked submissions as rejected")
 
-	// 删除对象存储中的待审核文件 + 通知状态变更
+	// 只迁移状态并通知，不删除任何歌词文件（历史版本全部保留）
 	for i := range affected {
-		fileName := affected[i].FileName
-		if fileName != "" {
-			if err := j.files.Delete(ctx, service.PendingLyricKey(fileName)); err != nil {
-				logrus.WithFields(logrus.Fields{
-					"submission_id": affected[i].ID,
-					"file":          fileName,
-					"error":         err,
-				}).Warn("auto-reject: delete file failed")
-			}
-		}
 		if j.viewers != nil {
 			_ = j.viewers.NotifySubmissionChanged(ctx, affected[i].ID)
 		}

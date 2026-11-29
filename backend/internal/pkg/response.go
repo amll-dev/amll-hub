@@ -18,7 +18,7 @@ func OK(c *gin.Context, data any) {
 	c.JSON(http.StatusOK, Response{
 		Code:    http.StatusOK,
 		Message: "success",
-		Data:    data,
+		Data:    NormalizeResourceURLs(data),
 	})
 }
 
@@ -27,7 +27,7 @@ func OKWithMsg(c *gin.Context, data any, message string) {
 	c.JSON(http.StatusOK, Response{
 		Code:    http.StatusOK,
 		Message: message,
-		Data:    data,
+		Data:    NormalizeResourceURLs(data),
 	})
 }
 

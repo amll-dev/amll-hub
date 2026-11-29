@@ -436,6 +436,7 @@ const (
 	CasdoorErrFlagInvalidInput  CasdoorErrFlag = 1 << 8  // 其它输入格式非法
 	CasdoorErrFlagUnauthorized  CasdoorErrFlag = 1 << 9  // Unauthorized operation
 	CasdoorErrFlagMfaSession    CasdoorErrFlag = 1 << 10 // MFA 会话丢失 / 未登录
+	CasdoorErrFlagRateLimited   CasdoorErrFlag = 1 << 11 // 发码 / 请求频率超限
 )
 
 // ClassifyCasdoorErr 把 Casdoor 上游错误归一成语义类别。
@@ -526,6 +527,11 @@ func ClassifyCasdoorErr(err error) CasdoorErrFlag {
 	if hasAny("unknown authentication type", "expired user session", "please sign in first") {
 		flags |= CasdoorErrFlagMfaSession
 	}
+	// Casdoor 对同一收件地址的发码有 60 秒限制，文案是
+	// "you can only send one code in 60s"，没有业务码可判断
+	if hasAny("you can only send one code", "too many requests", "rate limit", "发送过于频繁") {
+		flags |= CasdoorErrFlagRateLimited
+	}
 	if hasAny("phone number is invalid", "invalid in your region") ||
 		(strings.Contains(msg, "phone") && hasAny("invalid", "format")) {
 		flags |= CasdoorErrFlagInvalidPhone
@@ -603,7 +609,9 @@ func (c *CasdoorClient) LoginWithPassword(ctx context.Context, username, passwor
 	// 登录是高频路径，且带账号标识；正常流程不需要日志留痕
 	logrus.WithField("username", username).Debug("casdoor /api/login (password) request")
 
-	cr, cookies, err := c.doWithBasicAuthAndCookies(ctx, "POST", "/api/login", bytes.NewReader(jsonBody), "application/json", meta)
+	// 不能带 Basic Auth：Casdoor 会把带应用凭据的请求当成无浏览器会话的 API 调用，
+	// 跳过会话持久化（不下发 casdoor_session_id），导致下一步的 MFA 校验找不到会话。
+	cr, cookies, err := c.doWithCookieHeader(ctx, "POST", "/api/login", bytes.NewReader(jsonBody), "application/json", nil, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +653,8 @@ func (c *CasdoorClient) LoginByCode(ctx context.Context, dest, code string, meta
 		"isEmail": isEmail,
 	}).Debug("casdoor /api/login (code) request")
 
-	cr, cookies, err := c.doWithBasicAuthAndCookies(ctx, "POST", "/api/login", bytes.NewReader(jsonBody), "application/json", meta)
+	// 同密码登录：不带 Basic Auth，否则 Casdoor 不会下发会话 cookie，MFA 会话会丢失
+	cr, cookies, err := c.doWithCookieHeader(ctx, "POST", "/api/login", bytes.NewReader(jsonBody), "application/json", nil, meta)
 	if err != nil {
 		return nil, err
 	}

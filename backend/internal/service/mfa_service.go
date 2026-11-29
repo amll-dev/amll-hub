@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -284,8 +285,12 @@ func (s *AuthService) SendMfaSetupCode(ctx context.Context, userID, challengeID,
 	}
 
 	if _, err := s.casdoor.SendMfaSetupCode(ctx, name, checkType, ch.Dest, ch.CountryCode, captchaType, captchaToken); err != nil {
-		_ = s.rdb.Del(ctx, cooldownKey).Err()
-		return mapMfaSendErr(err)
+		mapped := mapMfaSendErr(err)
+		// Casdoor 已经在限流时，保留冷却键，避免前端连续重试继续打上游
+		if !errors.Is(mapped, ErrSendCodeCooldown) {
+			_ = s.rdb.Del(ctx, cooldownKey).Err()
+		}
+		return mapped
 	}
 	return nil
 }

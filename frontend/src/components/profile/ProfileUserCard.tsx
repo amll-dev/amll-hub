@@ -13,7 +13,11 @@ export function ProfileUserCard({ user }: { user: UserProfile }) {
   return (
     <Card className="gap-0 p-6">
       <div className="flex flex-wrap items-center gap-5">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-xl font-semibold text-primary-foreground">
+        <div
+          className={`flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-semibold ${
+            user.avatar ? '' : 'bg-primary text-primary-foreground'
+          }`}
+        >
           {user.avatar ? (
             <img
               src={user.avatar}

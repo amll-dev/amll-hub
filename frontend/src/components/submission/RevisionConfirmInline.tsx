@@ -48,7 +48,7 @@ export function RevisionConfirmInline({ detail, isSubmitter, onDone }: RevisionC
   if (kept) {
     return (
       <li className="relative pl-10" style={{ marginBottom: 16 }}>
-        <div className="absolute left-0 top-0 w-0.5 bg-line" style={{ bottom: -16 }} />
+        <div className="absolute left-0 top-0 w-0.5 -translate-x-1/2 bg-line" style={{ bottom: -16 }} />
         <div className="absolute left-0 top-3 z-10 flex h-2.5 w-2.5 -translate-x-1/2 items-center justify-center rounded-full border-2 border-card bg-primary shadow-[0_0_0_1px_var(--amll-primary)]" />
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2">
           <span className="text-sm text-ink-2">
@@ -63,7 +63,7 @@ export function RevisionConfirmInline({ detail, isSubmitter, onDone }: RevisionC
 
   return (
     <li className="relative pl-10" style={{ marginBottom: 16 }}>
-      <div className="absolute left-0 top-0 w-0.5 bg-line" style={{ bottom: -16 }} />
+      <div className="absolute left-0 top-0 w-0.5 -translate-x-1/2 bg-line" style={{ bottom: -16 }} />
       <div className="absolute left-0 top-3 z-10 flex h-2.5 w-2.5 -translate-x-1/2 items-center justify-center rounded-full border-2 border-card bg-primary shadow-[0_0_0_1px_var(--amll-primary)]" />
 
       <div className="rounded-md border border-line bg-surface-2 px-3 py-2">
