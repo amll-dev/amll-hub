@@ -195,11 +195,15 @@ type AnnouncementParams struct {
 
 // PetitionParams 歌词请愿通知邮件的数据
 type PetitionParams struct {
-	Kind            string // linked（已有人投稿） / completed（已完成）
-	DisplayName     string
-	Username        string
-	SongName        string
-	Artist          string
+	Kind        string // linked（已有人投稿） / completed（已完成）
+	DisplayName string
+	Username    string
+	SongName    string
+	Artist      string
+	// Category 邮件页眉右侧的分类文案，默认「歌词请愿」
+	Category string
+	// SongLabel 歌曲信息卡的标题，默认「请愿歌曲」
+	SongLabel       string
 	SubmissionTitle string
 	SubmissionID    int64
 	Subject         string
@@ -385,6 +389,13 @@ func (r *Renderer) RenderPetition(p PetitionParams) (string, string, string, err
 	}
 	if p.DisplayName == "" {
 		p.DisplayName = p.Username
+	}
+	// 其它「歌曲相关」通知复用本模板时，允许调用方覆盖分类与歌曲卡片标题
+	if p.Category == "" {
+		p.Category = "歌词请愿"
+	}
+	if p.SongLabel == "" {
+		p.SongLabel = "请愿歌曲"
 	}
 	if p.Year == 0 {
 		p.Year = time.Now().Year()

@@ -58,7 +58,7 @@ export function PluginSubmissionList({ onManage }: { onManage: (pluginKey: strin
         <EmptyState
           icon={Package}
           title="还没有发布插件"
-          description="投稿通过审核后，这里会出现你的插件，可继续维护资料和版本"
+          description="投稿插件后，这里会出现你的插件，可维护资料和版本"
         />
       ) : (
         <>

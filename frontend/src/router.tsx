@@ -21,6 +21,7 @@ import {
   OnlineLyricSearch,
   OnlineViewLyricPage,
   Placeholder,
+  PlaceholderDetailPage,
   PluginAdmin,
   PluginDetail,
   PluginManageDetailPage,
@@ -112,11 +113,19 @@ export const router = createBrowserRouter([
       { path: '/creator/requests/:id/edit', element: guard('auth', <CreatorCenter />) },
       // 请愿详情对外公开（支持/评论需要游客可读），只有编辑入口需要登录
       { path: '/creator/requests/:id', element: <RequestDetailPage /> },
+      // 歌词制作占位：列表与详情公开，只有创建/编辑需要登录
+      { path: '/creator/placeholders', element: <CreatorCenter /> },
+      { path: '/creator/placeholders/:id/edit', element: guard('auth', <CreatorCenter />) },
+      { path: '/creator/placeholders/:id', element: <PlaceholderDetailPage /> },
       {
         path: '/creator/lyrics/detail',
-        element: guard(
-          'auth',
-          <SubmissionDetailPage isReviewer={false} backPath="/creator" backLabel="返回创作中心" />
+        // 非草稿投稿详情公开可读；未登录用户仅查看，编辑/审核操作仍需要对应权限
+        element: (
+          <SubmissionDetailPage
+            isReviewer={false}
+            backPath="/creator?view=lyrics"
+            backLabel="返回歌词管理"
+          />
         ),
       },
       { path: '/review', element: guard('reviewer', <ReviewCenter />) },
@@ -125,7 +134,11 @@ export const router = createBrowserRouter([
         path: '/review/detail',
         element: guard(
           'reviewer',
-          <SubmissionDetailPage isReviewer={true} backPath="/review" backLabel="返回审核中心" />
+          <SubmissionDetailPage
+            isReviewer={true}
+            backPath="/review?view=content"
+            backLabel="返回歌词审核"
+          />
         ),
       },
       { path: '/register', element: <Register /> },

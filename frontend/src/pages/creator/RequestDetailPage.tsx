@@ -7,17 +7,15 @@ import {
   Heart,
   Loader2,
   MessageSquare,
-  PencilLine,
   ScrollText,
   Send,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { useAuth } from '@/hooks/useAuth';
 import { buttonTap, fadeUp, staggerContainer } from '@/lib/motion';
-import { formatDateTime, formatRelativeTime } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
@@ -36,6 +34,8 @@ import {
   requesterIdentity,
 } from '@/components/petition/shared';
 import { SupporterAvatars } from '@/components/petition/SupporterAvatars';
+import { RequestForm } from '@/components/petition/RequestForm';
+import { ActivityCommentFeed } from '@/components/timeline/ActivityCommentFeed';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +47,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import type { LyricRequestComment } from '@/lib/types';
+import type { LyricRequestPayload } from '@/lib/types';
 
 /** 歌词请愿详情页 */
 export function RequestDetailPage() {
@@ -57,18 +57,14 @@ export function RequestDetailPage() {
   const { user, openLogin } = useAuth();
   const qc = useQueryClient();
   const [draft, setDraft] = useState('');
+  // 编辑面板内联展开，不跳转页面
+  const [editing, setEditing] = useState(false);
   // 在线观看者
   const { count: viewerCount, viewers, showModal, setShowModal } = useViewers(requestId, 'request');
 
   const detailQuery = useQuery({
     queryKey: queryKeys.lyricRequest(requestId),
     queryFn: () => api.getLyricRequest(requestId),
-    enabled: Number.isFinite(requestId) && requestId > 0,
-  });
-
-  const commentsQuery = useQuery({
-    queryKey: queryKeys.lyricRequestComments(requestId),
-    queryFn: () => api.listLyricRequestComments(requestId),
     enabled: Number.isFinite(requestId) && requestId > 0,
   });
 
@@ -87,7 +83,6 @@ export function RequestDetailPage() {
     mutationFn: (content: string) => api.createLyricRequestComment(requestId, content),
     onSuccess: () => {
       setDraft('');
-      qc.invalidateQueries({ queryKey: queryKeys.lyricRequestComments(requestId) });
       qc.invalidateQueries({ queryKey: queryKeys.lyricRequest(requestId) });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '评论失败'),
@@ -111,6 +106,18 @@ export function RequestDetailPage() {
       qc.invalidateQueries({ queryKey: ['lyric-requests'] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '操作失败'),
+  });
+
+  // 详情页内联编辑：保存后不跳转，直接刷新当前详情
+  const updateMutation = useMutation({
+    mutationFn: (payload: LyricRequestPayload) => api.updateLyricRequest(requestId, payload),
+    onSuccess: () => {
+      toast.success('已保存');
+      setEditing(false);
+      qc.invalidateQueries({ queryKey: queryKeys.lyricRequest(requestId) });
+      qc.invalidateQueries({ queryKey: ['lyric-requests'] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '保存失败'),
   });
 
   if (detailQuery.isLoading) {
@@ -165,7 +172,7 @@ export function RequestDetailPage() {
   const isOwner = isRequestOwner(req, user?.name);
   const { name: requesterName, avatar: requesterAvatar } = requesterIdentity(req);
   const providedKeys = new Set(providedPlatforms(req).map((p) => p.key));
-  const comments = commentsQuery.data ?? [];
+  const comments = req.comments ?? [];
 
   const handleSupport = () => {
     if (!user) {
@@ -240,44 +247,45 @@ export function RequestDetailPage() {
               <span className="opacity-80">{req.supportCount}</span>
             </motion.button>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {isOwner && req.status === 'pending' && (
                 <>
-                  <Link
-                    to={`/creator/requests/${req.id}/edit`}
-                    className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:bg-primary-hover"
+                  <button
+                    type="button"
+                    onClick={() => setEditing((v) => !v)}
+                    className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:bg-primary-hover"
                   >
-                    <PencilLine className="h-3.5 w-3.5" />
-                    编辑
-                  </Link>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 rounded-md border border-error/40 px-3 py-1.5 text-xs text-error hover:bg-error/5"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        撤回
-                      </button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>撤回这条请愿？</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          撤回后请愿记录、支持与评论都会被删除，且无法恢复。
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>取消</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={() => withdrawMutation.mutate()}
-                          className="bg-error text-white hover:bg-error/90"
+                    {editing ? '取消编辑' : '编辑'}
+                  </button>
+                  {!editing && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <button
+                          type="button"
+                          className="inline-flex items-center rounded-md border border-error/40 px-3 py-1.5 text-xs text-error hover:bg-error/5"
                         >
-                          确认撤回
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                          撤回
+                        </button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>撤回这条请愿？</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            撤回后请愿记录、支持与评论都会被删除，且无法恢复。
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>取消</AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={() => withdrawMutation.mutate()}
+                            className="bg-error text-white hover:bg-error/90"
+                          >
+                            确认撤回
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
                 </>
               )}
 
@@ -290,16 +298,46 @@ export function RequestDetailPage() {
                   }
                   className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {statusMutation.isPending ? (
+                  {statusMutation.isPending && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
                   )}
                   {req.status === 'pending' ? '标记为已完成' : '恢复为待处理'}
                 </button>
               )}
             </div>
           </motion.div>
+
+          {/* 内联编辑 */}
+          {editing && (
+            <motion.div variants={fadeUp} className="rounded-lg border border-line bg-card p-4">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-foreground">编辑请愿</h2>
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  className="text-xs text-ink-3 transition-colors hover:text-foreground"
+                >
+                  取消编辑
+                </button>
+              </div>
+              <RequestForm
+                initial={{
+                  songName: req.songName,
+                  artist: req.artist,
+                  album: req.album,
+                  ncmId: req.ncmId === '0' ? '' : req.ncmId,
+                  qqId: req.qqId === '0' ? '' : req.qqId,
+                  spotifyId: req.spotifyId === '0' ? '' : req.spotifyId,
+                  appleMusicId: req.appleMusicId === '0' ? '' : req.appleMusicId,
+                  hasAppleTtml: req.hasAppleTtml,
+                  note: req.note,
+                }}
+                submitLabel="保存修改"
+                submitting={updateMutation.isPending}
+                onSubmit={(payload) => updateMutation.mutate(payload)}
+              />
+            </motion.div>
+          )}
 
           {/* 歌曲信息 */}
           <motion.div variants={fadeUp} className="rounded-lg border border-line bg-card p-4">
@@ -392,21 +430,15 @@ export function RequestDetailPage() {
             </motion.div>
           )}
 
-          {/* 评论 */}
+          {/* 活动与评论（时间线与评论按时间合并） */}
           <motion.div variants={fadeUp} className="rounded-lg border border-line bg-card p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <MessageSquare className="h-4 w-4" />
-              评论 {req.commentCount > 0 ? `(${req.commentCount})` : ''}
+              活动与评论 ({(req.timeline?.length ?? 0) + comments.length})
             </h2>
 
-            <div className="mt-4 space-y-4">
-              {commentsQuery.isLoading ? (
-                <p className="text-sm text-ink-3">加载评论中…</p>
-              ) : comments.length === 0 ? (
-                <p className="text-sm text-ink-3">还没有评论，来说点什么吧</p>
-              ) : (
-                comments.map((c) => <CommentItem key={c.id} comment={c} />)
-              )}
+            <div className="mt-4">
+              <ActivityCommentFeed events={req.timeline} comments={comments} />
             </div>
 
             <Separator className="my-4" />
@@ -450,27 +482,6 @@ export function RequestDetailPage() {
           </motion.div>
         </motion.div>
       </PageContainer>
-    </div>
-  );
-}
-
-function CommentItem({ comment }: { comment: LyricRequestComment }) {
-  return (
-    <div className="flex gap-2.5">
-      <UserAvatar
-        avatar={comment.avatar}
-        name={comment.displayName || comment.userName}
-        size={28}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
-          <span className="font-medium text-foreground">
-            {comment.displayName || comment.userName}
-          </span>
-          <span>{formatRelativeTime(comment.createdAt)}</span>
-        </div>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-2">{comment.content}</p>
-      </div>
     </div>
   );
 }

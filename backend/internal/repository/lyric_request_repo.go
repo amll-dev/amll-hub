@@ -416,6 +416,30 @@ func (r *LyricRequestRepo) ListByIDs(ctx context.Context, ids []int64) ([]model.
 	return items, err
 }
 
+// RequestTimelineRow 请愿时间线所需的关联投稿信息
+type RequestTimelineRow struct {
+	SubmissionID int64      `gorm:"column:submission_id"`
+	Title        string     `gorm:"column:title"`
+	Status       string     `gorm:"column:status"`
+	LinkedAt     time.Time  `gorm:"column:linked_at"`
+	ReviewedAt   *time.Time `gorm:"column:reviewed_at"`
+}
+
+// ListTimelineRows 查询请愿关联的全部投稿（含关联时间与审核时间），用于合成时间线
+func (r *LyricRequestRepo) ListTimelineRows(
+	ctx context.Context, requestID int64,
+) ([]RequestTimelineRow, error) {
+	var rows []RequestTimelineRow
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT s.id AS submission_id, s.title, s.status,
+		       l.created_at AS linked_at, s.reviewed_at
+		FROM submission_petition_links l
+		JOIN submissions s ON s.id = l.submission_id
+		WHERE l.request_id = ?
+		ORDER BY l.created_at ASC, l.id ASC`, requestID).Scan(&rows).Error
+	return rows, err
+}
+
 // LatestSubmissionStatus 返回每个请愿最近一条关联投稿的审核状态
 func (r *LyricRequestRepo) LatestSubmissionStatus(
 	ctx context.Context, requestIDs []int64,

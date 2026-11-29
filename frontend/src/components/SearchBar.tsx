@@ -77,7 +77,7 @@ export function SearchBar({ query, loading, onQueryChange, onSubmit, compact = f
           onCompositionStart={handleCompositionStart}
           onCompositionEnd={handleCompositionEnd}
           onKeyDown={handleKeyDown}
-          placeholder="搜索歌曲、歌手、专辑、歌词或用户…"
+          placeholder="搜索歌曲、歌手、专辑、歌词、用户或社区内容…"
           autoFocus={compact}
           className="w-full h-11 rounded-md border border-input bg-card pl-10 pr-4 text-sm text-foreground transition-colors placeholder:text-ink-3 focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-[var(--amll-primary-soft)]"
         />

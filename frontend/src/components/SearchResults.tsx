@@ -25,6 +25,7 @@ import { listItem, staggerContainer } from '@/lib/motion';
 import { formatDate, formatNumber } from '@/lib/format';
 import { sanitizeHighlightHtml } from '@/lib/markup';
 import { SearchTabs } from '@/components/search/SearchTabs';
+import { CommunitySearchList } from '@/components/search/CommunitySearchList';
 import { RelatedUsers, UserSearchList } from '@/components/search/UserSearchList';
 import type { SearchHit, SearchIpMatchResult } from '@/lib/types';
 
@@ -214,9 +215,10 @@ function ResultActions({ hit }: { hit: SearchHit }) {
 }
 
 export function SearchResults() {
-  const { hits, loading, error, query, totalHits, tab, setTab, counts, userMore } =
+  const { hits, communityHits, loading, error, query, totalHits, tab, setTab, counts, userMore } =
     useSearchContext();
   const isUserTab = tab === 'user';
+  const isCommunityTab = tab === 'community';
   const [ipMatch, setIpMatch] = useState<SearchIpMatchResult | null>(null);
 
   // 当 hits 变化时，收集所有 artists 去重并请求 IP 匹配
@@ -274,6 +276,8 @@ export function SearchResults() {
 
       {isUserTab ? (
         <UserSearchList q={query} />
+      ) : isCommunityTab ? (
+        <CommunitySearchList hits={communityHits} loading={loading} error={error} />
       ) : error ? (
         <p className="py-12 text-center text-sm text-error">{error}</p>
       ) : showSkeleton ? (

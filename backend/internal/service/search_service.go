@@ -29,7 +29,7 @@ func NewSearchService(cfg *config.Config, client *meilisearch.Client, redisClien
 // SearchRequest 搜索请求
 type SearchRequest struct {
 	Query  string
-	Field  string // all, song, artist, album, id, lyric, author
+	Field  string // all, song, artist, album, id, lyric, author（community 由社区搜索服务处理）
 	Limit  int
 	Offset int
 	// IncludeHistory 为 true 时不按组去重，返回组内所有版本。
@@ -61,6 +61,8 @@ type SearchResult struct {
 	Limit            int               `json:"limit"`
 	Offset           int               `json:"offset"`
 	ProcessingTimeMs int               `json:"processingTimeMs"`
+	// CommunityHits 社区内容命中（投稿 / 歌词占位 / 歌词请愿），仅 field=community 时返回
+	CommunityHits []CommunityHit `json:"communityHits,omitempty"`
 }
 
 // searchGroupFields 搜索列表回捞的字段（不含歌词正文），两条路径共用。

@@ -255,6 +255,35 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
   const selectedPetitionIds = matchedPetitions
     .filter((p) => !deselectedPetitions.includes(p.id))
     .map((p) => p.id);
+
+  // 歌词制作占位联动：按歌名 + 歌手匹配可绑定的占位条目
+  // 元数据缺少歌名时与投稿标题保持一致，回退到文件名
+  const placeholderSongName = useMemo(
+    () => autoMeta.title ?? file?.name.replace(/\.[^.]+$/, '') ?? '',
+    [autoMeta.title, file]
+  );
+  const placeholderMatchKey = useMemo(
+    () => [placeholderSongName, autoMeta.artist].filter(Boolean).join('|'),
+    [placeholderSongName, autoMeta.artist]
+  );
+  const placeholderMatchQuery = useQuery({
+    queryKey: queryKeys.placeholderMatch(placeholderMatchKey),
+    queryFn: () => api.matchLyricPlaceholders(placeholderSongName, autoMeta.artist ?? ''),
+    // 歌手缺失时后端只按歌名匹配
+    enabled: !!placeholderSongName,
+    staleTime: 60_000,
+  });
+  const matchedPlaceholderItems = placeholderMatchKey
+    ? (placeholderMatchQuery.data?.items ?? [])
+    : [];
+  // 默认全部勾选
+  const [deselectedPlaceholderItems, setDeselectedPlaceholderItems] = useState<number[]>([]);
+  useEffect(() => {
+    setDeselectedPlaceholderItems([]);
+  }, [placeholderMatchKey]);
+  const selectedPlaceholderItemIds = matchedPlaceholderItems
+    .filter((p) => !deselectedPlaceholderItems.includes(p.itemId))
+    .map((p) => p.itemId);
   // 展示与落库共用的差异快照
   const diffSnapshot = useMemo(() => {
     if (!diff) return null;
@@ -352,6 +381,8 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
         ],
         status: params.status,
         petitionIds: selectedPetitionIds.length > 0 ? selectedPetitionIds : undefined,
+        placeholderItemIds:
+          selectedPlaceholderItemIds.length > 0 ? selectedPlaceholderItemIds : undefined,
       });
       // 音源为可选附件，只能挂在已创建的投稿下：逐个上传，单个失败不影响投稿本身
       const audioFailures: string[] = [];
@@ -364,7 +395,12 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
         }
       }
       setAudioProgress(null);
-      return { id: created.id, audioFailures, petitionLinkFailed: created.petitionLinkFailed };
+      return {
+        id: created.id,
+        audioFailures,
+        petitionLinkFailed: created.petitionLinkFailed,
+        placeholderLinkFailed: created.placeholderLinkFailed,
+      };
     },
     onMutate: () => setSubmitMsg(null),
     onSuccess: (result, { status }) => {
@@ -378,6 +414,9 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
       }
       if (result.petitionLinkFailed) {
         warnings.push('歌词请愿关联失败');
+      }
+      if (result.placeholderLinkFailed) {
+        warnings.push('歌词占位关联失败');
       }
       if (warnings.length > 0) {
         setSubmitMsg({
@@ -1037,6 +1076,77 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
               );
             })}
           </ul>
+        </motion.div>
+      )}
+
+      {/* 关联歌词制作占位 */}
+      {formReady && !!placeholderSongName && (
+        <motion.div variants={fadeUp} className="rounded-md border border-line bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">关联歌词占位</h3>
+            <span className="text-xs text-ink-3">
+              {placeholderMatchQuery.isPending
+                ? '正在匹配可绑定条目…'
+                : placeholderMatchQuery.isError
+                  ? '匹配失败'
+                  : matchedPlaceholderItems.length > 0
+                    ? `识别到 ${matchedPlaceholderItems.length} 个可绑定条目`
+                    : '未匹配到可绑定条目'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-ink-3">
+            绑定后，审核通过时对应条目会自动完成；占位内全部条目完成后会自动关闭。
+          </p>
+          {placeholderMatchQuery.isError ? (
+            <p className="mt-3 text-xs text-error">
+              占位匹配请求失败，请稍后重试；不影响正常投稿。
+            </p>
+          ) : placeholderMatchQuery.isPending ? (
+            <p className="mt-3 text-xs text-ink-3">正在匹配可绑定条目…</p>
+          ) : matchedPlaceholderItems.length === 0 ? (
+            <p className="mt-3 text-xs text-ink-3">
+              当前歌曲没有匹配到开放中的占位条目，可直接继续投稿；
+              <Link
+                to="/creator/placeholders"
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary hover:underline"
+              >
+                查看歌词占位
+              </Link>
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {matchedPlaceholderItems.map((item) => {
+                const checked = selectedPlaceholderItemIds.includes(item.itemId);
+                return (
+                  <li key={item.itemId}>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line bg-background px-3 py-2 transition-colors hover:bg-surface-2">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() =>
+                          setDeselectedPlaceholderItems((prev) =>
+                            prev.includes(item.itemId)
+                              ? prev.filter((x) => x !== item.itemId)
+                              : [...prev, item.itemId]
+                          )
+                        }
+                        className="mt-0.5"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm text-foreground">
+                          {item.songName}
+                        </span>
+                        <span className="block truncate text-xs text-ink-3">
+                          {item.artist} · 占位《{item.placeholderTitle}》
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </motion.div>
       )}
 

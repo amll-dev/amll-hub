@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
 import {
-  contentTabAtom,
   resetCreatorCenter,
   submitTabAtom,
   viewAtom,
-  type ContentMainTab,
   type SubmitTab,
+  type View,
 } from '@/atoms/creatorCenter';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -17,11 +16,12 @@ import {
   FileText,
   FolderOpen,
   Home,
-  LayoutDashboard,
+  ListMusic,
   Package,
   ScrollText,
   Search,
   Upload,
+  UserRound,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { buttonTap, fadeUp, staggerContainer } from '@/lib/motion';
@@ -30,9 +30,9 @@ import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { parseMarkupText } from '@/lib/markup';
 import { useSubmissionListSync } from '@/hooks/useSubmissionListSync';
-import { useActiveRecruitment, useRecruitmentMe } from '@/hooks/useRecruitment';
+import { useRecruitmentMe } from '@/hooks/useRecruitment';
 import { useRecruitmentSync } from '@/hooks/useRecruitmentSync';
-import { RecruitmentProgress } from '@/components/recruitment/RecruitmentProgressCard';
+import { CreatorHome } from '@/components/center/CreatorHome';
 import { NavItem } from '@/components/NavItem';
 import { PageContainer } from '@/components/PageContainer';
 import { NotificationBellResponsive } from '@/components/notification/NotificationBellResponsive';
@@ -59,6 +59,9 @@ import { SearchIpDetail } from '@/components/creator/SearchIpDetail';
 import { RequestList } from '@/components/petition/RequestList';
 import { RequestSubmitPanel } from '@/components/petition/RequestSubmitPanel';
 import { RequestEditPanel } from '@/components/petition/RequestEditPanel';
+import { PlaceholderList } from '@/components/placeholder/PlaceholderList';
+import { PlaceholderSubmitPanel } from '@/components/placeholder/PlaceholderSubmitPanel';
+import { PlaceholderEditPanel } from '@/components/placeholder/PlaceholderEditPanel';
 import { PluginSubmissionList } from '@/components/plugin/PluginSubmissionList';
 import { PluginSubmitForm } from '@/components/plugin/PluginSubmitForm';
 import type { SubmissionListItem, SubmissionListResult } from '@/lib/types';
@@ -74,6 +77,7 @@ const submitTabs: { key: SubmitTab; label: string }[] = [
   { key: 'daily', label: '每日推荐投稿' },
   { key: 'search-ip', label: '搜索IP显示投稿' },
   { key: 'requests', label: '歌词请愿' },
+  { key: 'placeholders', label: '歌词占位' },
   { key: 'plugins', label: '插件投稿' },
 ];
 
@@ -82,15 +86,8 @@ const submitMenuOptions: { key: SubmitTab; label: string; icon: typeof FileText 
   { key: 'daily', label: '每日推荐投稿', icon: CalendarDays },
   { key: 'search-ip', label: '搜索IP显示投稿', icon: Search },
   { key: 'requests', label: '歌词请愿', icon: ScrollText },
+  { key: 'placeholders', label: '歌词占位', icon: ListMusic },
   { key: 'plugins', label: '插件投稿', icon: Package },
-];
-
-// 内容管理主 tab
-const contentMainTabs: { key: ContentMainTab; label: string }[] = [
-  { key: 'lyrics', label: '歌词管理' },
-  { key: 'daily', label: '每日推荐管理' },
-  { key: 'search-ip', label: '搜索IP管理' },
-  { key: 'requests', label: '我的请愿' },
 ];
 
 // 歌词管理下的状态筛选
@@ -106,75 +103,9 @@ const lyricsStatusTabs: { key: LyricsStatusTab; label: string }[] = [
 
 // 状态与语言的展示元数据统一在 status.ts（纯模块，不带 marked 依赖）
 
-/** 内容管理页面 */
-function ContentManagement({
-  initialTab = 'lyrics',
-  onCreateRequest,
-}: {
-  initialTab?: ContentMainTab;
-  onCreateRequest: () => void;
-}) {
-  const [mainTab, setMainTab] = useState<ContentMainTab>(initialTab);
-  const [statusTab, setStatusTab] = useState<LyricsStatusTab>('all');
-
-  return (
-    <div className="rounded-lg border border-line bg-card p-6">
-      <h2 className="text-xl font-bold tracking-tight text-foreground">内容管理</h2>
-
-      {/* 主 Tab：歌词管理 / 每日推荐管理 / 搜索IP管理 */}
-      <div className="mt-4 flex gap-1 border-b border-line">
-        {contentMainTabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setMainTab(t.key)}
-            className={`relative px-4 py-2 text-sm transition-colors ${
-              mainTab === t.key ? 'font-medium text-primary' : 'text-ink-2 hover:text-foreground'
-            }`}
-          >
-            {t.label}
-            {mainTab === t.key && (
-              <motion.span
-                layoutId="content-main-tab-indicator"
-                className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary"
-                transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-              />
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* 子内容 */}
-      <div className="mt-4">
-        <motion.div
-          key={mainTab}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.15 }}
-        >
-          {mainTab === 'lyrics' ? (
-            <LyricsList statusTab={statusTab} setStatusTab={setStatusTab} />
-          ) : mainTab === 'daily' ? (
-            <DailyRecommendList />
-          ) : mainTab === 'search-ip' ? (
-            <SearchIpList />
-          ) : (
-            <RequestList scope="mine" onCreate={onCreateRequest} />
-          )}
-        </motion.div>
-      </div>
-    </div>
-  );
-}
-
 /** 歌词管理列表（分页：每页 20 条） */
-function LyricsList({
-  statusTab,
-  setStatusTab,
-}: {
-  statusTab: LyricsStatusTab;
-  setStatusTab: (t: LyricsStatusTab) => void;
-}) {
+function LyricsList() {
+  const [statusTab, setStatusTab] = useState<LyricsStatusTab>('all');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
@@ -504,6 +435,18 @@ function SearchIpList() {
 
 /** 搜索IP投稿详情（见 components/creator/SearchIpDetail.tsx） */
 
+/** 创作中心内部路由：在这些页面之间切换时不要复位视图状态 */
+function isCreatorCenterPath(path: string) {
+  return (
+    path === '/creator' ||
+    path === '/creator/plugins' ||
+    path === '/creator/requests' ||
+    path === '/creator/placeholders' ||
+    /^\/creator\/requests\/\d+\/edit$/.test(path) ||
+    /^\/creator\/placeholders\/\d+\/edit$/.test(path)
+  );
+}
+
 export function CreatorCenter() {
   const { user, openLogin } = useAuth();
   const queryClient = useQueryClient();
@@ -515,27 +458,25 @@ export function CreatorCenter() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.recruitmentRoot });
     },
   });
-  const canAccessRecruitment = Boolean(user?.isReviewer || user?.isAdmin);
-  const recruitment = useActiveRecruitment({
-    enabled: Boolean(participation.data?.member) && !canAccessRecruitment,
-  });
-  const showRecruitmentProgress =
-    !canAccessRecruitment && Boolean(participation.data?.member && recruitment.data?.active);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   // 页面状态存全局 atoms（卸载时复位，语义同原 useState）
   const [view, setView] = useAtom(viewAtom);
   const [submitTab, setSubmitTab] = useAtom(submitTabAtom);
-  const [contentTab, setContentTab] = useAtom(contentTabAtom);
 
   // 投稿下拉菜单 hover 开关：纯局部一次性 UI 状态，保留 useState
   const [submitMenuOpen, setSubmitMenuOpen] = useState(false);
 
-  // 离开页面时复位
-  useEffect(() => () => resetCreatorCenter(), []);
+  // 离开页面时复位；仅在真正离开创作中心时执行，内部路由切换保留当前视图
+  useEffect(
+    () => () => {
+      if (!isCreatorCenterPath(window.location.pathname)) resetCreatorCenter();
+    },
+    []
+  );
 
-  // 支持 ?tab=lyrics|daily|search-ip|requests|plugins 直达对应投稿表单
+  // 支持 ?tab=lyrics|daily|search-ip|requests|placeholders|plugins 直达对应投稿表单
   useEffect(() => {
     const tab = searchParams.get('tab');
     if (tab === 'plugins') {
@@ -543,7 +484,13 @@ export function CreatorCenter() {
       setView('submit');
       return;
     }
-    if (tab === 'lyrics' || tab === 'daily' || tab === 'search-ip' || tab === 'requests') {
+    if (
+      tab === 'lyrics' ||
+      tab === 'daily' ||
+      tab === 'search-ip' ||
+      tab === 'requests' ||
+      tab === 'placeholders'
+    ) {
       setSubmitTab(tab);
       setView('submit');
     }
@@ -551,20 +498,71 @@ export function CreatorCenter() {
 
   // 歌词请愿列表对游客开放
   const onRequestsRoute = location.pathname === '/creator/requests';
+  // 歌词制作占位列表
+  const onPlaceholdersRoute = location.pathname === '/creator/placeholders';
   // 插件管理入口：/creator/plugins 映射到内容管理的插件 Tab
   const onPluginsRoute = location.pathname === '/creator/plugins';
   // 编辑请愿
   const editMatch = /^\/creator\/requests\/(\d+)\/edit$/.exec(location.pathname);
   const editingId = editMatch ? Number(editMatch[1]) : null;
+  // 编辑占位
+  const editPlaceholderMatch = /^\/creator\/placeholders\/(\d+)\/edit$/.exec(location.pathname);
+  const editingPlaceholderId = editPlaceholderMatch ? Number(editPlaceholderMatch[1]) : null;
 
   useEffect(() => {
     if (onRequestsRoute) setView('requests');
     else if (editingId) setView('request-edit');
+    else if (onPlaceholdersRoute) setView('placeholders');
+    else if (editingPlaceholderId) setView('placeholder-edit');
     else if (onPluginsRoute) setView('plugins');
-  }, [onRequestsRoute, editingId, onPluginsRoute, setView]);
+  }, [
+    onRequestsRoute,
+    editingId,
+    onPlaceholdersRoute,
+    editingPlaceholderId,
+    onPluginsRoute,
+    setView,
+  ]);
 
-  // 未登录拦截
-  if (!user && !onRequestsRoute) {
+  // 支持 ?view=lyrics 等参数直接恢复管理视图（歌词详情页返回时使用）
+  useEffect(() => {
+    if (location.pathname !== '/creator') return;
+    const viewParam = searchParams.get('view');
+    if (!viewParam) return;
+    const allowed: View[] = [
+      'home',
+      'lyrics',
+      'daily',
+      'search-ip',
+      'my-requests',
+      'my-placeholders',
+      'requests',
+      'placeholders',
+      'plugins',
+    ];
+    if (allowed.includes(viewParam as View)) {
+      setView(viewParam as View);
+    }
+  }, [location.pathname, searchParams, setView]);
+
+  // 侧边栏切换视图：只在 /creator 同步地址栏参数，不改变路径，避免组件重挂载闪屏
+  const goView = (next: View) => {
+    setView(next);
+    if (location.pathname === '/creator') {
+      navigate(`/creator?view=${next}`, { replace: true });
+    }
+  };
+
+  // 插件管理同样在当前页面内切换，不跳独立路由
+  const goPlugins = () => {
+    setView('plugins');
+    if (location.pathname === '/creator') {
+      navigate('/creator?view=plugins', { replace: true });
+    }
+  };
+
+  // 未登录拦截（请愿 / 占位列表对游客开放）
+  if (!user && !onRequestsRoute && !onPlaceholdersRoute) {
     return (
       <PageContainer className="py-32 text-center">
         <h1 className="text-2xl font-bold tracking-tight">请先登录</h1>
@@ -712,53 +710,77 @@ export function CreatorCenter() {
           )}
 
           {/* 导航菜单 */}
-          <nav className="mt-6 space-y-1">
-            <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-ink-3">
-              内容管理
-            </p>
+          <nav className="mt-6 space-y-6">
             {user && (
-              <>
+              <div>
+                <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-ink-3">
+                  内容管理
+                </p>
+                <div className="space-y-1">
+                  <NavItem
+                    icon={<Home className="h-4 w-4" />}
+                    label="首页"
+                    active={view === 'home'}
+                    onClick={() => goView('home')}
+                  />
+                  <NavItem
+                    icon={<FolderOpen className="h-4 w-4" />}
+                    label="歌词管理"
+                    active={view === 'lyrics'}
+                    onClick={() => goView('lyrics')}
+                  />
+                  <NavItem
+                    icon={<CalendarDays className="h-4 w-4" />}
+                    label="每日推荐管理"
+                    active={view === 'daily'}
+                    onClick={() => goView('daily')}
+                  />
+                  <NavItem
+                    icon={<Search className="h-4 w-4" />}
+                    label="搜索IP管理"
+                    active={view === 'search-ip'}
+                    onClick={() => goView('search-ip')}
+                  />
+                  <NavItem
+                    icon={<Package className="h-4 w-4" />}
+                    label="插件管理"
+                    active={view === 'plugins'}
+                    onClick={goPlugins}
+                  />
+                  <NavItem
+                    icon={<UserRound className="h-4 w-4" />}
+                    label="我的请愿"
+                    active={view === 'my-requests'}
+                    onClick={() => goView('my-requests')}
+                  />
+                  <NavItem
+                    icon={<ListMusic className="h-4 w-4" />}
+                    label="我的占位"
+                    active={view === 'my-placeholders'}
+                    onClick={() => goView('my-placeholders')}
+                  />
+                </div>
+              </div>
+            )}
+            <div>
+              <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-ink-3">
+                社区互动
+              </p>
+              <div className="space-y-1">
                 <NavItem
-                  icon={<Home className="h-4 w-4" />}
-                  label="首页"
-                  active={view === 'home'}
-                  onClick={() => {
-                    if (onRequestsRoute || editingId || onPluginsRoute) navigate('/creator');
-                    setView('home');
-                  }}
+                  icon={<ScrollText className="h-4 w-4" />}
+                  label="歌词请愿"
+                  active={view === 'requests'}
+                  onClick={() => goView('requests')}
                 />
                 <NavItem
-                  icon={<FolderOpen className="h-4 w-4" />}
-                  label="内容管理"
-                  active={view === 'content'}
-                  onClick={() => {
-                    if (onRequestsRoute || editingId || onPluginsRoute) navigate('/creator');
-                    setContentTab('lyrics');
-                    setView('content');
-                  }}
+                  icon={<ListMusic className="h-4 w-4" />}
+                  label="歌词占位"
+                  active={view === 'placeholders'}
+                  onClick={() => goView('placeholders')}
                 />
-              </>
-            )}
-            <NavItem
-              icon={<ScrollText className="h-4 w-4" />}
-              label="歌词请愿"
-              active={view === 'requests'}
-              onClick={() => {
-                if (onRequestsRoute || editingId || onPluginsRoute) navigate('/creator');
-                setView('requests');
-              }}
-            />
-            {user && (
-              <NavItem
-                icon={<Package className="h-4 w-4" />}
-                label="插件管理"
-                active={view === 'plugins'}
-                onClick={() => {
-                  if (onRequestsRoute || editingId) navigate('/creator/plugins');
-                  setView('plugins');
-                }}
-              />
-            )}
+              </div>
+            </div>
           </nav>
           {participation.data?.member && (
             <div className="mt-6 px-3">
@@ -801,34 +823,21 @@ export function CreatorCenter() {
             {view === 'home' && (
               <motion.div
                 key="home"
-                initial={{ opacity: 0 }}
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0, pointerEvents: 'none' }}
                 transition={{ duration: 0.15 }}
-                className={
-                  showRecruitmentProgress
-                    ? 'col-start-1 row-start-1 min-w-0 self-start'
-                    : 'col-start-1 row-start-1 flex flex-col items-center justify-center rounded-lg border border-line bg-card p-12 text-center'
-                }
+                className="col-start-1 row-start-1 min-w-0 self-start"
               >
-                {showRecruitmentProgress &&
-                participation.data?.member &&
-                recruitment.data?.active ? (
-                  <RecruitmentProgress
-                    participantView
-                    data={{ active: recruitment.data.active, members: [participation.data.member] }}
-                  />
-                ) : (
-                  <>
-                    <LayoutDashboard className="mx-auto h-12 w-12 text-ink-3" />
-                    <h2 className="mt-4 text-xl font-bold tracking-tight text-foreground">
-                      创作中心首页
-                    </h2>
-                    <p className="mt-2 text-sm text-ink-3">
-                      欢迎来到创作中心，这里将展示你的创作数据概览
-                    </p>
-                  </>
-                )}
+                <CreatorHome
+                  onOpenSubmission={(id) => navigate(`/creator/lyrics/detail?id=${id}`)}
+                  onGoSubmitTab={(tab) => {
+                    setSubmitTab(tab);
+                    setView('submit');
+                  }}
+                  onGoView={(next) => goView(next)}
+                  onGoPlugins={goPlugins}
+                />
               </motion.div>
             )}
 
@@ -836,7 +845,7 @@ export function CreatorCenter() {
             {view === 'requests' && (
               <motion.div
                 key="requests"
-                initial={{ opacity: 0 }}
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0, pointerEvents: 'none' }}
                 transition={{ duration: 0.15 }}
@@ -856,7 +865,7 @@ export function CreatorCenter() {
             {view === 'request-edit' && editingId && (
               <motion.div
                 key="request-edit"
-                initial={{ opacity: 0 }}
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0, pointerEvents: 'none' }}
                 transition={{ duration: 0.15 }}
@@ -866,20 +875,69 @@ export function CreatorCenter() {
               </motion.div>
             )}
 
-            {/* 内容管理 */}
-            {view === 'content' && (
+            {/* 歌词管理 */}
+            {view === 'lyrics' && (
               <motion.div
-                key="content"
-                initial={{ opacity: 0 }}
+                key="lyrics"
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0, pointerEvents: 'none' }}
                 transition={{ duration: 0.15 }}
-                className="col-start-1 row-start-1 self-start"
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
               >
-                <ContentManagement
-                  key={contentTab}
-                  initialTab={contentTab}
-                  onCreateRequest={() => {
+                <h2 className="mb-4 text-xl font-bold tracking-tight text-foreground">歌词管理</h2>
+                <LyricsList />
+              </motion.div>
+            )}
+
+            {/* 每日推荐管理 */}
+            {view === 'daily' && (
+              <motion.div
+                key="daily"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <h2 className="mb-4 text-xl font-bold tracking-tight text-foreground">
+                  每日推荐管理
+                </h2>
+                <DailyRecommendList />
+              </motion.div>
+            )}
+
+            {/* 搜索IP管理 */}
+            {view === 'search-ip' && (
+              <motion.div
+                key="search-ip"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <h2 className="mb-4 text-xl font-bold tracking-tight text-foreground">
+                  搜索IP管理
+                </h2>
+                <SearchIpList />
+              </motion.div>
+            )}
+
+            {/* 我的请愿 */}
+            {view === 'my-requests' && (
+              <motion.div
+                key="my-requests"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <h2 className="mb-4 text-xl font-bold tracking-tight text-foreground">我的请愿</h2>
+                <RequestList
+                  scope="mine"
+                  onCreate={() => {
                     setSubmitTab('requests');
                     setView('submit');
                   }}
@@ -887,11 +945,66 @@ export function CreatorCenter() {
               </motion.div>
             )}
 
+            {/* 歌词占位 */}
+            {view === 'placeholders' && (
+              <motion.div
+                key="placeholders"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <PlaceholderList
+                  scope="all"
+                  onCreate={() => {
+                    setSubmitTab('placeholders');
+                    setView('submit');
+                  }}
+                />
+              </motion.div>
+            )}
+
+            {/* 我的占位 */}
+            {view === 'my-placeholders' && (
+              <motion.div
+                key="my-placeholders"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <h2 className="mb-4 text-xl font-bold tracking-tight text-foreground">我的占位</h2>
+                <PlaceholderList
+                  scope="mine"
+                  onCreate={() => {
+                    setSubmitTab('placeholders');
+                    setView('submit');
+                  }}
+                />
+              </motion.div>
+            )}
+
+            {/* 编辑占位 */}
+            {view === 'placeholder-edit' && editingPlaceholderId && (
+              <motion.div
+                key="placeholder-edit"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6 pb-[100px]"
+              >
+                <PlaceholderEditPanel id={editingPlaceholderId} />
+              </motion.div>
+            )}
+
             {/* 插件管理 */}
             {view === 'plugins' && (
               <motion.div
                 key="plugins"
-                initial={{ opacity: 0 }}
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0, pointerEvents: 'none' }}
                 transition={{ duration: 0.15 }}
@@ -909,7 +1022,7 @@ export function CreatorCenter() {
             {view === 'submit' && (
               <motion.div
                 key="submit"
-                initial={{ opacity: 0 }}
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0, pointerEvents: 'none' }}
                 transition={{ duration: 0.15 }}
@@ -951,8 +1064,7 @@ export function CreatorCenter() {
                       {submitTab === 'lyrics' && (
                         <LyricSubmitForm
                           onSuccess={() => {
-                            setContentTab('lyrics');
-                            setView('content');
+                            setView('lyrics');
                           }}
                         />
                       )}
@@ -979,8 +1091,14 @@ export function CreatorCenter() {
                               navigate(`/creator/requests/${id}`);
                               return;
                             }
-                            setContentTab('requests');
-                            setView('content');
+                            setView('my-requests');
+                          }}
+                        />
+                      )}
+                      {submitTab === 'placeholders' && (
+                        <PlaceholderSubmitPanel
+                          onSuccess={({ id }) => {
+                            navigate(`/creator/placeholders/${id}`);
                           }}
                         />
                       )}

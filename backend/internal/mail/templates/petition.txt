@@ -3,8 +3,8 @@
 {{.Headline}}
 {{.Lead}}
 
-请愿歌曲：《{{.SongName}}》{{if .Artist}}（{{.Artist}}）{{end}}
-请愿状态：{{.Label}}
+{{.SongLabel}}：《{{.SongName}}》{{if .Artist}}（{{.Artist}}）{{end}}
+{{.Category}}状态：{{.Label}}
 
 {{.Tip}}
 

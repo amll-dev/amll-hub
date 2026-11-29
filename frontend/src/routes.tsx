@@ -49,6 +49,10 @@ const loadSubmissionDetailPage = () =>
   import('@/pages/SubmissionDetailPage').then((m) => ({ default: m.SubmissionDetailPage }));
 const loadRequestDetailPage = () =>
   import('@/pages/creator/RequestDetailPage').then((m) => ({ default: m.RequestDetailPage }));
+const loadPlaceholderDetailPage = () =>
+  import('@/pages/creator/PlaceholderDetailPage').then((m) => ({
+    default: m.PlaceholderDetailPage,
+  }));
 const loadLyricEditorPage = () =>
   import('@/pages/LyricEditorPage').then((m) => ({ default: m.LyricEditorPage }));
 const loadRegister = () => import('@/pages/Register').then((m) => ({ default: m.Register }));
@@ -90,6 +94,7 @@ export const PluginManageDetailPage = lazy(loadPluginManageDetailPage);
 export const ReviewCenter = lazy(loadReviewCenter);
 export const SubmissionDetailPage = lazy(loadSubmissionDetailPage);
 export const RequestDetailPage = lazy(loadRequestDetailPage);
+export const PlaceholderDetailPage = lazy(loadPlaceholderDetailPage);
 export const LyricEditorPage = lazy(loadLyricEditorPage);
 export const Register = lazy(loadRegister);
 export const ResetPassword = lazy(loadResetPassword);
@@ -131,6 +136,9 @@ export const pagePreloads: Record<string, () => Promise<unknown>> = {
   '/creator/requests': loadCreatorCenter,
   '/creator/requests/:id': loadRequestDetailPage,
   '/creator/requests/:id/edit': loadCreatorCenter,
+  '/creator/placeholders': loadCreatorCenter,
+  '/creator/placeholders/:id': loadPlaceholderDetailPage,
+  '/creator/placeholders/:id/edit': loadCreatorCenter,
   '/review': loadReviewCenter,
   '/review/plugin': loadPluginManageDetailPage,
   '/review/detail': loadSubmissionDetailPage,
@@ -154,6 +162,10 @@ export function preloadRoute(path: string): void {
       loader = pagePreloads['/creator/requests/:id/edit'];
     } else if (/^\/creator\/requests\/\d+$/.test(path)) {
       loader = pagePreloads['/creator/requests/:id'];
+    } else if (/^\/creator\/placeholders\/\d+\/edit$/.test(path)) {
+      loader = pagePreloads['/creator/placeholders/:id/edit'];
+    } else if (/^\/creator\/placeholders\/\d+$/.test(path)) {
+      loader = pagePreloads['/creator/placeholders/:id'];
     } else if (path.startsWith('/plugins/')) {
       loader = pagePreloads['/plugins/:key'];
     } else if (path.startsWith('/docs/')) {
