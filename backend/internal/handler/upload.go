@@ -202,6 +202,7 @@ var publicServePrefixes = []string{
 	service.MusicPrefix,
 	service.CoverPrefix,
 	service.ProfileBannerPrefix,
+	service.UserBackgroundPrefix,
 	service.DocsImagePrefix,
 }
 

@@ -25,7 +25,9 @@ export function BackgroundDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>编辑器背景</DialogTitle>
-          <DialogDescription>上传背景图并调整观感参数，设置只保存在本机浏览器。</DialogDescription>
+          <DialogDescription>
+            上传背景图并调整观感参数，设置会同步到账号，也可在个人中心「个性化」里调整。
+          </DialogDescription>
         </DialogHeader>
         <BackgroundPanel />
       </DialogContent>

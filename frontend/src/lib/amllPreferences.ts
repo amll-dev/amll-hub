@@ -1,0 +1,98 @@
+import type { BaseRenderer } from '@applemusic-like-lyrics/core';
+import {
+  LYRIC_BACKGROUND_RENDERER_STORAGE_KEY,
+  LyricSizePreset,
+  enableLyricLineBlurEffectAtom,
+  enableLyricLineScaleEffectAtom,
+  enableLyricLineSpringAnimationAtom,
+  enableLyricRomanLineAtom,
+  enableLyricSwapTransRomanLineAtom,
+  enableLyricTranslationLineAtom,
+  lyricBackgroundFPSAtom,
+  lyricBackgroundRenderScaleAtom,
+  lyricBackgroundRendererAtom,
+  lyricBackgroundStaticModeAtom,
+  lyricFontFamilyAtom,
+  lyricFontWeightAtom,
+  lyricLetterSpacingAtom,
+  lyricSizePresetAtom,
+  lyricWordFadeWidthAtom,
+  resolveBackgroundRenderer,
+} from '@applemusic-like-lyrics/react-full';
+import { createStore } from 'jotai';
+import type { AmllBackgroundRendererId, AmllLyricSizePreset, AmllPreferences } from './types';
+
+/** 与 react-full 共享同一个 jotai store 类型 */
+type AppStore = ReturnType<typeof createStore>;
+
+type RendererConstructor = new (canvas: HTMLCanvasElement) => BaseRenderer;
+
+/** 字号预设：字符串联合 → AMLL 枚举 */
+const SIZE_PRESET_MAP: Record<AmllLyricSizePreset, LyricSizePreset> = {
+  tiny: LyricSizePreset.Tiny,
+  'extra-small': LyricSizePreset.ExtraSmall,
+  small: LyricSizePreset.Small,
+  medium: LyricSizePreset.Medium,
+  large: LyricSizePreset.Large,
+  'extra-large': LyricSizePreset.ExtraLarge,
+  huge: LyricSizePreset.Huge,
+};
+
+/**
+ * PrebuiltLyricPlayer 没有把流动速度暴露成 atom，只能通过包装渲染器类，
+ * 在实例化时调用 setFlowSpeed。按「渲染器 + 速度」缓存类，避免重复创建。
+ */
+const rendererCache = new Map<string, RendererConstructor>();
+
+function resolveRenderer(
+  id: AmllBackgroundRendererId,
+  flowSpeed: number
+): RendererConstructor | 'css-bg' {
+  const resolved = resolveBackgroundRenderer(id);
+  if (resolved === 'css-bg') return 'css-bg';
+
+  const cacheKey = `${id}:${flowSpeed.toFixed(2)}`;
+  const cached = rendererCache.get(cacheKey);
+  if (cached) return cached;
+
+  // BaseRenderer 是抽象类，直接继承会要求实现全部抽象成员；
+  // resolveBackgroundRenderer 返回的其实是具体渲染器，这里用构造签名绕过类型检查
+  const Base = resolved as unknown as new (canvas: HTMLCanvasElement) => object;
+  class FlowSpeedRenderer extends Base {
+    constructor(canvas: HTMLCanvasElement) {
+      super(canvas);
+      (this as unknown as BaseRenderer).setFlowSpeed(flowSpeed);
+    }
+  }
+  rendererCache.set(cacheKey, FlowSpeedRenderer as unknown as RendererConstructor);
+  return FlowSpeedRenderer as unknown as RendererConstructor;
+}
+
+/** 把账号偏好写入 AMLL 全局 atoms，歌词页下次渲染即生效 */
+export function applyAmllPreferences(store: AppStore, prefs: AmllPreferences): void {
+  // AMLL 的渲染器 atom 不落 localStorage，这里同步一份，
+  // 让下次启动在接口返回前也能直接用上次的渲染器
+  try {
+    localStorage.setItem(LYRIC_BACKGROUND_RENDERER_STORAGE_KEY, prefs.renderer);
+  } catch {
+    // localStorage 不可用时忽略
+  }
+
+  store.set(lyricBackgroundRendererAtom, {
+    renderer: resolveRenderer(prefs.renderer, prefs.flowSpeed),
+  });
+  store.set(lyricBackgroundStaticModeAtom, prefs.staticMode);
+  store.set(lyricBackgroundFPSAtom, prefs.fps);
+  store.set(lyricBackgroundRenderScaleAtom, prefs.renderScale);
+  store.set(lyricSizePresetAtom, SIZE_PRESET_MAP[prefs.sizePreset] ?? LyricSizePreset.Medium);
+  store.set(lyricFontFamilyAtom, prefs.fontFamily);
+  store.set(lyricFontWeightAtom, prefs.fontWeight);
+  store.set(lyricLetterSpacingAtom, prefs.letterSpacing || 'normal');
+  store.set(enableLyricLineBlurEffectAtom, prefs.enableBlur);
+  store.set(enableLyricLineScaleEffectAtom, prefs.enableScale);
+  store.set(enableLyricLineSpringAnimationAtom, prefs.enableSpring);
+  store.set(lyricWordFadeWidthAtom, prefs.wordFadeWidth);
+  store.set(enableLyricTranslationLineAtom, prefs.showTranslation);
+  store.set(enableLyricRomanLineAtom, prefs.showRoman);
+  store.set(enableLyricSwapTransRomanLineAtom, prefs.swapTransRoman);
+}

@@ -6,7 +6,7 @@ export function Terms() {
   return (
     <LegalDocument
       title="用户协议"
-      subtitle="生效日期：2026 年 11 月 15 日 · 版本 v2.0"
+      subtitle="生效日期：2026 年 11 月 29 日 · 版本 v2.1"
       markdown={termsMarkdown}
     />
   );
