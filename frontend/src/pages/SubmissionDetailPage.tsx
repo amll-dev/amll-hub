@@ -136,6 +136,23 @@ function SubmissionDetailContent({
   });
   const petitionLinks = petitionsQuery.data?.items ?? [];
 
+  // 关联的歌词制作占位
+  const placeholdersQuery = useQuery({
+    queryKey: queryKeys.submissionPlaceholders(id),
+    queryFn: () => api.getSubmissionPlaceholders(id),
+    staleTime: 15_000,
+  });
+  const unbindPlaceholderMutation = useMutation({
+    mutationFn: (itemId: number) => api.unbindSubmissionPlaceholder(id, itemId),
+    onSuccess: () => {
+      toast.success('已解除关联');
+      queryClient.invalidateQueries({ queryKey: queryKeys.submissionPlaceholders(id) });
+      queryClient.invalidateQueries({ queryKey: ['lyric-placeholders'] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '解除关联失败'),
+  });
+  const placeholderLinks = placeholdersQuery.data?.items ?? [];
+
   const detail = detailQuery.data ?? null;
   const isRecruitment = hasRecruitmentTag(detail?.tags);
   const visibleTags = detail?.tags?.filter((tag) => !isRecruitmentTag(tag)) ?? [];
@@ -676,6 +693,48 @@ function SubmissionDetailContent({
                 </div>
               )}
 
+              {/* 关联的歌词制作占位 */}
+              {placeholderLinks.length > 0 && (
+                <div className="rounded-lg border border-line bg-card p-5">
+                  <h3 className="mb-3 text-sm font-semibold text-foreground">关联歌词占位</h3>
+                  <ul className="space-y-2">
+                    {placeholderLinks.map((p) => (
+                      <li
+                        key={p.itemId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-background px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <Link
+                            to={`/creator/placeholders/${p.placeholderId}`}
+                            className="truncate text-sm text-foreground transition-colors hover:text-primary"
+                          >
+                            {p.placeholderTitle}
+                          </Link>
+                          <div className="mt-0.5 truncate text-xs text-ink-3">
+                            {p.songName} - {p.artist}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Badge variant={p.status === 'open' ? 'warning' : 'secondary'}>
+                            {p.status === 'open' ? '进行中' : '已关闭'}
+                          </Badge>
+                          {(isSubmitter || isReviewer) && (
+                            <button
+                              type="button"
+                              disabled={unbindPlaceholderMutation.isPending}
+                              onClick={() => unbindPlaceholderMutation.mutate(p.itemId)}
+                              className="text-xs text-error hover:underline disabled:opacity-50"
+                            >
+                              解除关联
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* 修正投稿的差异数据：投稿者与审核员可见，单独成卡与上方信息区一致 */}
               {detail.submissionType === 'revision' &&
                 (isSubmitter || isReviewer) &&
@@ -783,7 +842,7 @@ function SubmissionDetailContent({
             <FileVersionList
               submissionId={id}
               ttml={ttml}
-              canSwitch={isReviewer || detail.status !== 'reviewing'}
+              canSwitch={(isSubmitter || isReviewer) && detail.status !== 'reviewing'}
               onChanged={() => {
                 void detailQuery.refetch();
                 void ttmlQuery.refetch();

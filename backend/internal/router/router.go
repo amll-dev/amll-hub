@@ -38,20 +38,23 @@ type RouterDeps struct {
 	DailyRec     *handler.DailyRecommendationHandler
 	LyricRequest *handler.LyricRequestHandler
 	PetitionLink *handler.PetitionLinkHandler
-	WS           *handler.WSHandler
-	Validate     *handler.ValidateHandler
-	LatestSong   *handler.LatestSongHandler
-	Admin        *handler.AdminHandler
-	Notification *handler.NotificationHandler
-	Announcement *handler.AnnouncementHandler
-	UserActivity *handler.UserActivityHandler
-	UserProfile  *handler.UserProfileHandler
-	UserSearch   *handler.UserSearchHandler
-	PluginStore  *handler.PluginStoreHandler
-	PluginReview *handler.PluginReviewHandler
-	PluginAdmin  *handler.PluginAdminHandler
-	Document     *handler.DocumentHandler
-	Recruitment  *handler.ReviewerRecruitmentHandler
+	// Placeholder 歌词制作占位；PlaceholderLink 投稿与占位的关联
+	Placeholder     *handler.LyricPlaceholderHandler
+	PlaceholderLink *handler.PlaceholderLinkHandler
+	WS              *handler.WSHandler
+	Validate        *handler.ValidateHandler
+	LatestSong      *handler.LatestSongHandler
+	Admin           *handler.AdminHandler
+	Notification    *handler.NotificationHandler
+	Announcement    *handler.AnnouncementHandler
+	UserActivity    *handler.UserActivityHandler
+	UserProfile     *handler.UserProfileHandler
+	UserSearch      *handler.UserSearchHandler
+	PluginStore     *handler.PluginStoreHandler
+	PluginReview    *handler.PluginReviewHandler
+	PluginAdmin     *handler.PluginAdminHandler
+	Document        *handler.DocumentHandler
+	Recruitment     *handler.ReviewerRecruitmentHandler
 
 	ReviewerCache *middleware.ReviewerCache
 	AdminCache    *middleware.AdminCache
@@ -85,6 +88,8 @@ func New(deps RouterDeps) *gin.Engine {
 	dailyRecH := deps.DailyRec
 	lyricRequestH := deps.LyricRequest
 	petitionLinkH := deps.PetitionLink
+	placeholderH := deps.Placeholder
+	placeholderLinkH := deps.PlaceholderLink
 	wsH := deps.WS
 	validateH := deps.Validate
 	latestSongH := deps.LatestSong
@@ -179,7 +184,7 @@ func New(deps RouterDeps) *gin.Engine {
 	{
 		// 搜索
 		api.GET("/search", searchH.Search)
-		// 搜索页 Tab 的命中数（歌曲各字段 + 用户）
+		// 搜索页 Tab 的命中数（歌曲各字段 + 社区内容 + 用户）
 		api.GET("/search/counts", searchH.Counts)
 
 		// 同步触发/状态
@@ -369,12 +374,15 @@ func New(deps RouterDeps) *gin.Engine {
 			sub.POST("/submissions", submissionH.Create)
 			sub.GET("/submissions", submissionH.List)
 			sub.GET("/submissions/stats", submissionH.Stats)
-			sub.GET("/submissions/:id", submissionH.GetDetail)
-			sub.GET("/submissions/:id/ttml", submissionH.GetTtml)
-			// 歌词文件版本：列表 / 切换当前版本 / 指定版本内容
-			sub.GET("/submissions/:id/versions", submissionH.ListVersions)
+			// 看板聚合：趋势 / 今日处理榜 / 质量指标
+			sub.GET("/submissions/stats/trend", submissionH.StatsTrend)
+			sub.GET("/submissions/stats/reviewers",
+				middleware.RequireReviewerOrAdmin(reviewerCache, adminCache),
+				submissionH.StatsReviewers,
+			)
+			sub.GET("/submissions/stats/quality", submissionH.StatsQuality)
+			// 歌词文件版本：切换当前版本（读取接口在公开组注册）
 			sub.PUT("/submissions/:id/versions/current", submissionH.SetCurrentVersion)
-			sub.GET("/submissions/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
 			sub.PUT("/submissions/:id/file", submissionH.UpdateFile)
 			// 投稿者编辑器保存（直接提交编辑器生成的 TTML）
 			sub.PUT("/submissions/:id/content", submissionH.SaveContent)
@@ -421,12 +429,12 @@ func New(deps RouterDeps) *gin.Engine {
 			sub.POST("/submissions/:id/revision/adopt", revisionH.Adopt)
 			sub.POST("/submissions/:id/revision/reject", revisionH.Reject)
 
-			// 投稿 ↔ 请愿关联
-			sub.GET("/submissions/:id/petitions", petitionLinkH.List)
+			// 投稿 ↔ 请愿关联（读取接口在公开组注册）
 			sub.DELETE("/submissions/:id/petitions/:requestId", petitionLinkH.Unbind)
+			// 投稿与歌词制作占位的关联（读取接口在公开组注册）
+			sub.DELETE("/submissions/:id/placeholders/:itemId", placeholderLinkH.Unbind)
 
 			// 评论
-			sub.GET("/submissions/:id/comments", commentH.List)
 			sub.POST("/submissions/:id/comments", commentH.Create)
 
 			// 文件上传
@@ -531,6 +539,29 @@ func New(deps RouterDeps) *gin.Engine {
 			sub.DELETE("/lyric-requests/:id", lyricRequestH.Withdraw)
 			sub.POST("/lyric-requests/:id/support", lyricRequestH.ToggleSupport)
 			sub.POST("/lyric-requests/:id/comments", lyricRequestH.CreateComment)
+
+			// 歌词制作占位（登录用户）
+			sub.POST("/lyric-placeholders/match", placeholderH.Match)
+			sub.POST("/lyric-placeholders", placeholderH.Create)
+			// 静态段 /mine 必须在公开组 /:id 之前注册
+			sub.GET("/lyric-placeholders/mine", placeholderH.ListMine)
+			sub.PUT("/lyric-placeholders/:id", placeholderH.Update)
+			sub.DELETE("/lyric-placeholders/:id", placeholderH.Delete)
+			sub.POST("/lyric-placeholders/:id/close", placeholderH.Close)
+			sub.POST("/lyric-placeholders/:id/comments", placeholderH.CreateComment)
+		}
+
+		// 投稿详情公开读取：非草稿投稿任何人可查看；OptionalAuth 用于识别本人/审核员与评论身份
+		subPub := api.Group("/submissions")
+		subPub.Use(middleware.OptionalAuth(jwtSecret, deps.Redis))
+		{
+			subPub.GET("/:id", submissionH.GetDetail)
+			subPub.GET("/:id/ttml", submissionH.GetTtml)
+			subPub.GET("/:id/versions", submissionH.ListVersions)
+			subPub.GET("/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
+			subPub.GET("/:id/comments", commentH.List)
+			subPub.GET("/:id/petitions", petitionLinkH.List)
+			subPub.GET("/:id/placeholders", placeholderLinkH.List)
 		}
 
 		// 搜索IP显示
@@ -545,6 +576,15 @@ func New(deps RouterDeps) *gin.Engine {
 			lrPub.GET("/hot", lyricRequestH.Hot)
 			lrPub.GET("/:id", lyricRequestH.Get)
 			lrPub.GET("/:id/comments", lyricRequestH.ListComments)
+		}
+
+		// 歌词制作占位（公开浏览）
+		phPub := api.Group("/lyric-placeholders")
+		phPub.Use(middleware.OptionalAuth(jwtSecret, deps.Redis))
+		{
+			phPub.GET("", placeholderH.List)
+			phPub.GET("/:id", placeholderH.Get)
+			phPub.GET("/:id/comments", placeholderH.ListComments)
 		}
 
 		// 每日推荐

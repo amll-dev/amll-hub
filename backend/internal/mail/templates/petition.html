@@ -71,7 +71,7 @@
               </a>
             </td>
             <td align="right" class="em-ink3" style="font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:12px;letter-spacing:1px;color:#8a8a90;">
-              歌词请愿
+              {{.Category}}
             </td>
           </tr>
         </table>
@@ -120,7 +120,7 @@
           <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="em-soft" style="background:#fbfbfd;border:1px solid #ededf1;border-radius:12px;">
             <tr>
               <td class="em-bd" style="padding:14px 18px;">
-                <div class="em-ink3" style="font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:12px;line-height:18px;color:#8a8a90;">请愿歌曲</div>
+                <div class="em-ink3" style="font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:12px;line-height:18px;color:#8a8a90;">{{.SongLabel}}</div>
                 <div class="em-ink" style="margin-top:3px;font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:15px;line-height:23px;font-weight:600;color:#1d1d1f;">《{{.SongName}}》</div>
                 {{if .Artist}}<div class="em-ink2" style="margin-top:2px;font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:13px;line-height:20px;color:#535359;">{{.Artist}}</div>{{end}}
               </td>

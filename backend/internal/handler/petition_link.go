@@ -72,11 +72,7 @@ func (h *PetitionLinkHandler) canManage(ctx context.Context, name string) bool {
 
 // List GET /api/v1/submissions/:id/petitions
 func (h *PetitionLinkHandler) List(c *gin.Context) {
-	user := currentUser(c)
-	if user == nil {
-		pkg.Unauthorized(c)
-		return
-	}
+	viewer := middleware.GetUserName(c)
 	id, ok := parseID(c)
 	if !ok {
 		return
@@ -84,8 +80,8 @@ func (h *PetitionLinkHandler) List(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	// 把调用者身份传进 service：可见范围 = 本人 + 审核员/管理员，越权返回 404。
-	items, err := h.svc.ListBySubmission(ctx, id, user.Name, h.canManage(ctx, user.Name))
+	// 非草稿投稿的关联请愿公开可读；审核员额外可见草稿。
+	items, err := h.svc.ListBySubmission(ctx, id, viewer, h.canManage(ctx, viewer))
 	if err != nil {
 		writeSubmissionErr(c, err)
 		return

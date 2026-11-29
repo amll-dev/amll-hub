@@ -116,6 +116,15 @@ func Run() {
 	// 投稿  请愿关联 repository
 	petitionLinkRepo := repository.NewPetitionLinkRepo(db)
 
+	// 歌词制作占位 repository
+	lyricPlaceholderRepo := repository.NewLyricPlaceholderRepo(db)
+	placeholderLinkRepo := repository.NewPlaceholderLinkRepo(db)
+	// 歌词请愿 / 占位时间线事件
+	lyricActivityRepo := repository.NewLyricActivityRepo(db)
+
+	// 社区内容（投稿 / 占位 / 请愿）统一搜索 repository
+	communitySearchRepo := repository.NewCommunitySearchRepo(db)
+
 	// 插件商店 repository
 	pluginRepo := repository.NewPluginRepo(db)
 	pluginVersionRepo := repository.NewPluginVersionRepo(db)
@@ -128,6 +137,7 @@ func Run() {
 	syncSvc := service.NewSyncService(cfg, syncRepo, progressRepo, mq)
 	lyricsSvc := service.NewLyricsService(cfg, songRepo, minioClient, redisClient)
 	searchSvc := service.NewSearchService(cfg, meiliClient, redisClient)
+	communitySearchSvc := service.NewCommunitySearchService(communitySearchRepo)
 	statsSvc := service.NewStatsService(songRepo, artistRepo, syncRepo, redisClient)
 	indexSvc := service.NewIndexService(cfg, minioClient)
 	cloudMusicSvc := service.NewCloudMusicService(cfg, redisClient)
@@ -226,15 +236,28 @@ func Run() {
 	dailyRecSvc := service.NewDailyRecommendationService(dailyRecRepo, minioClient, cfg.MinIO.Bucket)
 
 	// 歌词请愿
-	lyricRequestSvc := service.NewLyricRequestService(lyricRequestRepo)
+	lyricRequestSvc := service.NewLyricRequestService(lyricRequestRepo, lyricActivityRepo)
 
 	// 投稿  请愿关联
 	petitionLinkSvc := service.NewPetitionLinkService(petitionLinkRepo, lyricRequestRepo, subRepo)
 	// 请愿关联/完成邮件
 	petitionLinkSvc.SetMailer(mailSender, mailResolver, cfg.Email.SiteURL)
-	// 审核状态变化 → 同步请愿状态
-	reviewSvc.SetPetitionSync(petitionLinkSvc.SyncBySubmission)
-	revisionSvc.SetPetitionSync(petitionLinkSvc.SyncBySubmission)
+
+	// 歌词制作占位
+	lyricPlaceholderSvc := service.NewLyricPlaceholderService(lyricPlaceholderRepo, placeholderLinkRepo, lyricActivityRepo)
+	placeholderLinkSvc := service.NewPlaceholderLinkService(placeholderLinkRepo, lyricPlaceholderRepo, subRepo)
+	// 占位被他人绑定时通知创建者
+	placeholderLinkSvc.SetMailer(mailSender, mailResolver, cfg.Email.SiteURL)
+
+	// 审核状态变化 → 同步请愿与占位状态
+	syncLinkedState := func(ctx context.Context, submissionID int64) error {
+		return errors.Join(
+			petitionLinkSvc.SyncBySubmission(ctx, submissionID),
+			placeholderLinkSvc.SyncBySubmission(ctx, submissionID),
+		)
+	}
+	reviewSvc.SetPetitionSync(syncLinkedState)
+	revisionSvc.SetPetitionSync(syncLinkedState)
 
 	// 最新收录
 	latestSongRepo := repository.NewLatestSongRepo(db)
@@ -359,7 +382,7 @@ func Run() {
 	// 5. 初始化 handler
 	syncH := handler.NewSyncHandler(syncSvc)
 	lyricsH := handler.NewLyricsHandler(lyricsSvc, notFoundSvc)
-	searchH := handler.NewSearchHandler(searchSvc, userSearchSvc)
+	searchH := handler.NewSearchHandler(searchSvc, userSearchSvc, communitySearchSvc)
 	batchH := handler.NewBatchHandler(batchSvc)
 	statsH := handler.NewStatsHandler(statsSvc)
 	indexH := handler.NewIndexHandler(indexSvc)
@@ -372,7 +395,7 @@ func Run() {
 	migrationH := handler.NewMigrationHandler(migrationSvc)
 
 	// 投稿 handler
-	submissionH := handler.NewSubmissionHandler(submissionSvc, reviewerCache, petitionLinkSvc)
+	submissionH := handler.NewSubmissionHandler(submissionSvc, reviewerCache, petitionLinkSvc, placeholderLinkSvc)
 	reviewH := handler.NewReviewHandler(reviewSvc)
 	revisionH := handler.NewRevisionHandler(revisionSvc)
 	commentH := handler.NewCommentHandler(submissionSvc)
@@ -381,6 +404,8 @@ func Run() {
 	dailyRecH := handler.NewDailyRecommendationHandler(dailyRecSvc)
 	lyricRequestH := handler.NewLyricRequestHandler(lyricRequestSvc)
 	petitionLinkH := handler.NewPetitionLinkHandler(petitionLinkSvc, reviewerCache, adminCache)
+	lyricPlaceholderH := handler.NewLyricPlaceholderHandler(lyricPlaceholderSvc)
+	placeholderLinkH := handler.NewPlaceholderLinkHandler(placeholderLinkSvc, reviewerCache, adminCache)
 	validateH := handler.NewValidateHandler(validateSvc)
 	latestSongH := handler.NewLatestSongHandler(latestSongSvc)
 	adminH := handler.NewAdminHandler(reviewerRepo, reviewerCache, userSearchSvc)
@@ -421,42 +446,44 @@ func Run() {
 
 	// 6. 启动 HTTP
 	r := router.New(router.RouterDeps{
-		Sync:         syncH,
-		Lyrics:       lyricsH,
-		Search:       searchH,
-		Batch:        batchH,
-		Stats:        statsH,
-		Index:        indexH,
-		NotFound:     nfH,
-		OnlineSearch: onlineSearchH,
-		CloudMusic:   cloudMusicH,
-		QMMusic:      qmMusicH,
-		Auth:         authH,
-		AuthGithub:   authGithubH,
-		Migration:    migrationH,
-		Submission:   submissionH,
-		Review:       reviewH,
-		Revision:     revisionH,
-		Comment:      commentH,
-		Upload:       uploadH,
-		SearchIP:     searchIpH,
-		DailyRec:     dailyRecH,
-		LyricRequest: lyricRequestH,
-		PetitionLink: petitionLinkH,
-		WS:           wsH,
-		Validate:     validateH,
-		LatestSong:   latestSongH,
-		Admin:        adminH,
-		Notification: notifH,
-		Announcement: announcementH,
-		UserActivity: userActivityH,
-		UserProfile:  userProfileH,
-		UserSearch:   userSearchH,
-		PluginStore:  pluginStoreH,
-		PluginReview: pluginReviewH,
-		PluginAdmin:  pluginAdminH,
-		Document:     documentH,
-		Recruitment:  recruitmentH,
+		Sync:            syncH,
+		Lyrics:          lyricsH,
+		Search:          searchH,
+		Batch:           batchH,
+		Stats:           statsH,
+		Index:           indexH,
+		NotFound:        nfH,
+		OnlineSearch:    onlineSearchH,
+		CloudMusic:      cloudMusicH,
+		QMMusic:         qmMusicH,
+		Auth:            authH,
+		AuthGithub:      authGithubH,
+		Migration:       migrationH,
+		Submission:      submissionH,
+		Review:          reviewH,
+		Revision:        revisionH,
+		Comment:         commentH,
+		Upload:          uploadH,
+		SearchIP:        searchIpH,
+		DailyRec:        dailyRecH,
+		LyricRequest:    lyricRequestH,
+		PetitionLink:    petitionLinkH,
+		Placeholder:     lyricPlaceholderH,
+		PlaceholderLink: placeholderLinkH,
+		WS:              wsH,
+		Validate:        validateH,
+		LatestSong:      latestSongH,
+		Admin:           adminH,
+		Notification:    notifH,
+		Announcement:    announcementH,
+		UserActivity:    userActivityH,
+		UserProfile:     userProfileH,
+		UserSearch:      userSearchH,
+		PluginStore:     pluginStoreH,
+		PluginReview:    pluginReviewH,
+		PluginAdmin:     pluginAdminH,
+		Document:        documentH,
+		Recruitment:     recruitmentH,
 
 		ReviewerCache: reviewerCache,
 		AdminCache:    adminCache,

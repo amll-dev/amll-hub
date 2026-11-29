@@ -143,8 +143,33 @@ export interface Stats {
 // 搜索字段 — 对应 backend SearchRequest.Field
 export type SearchField = 'all' | 'song' | 'artist' | 'album' | 'lyric' | 'id' | 'author';
 
-/** 搜索结果页的 Tab：歌曲各字段 + 用户 */
-export type SearchTab = SearchField | 'user';
+/** 搜索结果页的 Tab：歌曲各字段 + 社区内容（投稿/占位/请愿）+ 用户 */
+export type SearchTab = SearchField | 'user' | 'community';
+
+/** 社区内容搜索命中类型 */
+export type CommunityHitKind = 'submission' | 'placeholder' | 'request';
+
+/** GET /api/v1/search?field=community 命中 — 对应 backend CommunityHit */
+export interface CommunityHit {
+  kind: CommunityHitKind;
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  status: string;
+  /** 仅歌词占位：关闭原因 */
+  closeReason?: '' | 'auto' | 'manual';
+  ownerName: string;
+  ownerDisplayName: string;
+  ownerAvatar: string;
+  /** 仅歌词占位：条目总数 / 已完成数 */
+  itemCount: number;
+  doneCount: number;
+  /** 仅歌词请愿：支持数 / 发起次数 */
+  supportCount: number;
+  requestCount: number;
+  createdAt: string;
+}
 
 /** GET /api/v1/search/counts 返回：各 Tab 的命中数 */
 export interface SearchCounts {
@@ -193,6 +218,8 @@ export interface SearchResult {
   limit: number;
   offset: number;
   processingTimeMs: number;
+  /** field=community 时返回：投稿 / 歌词占位 / 歌词请愿混排结果 */
+  communityHits?: CommunityHit[];
 }
 
 // 网易云解析结果（loose，从后端 MusicResponse 提取播放所需字段）
@@ -472,6 +499,74 @@ export interface SubmissionListItem {
 export interface SubmissionListResult {
   total: number;
   items: SubmissionListItem[];
+}
+
+/** GET /api/v1/submissions/stats —— 各状态计数（对应后端 SubmissionStats） */
+export interface SubmissionStats {
+  pending: number;
+  reviewing: number;
+  approved: number;
+  rejected: number;
+  needRevision: number;
+  missingAudio: number;
+  closed: number;
+  draft: number;
+  revised: number;
+}
+
+/** 首页趋势图的单日数据点；creator 用前两列，reviewer 用后三列 */
+export interface CenterTrendPoint {
+  date: string;
+  submitted: number;
+  approved: number;
+  lyric: number;
+  ip: number;
+  plugin: number;
+}
+
+/** GET /api/v1/submissions/stats/trend */
+export interface CenterTrend {
+  mode: 'creator' | 'reviewer';
+  days: number;
+  points: CenterTrendPoint[];
+  totalSubmitted: number;
+  totalApproved: number;
+  totalHandled: number;
+}
+
+/** GET /api/v1/submissions/stats/reviewers */
+export interface ReviewerRankItem {
+  name: string;
+  displayName: string;
+  avatar: string;
+  count: number;
+  isMe: boolean;
+}
+
+export interface ReviewerRank {
+  total: number;
+  items: ReviewerRankItem[];
+  /** 0 表示窗口内没有处理记录 */
+  myRank: number;
+  myCount: number;
+  gapToPrev: number;
+}
+
+/** GET /api/v1/submissions/stats/quality */
+export interface CenterQuality {
+  mode: 'creator' | 'reviewer';
+  days: number;
+  /** 0~1 */
+  passRate: number;
+  /** 0~1 */
+  firstPassRate: number;
+  /** 分钟 */
+  avgReviewMinutes: number;
+  approved: number;
+  needRevision: number;
+  rejected: number;
+  missingAudio: number;
+  handled: number;
 }
 
 // 审核历史
@@ -1156,6 +1251,10 @@ export interface LyricRequest {
   supported: boolean;
   commentCount: number;
   supporters: LyricRequestSupporter[];
+  /** 详情页时间线（后端由现有数据合成） */
+  timeline?: TimelineEvent[];
+  /** 详情接口才返回：评论列表 */
+  comments?: LyricRequestComment[];
 }
 
 export interface LyricRequestListResult {
@@ -1200,6 +1299,128 @@ export interface PetitionLinkItem {
   songName: string;
   artist: string;
   status: LyricRequestStatus;
+  linkedAt: string;
+}
+
+// ===== 歌词制作占位 =====
+
+/** 占位状态：进行中 / 已关闭 */
+export type LyricPlaceholderStatus = 'open' | 'closed';
+/** 关闭原因：空 / 全部完成自动关闭 / 创建者手动关闭 */
+export type LyricPlaceholderCloseReason = '' | 'auto' | 'manual';
+
+export interface LyricPlaceholderItem {
+  id: number;
+  placeholderId: number;
+  songName: string;
+  artist: string;
+  position: number;
+  createdAt: string;
+  /** 是否已有通过审核的投稿 */
+  completed: boolean;
+  /** 关联投稿数 */
+  linkCount: number;
+  /** 最近一条关联投稿的审核状态 */
+  submissionStatus?: string;
+}
+
+export interface LyricPlaceholderLink {
+  itemId: number;
+  placeholderId: number;
+  placeholderTitle: string;
+  songName: string;
+  artist: string;
+  submissionId: number;
+  submissionTitle: string;
+  submitter: string;
+  status: string;
+  linkedAt: string;
+}
+
+export interface LyricPlaceholder {
+  id: number;
+  title: string;
+  note: string;
+  status: LyricPlaceholderStatus;
+  closeReason: LyricPlaceholderCloseReason;
+  ownerName: string;
+  ownerInfo?: Record<string, unknown>;
+  itemCount: number;
+  doneCount: number;
+  closedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  items: LyricPlaceholderItem[];
+  /** 详情接口才返回：全部关联投稿 */
+  links?: LyricPlaceholderLink[];
+  /** 详情接口才返回：关键节点时间线 */
+  timeline?: TimelineEvent[];
+  /** 详情接口才返回：评论列表 */
+  comments?: LyricPlaceholderComment[];
+}
+
+/** 详情页时间线事件（后端由现有数据合成，不单独落库） */
+export interface TimelineActor {
+  username: string;
+  displayName: string;
+  avatar: string;
+}
+
+export interface TimelineEvent {
+  type: string;
+  at: string;
+  title: string;
+  description?: string;
+  actor?: TimelineActor;
+}
+
+/** 占位评论 */
+export interface LyricPlaceholderComment {
+  id: number;
+  userName: string;
+  displayName: string;
+  avatar: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface LyricPlaceholderListResult {
+  items: LyricPlaceholder[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface LyricPlaceholderItemInput {
+  id?: number;
+  songName: string;
+  artist: string;
+}
+
+/** 创建 / 编辑占位入参 */
+export interface LyricPlaceholderPayload {
+  title: string;
+  note: string;
+  items: LyricPlaceholderItemInput[];
+}
+
+/** 投稿时匹配到的占位条目 */
+export interface PlaceholderMatchItem {
+  placeholderId: number;
+  placeholderTitle: string;
+  itemId: number;
+  songName: string;
+  artist: string;
+}
+
+/** 投稿详情里展示的关联占位 */
+export interface SubmissionPlaceholderLink {
+  itemId: number;
+  placeholderId: number;
+  placeholderTitle: string;
+  songName: string;
+  artist: string;
+  status: LyricPlaceholderStatus;
   linkedAt: string;
 }
 

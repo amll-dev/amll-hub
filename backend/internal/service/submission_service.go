@@ -50,8 +50,10 @@ type CreateSubmissionInput struct {
 	DiffSnapshot map[string]any `json:"diffSnapshot"`
 	// PetitionIDs 关联的歌词请愿 ID
 	PetitionIDs []int64 `json:"petitionIds"`
-	Type        string  `json:"type"`
-	Status      string  `json:"status"`
+	// PlaceholderItemIDs 关联的歌词制作占位条目 ID
+	PlaceholderItemIDs []int64 `json:"placeholderItemIds"`
+	Type               string  `json:"type"`
+	Status             string  `json:"status"`
 } // Submission 投稿 DTO
 type Submission struct {
 	ID                   int64          `json:"id"`
@@ -408,8 +410,17 @@ func (s *SubmissionService) List(ctx context.Context, user *SubmissionUser, q Su
 	return &SubmissionListResult{Total: res.Total, Items: items}, nil
 }
 
+// canViewSubmission 投稿详情的可见范围：投稿者本人、审核员，以及所有非草稿投稿。
+// 草稿仍仅本人/审核员可见，避免未完成内容被外部访问。
+func canViewSubmission(sub *model.Submission, viewer string, isReviewer bool) bool {
+	if isReviewer || (viewer != "" && sub.Submitter == viewer) {
+		return true
+	}
+	return sub.Status != model.StatusDraft
+}
+
 // GetTtmlContent 读取投稿的 TTML 文件内容
-func (s *SubmissionService) GetTtmlContent(ctx context.Context, user *SubmissionUser, id int64, isReviewer bool) (string, error) {
+func (s *SubmissionService) GetTtmlContent(ctx context.Context, viewer string, id int64, isReviewer bool) (string, error) {
 	sub, err := s.subRepo.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -417,7 +428,7 @@ func (s *SubmissionService) GetTtmlContent(ctx context.Context, user *Submission
 		}
 		return "", err
 	}
-	if sub.Submitter != user.Name && !isReviewer {
+	if !canViewSubmission(sub, viewer, isReviewer) {
 		return "", ErrForbidden
 	}
 	if sub.FileName == "" {
@@ -436,8 +447,8 @@ func (s *SubmissionService) GetTtmlContent(ctx context.Context, user *Submission
 	return string(data), nil
 }
 
-// ListVersions 列出投稿的歌词文件版本（投稿者与审核员可见）
-func (s *SubmissionService) ListVersions(ctx context.Context, user *SubmissionUser, id int64, isReviewer bool) (*FileVersionListResult, error) {
+// ListVersions 列出投稿的歌词文件版本（公开详情可见）
+func (s *SubmissionService) ListVersions(ctx context.Context, viewer string, id int64, isReviewer bool) (*FileVersionListResult, error) {
 	sub, err := s.subRepo.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -445,7 +456,7 @@ func (s *SubmissionService) ListVersions(ctx context.Context, user *SubmissionUs
 		}
 		return nil, err
 	}
-	if sub.Submitter != user.Name && !isReviewer {
+	if !canViewSubmission(sub, viewer, isReviewer) {
 		return nil, ErrForbidden
 	}
 	return s.versions.List(ctx, sub)
@@ -471,7 +482,7 @@ func (s *SubmissionService) SetCurrentVersion(ctx context.Context, user *Submiss
 }
 
 // GetVersionContent 读取指定版本的 TTML 原文
-func (s *SubmissionService) GetVersionContent(ctx context.Context, user *SubmissionUser, id, versionID int64, isReviewer bool) (string, error) {
+func (s *SubmissionService) GetVersionContent(ctx context.Context, viewer string, id, versionID int64, isReviewer bool) (string, error) {
 	sub, err := s.subRepo.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -479,7 +490,7 @@ func (s *SubmissionService) GetVersionContent(ctx context.Context, user *Submiss
 		}
 		return "", err
 	}
-	if sub.Submitter != user.Name && !isReviewer {
+	if !canViewSubmission(sub, viewer, isReviewer) {
 		return "", ErrForbidden
 	}
 	version, err := s.versions.GetByID(ctx, versionID)
@@ -499,8 +510,8 @@ func (s *SubmissionService) GetVersionContent(ctx context.Context, user *Submiss
 	return string(data), nil
 }
 
-// GetDetail 查询详情
-func (s *SubmissionService) GetDetail(ctx context.Context, user *SubmissionUser, id int64, isReviewer bool) (*SubmissionDetail, error) {
+// GetDetail 查询详情（非草稿投稿公开可读）
+func (s *SubmissionService) GetDetail(ctx context.Context, viewer string, id int64, isReviewer bool) (*SubmissionDetail, error) {
 	sub, err := s.subRepo.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -508,7 +519,7 @@ func (s *SubmissionService) GetDetail(ctx context.Context, user *SubmissionUser,
 		}
 		return nil, err
 	}
-	if sub.Submitter != user.Name && !isReviewer {
+	if !canViewSubmission(sub, viewer, isReviewer) {
 		return nil, ErrForbidden
 	}
 	history, err := s.historyRepo.ListBySubmission(ctx, id)
@@ -1153,7 +1164,7 @@ func (s *SubmissionService) ListComments(
 		}
 		return nil, err
 	}
-	if sub.Submitter != viewer && !isReviewer {
+	if !canViewSubmission(sub, viewer, isReviewer) {
 		return nil, ErrSubmissionNotFound
 	}
 	comments, err := s.commentRepo.ListBySubmission(ctx, id)

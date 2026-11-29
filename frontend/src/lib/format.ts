@@ -178,3 +178,26 @@ export function formatBytes(bytes: number | null | undefined): string {
   const mb = b / (1024 * 1024);
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
 }
+
+/** 比例 -> `94.1%`（入参是 0~1，非法值返回 '—'） */
+export function formatPercent(ratio: number | null | undefined, digits = 1): string {
+  if (!Number.isFinite(ratio)) return '—';
+  return `${((ratio as number) * 100).toFixed(digits)}%`;
+}
+
+/**
+ * 分钟 -> 审核时长文案：`6m20s` / `3h` / `1.8 天`
+ * 首页质量卡专用，和音频时长（mm:ss）区分开，别混用。
+ */
+export function formatReviewLatency(minutes: number | null | undefined): string {
+  if (!Number.isFinite(minutes) || (minutes as number) <= 0) return '—';
+  const m = minutes as number;
+  if (m < 1) return `${Math.max(1, Math.round(m * 60))}s`;
+  if (m < 60) {
+    const whole = Math.floor(m);
+    const sec = Math.round((m - whole) * 60);
+    return sec > 0 ? `${whole}m${sec}s` : `${whole}m`;
+  }
+  if (m < 1440) return `${trimZero(m / 60)}h`;
+  return `${trimZero(m / 1440)} 天`;
+}

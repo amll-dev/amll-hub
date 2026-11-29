@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
-import type { SearchHit, SearchTab } from '@/lib/types';
+import type { CommunityHit, SearchHit, SearchTab } from '@/lib/types';
 import {
   searchQueryAtom,
   searchTabAtom,
@@ -27,6 +27,8 @@ export interface SearchContextValue {
   /** 立即触发搜索（按钮/回车用，跳过 debounce） */
   submit: () => void;
   hits: SearchHit[];
+  /** 「社区」Tab 的命中（投稿 / 歌词占位 / 歌词请愿混排） */
+  communityHits: CommunityHit[];
   loading: boolean;
   error: string | null;
   /** 是否处于搜索激活态（已发起搜索且 query 非空）— 控制布局切换 */
@@ -67,6 +69,8 @@ export function useSearchContext(): SearchContextValue {
 
   // 用户 Tab 走 Casdoor 用户搜索，不请求歌词索引
   const isUserTab = committed?.tab === 'user';
+  // 社区 Tab 请求同一个接口，但返回的是 communityHits
+  const isCommunityTab = committed?.tab === 'community';
 
   const searchQuery = useQuery({
     queryKey: queryKeys.search(committed?.q ?? '', committed?.tab ?? 'all', committed?.page ?? 1),
@@ -137,10 +141,11 @@ export function useSearchContext(): SearchContextValue {
     page,
     setPage,
     pageSize: PAGE_SIZE,
-    // 用户 Tab 下歌词搜索 query 被禁用，但 placeholderData 会保留上一页歌曲结果；
-    // 这里显式清空，避免 hits 在 user tab 下返回语义错误的数据。
-    hits: isUserTab ? [] : (searchQuery.data?.hits ?? []),
+    // 用户 / 社区 Tab 下歌词搜索结果无意义，显式清空，避免 placeholderData
+    // 把上一页歌曲结果带进当前 Tab 的渲染分支。
+    hits: isUserTab || isCommunityTab ? [] : (searchQuery.data?.hits ?? []),
     totalHits: isUserTab ? 0 : (searchQuery.data?.totalHits ?? 0),
+    communityHits: isCommunityTab ? (searchQuery.data?.communityHits ?? []) : [],
     loading: searchQuery.isFetching,
     counts: countsQuery.data?.totals,
     userMore: countsQuery.data?.userMore ?? false,

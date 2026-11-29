@@ -253,7 +253,7 @@ func (s *PetitionLinkService) ListBySubmission(
 		}
 		return nil, err
 	}
-	if sub.Submitter != viewer && !isReviewer {
+	if !canViewSubmission(sub, viewer, isReviewer) {
 		return nil, ErrSubmissionNotFound
 	}
 

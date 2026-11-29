@@ -115,6 +115,13 @@ export const queryKeys = {
     page?: number;
   }) => ['submissions', params] as const,
   submission: (id: number) => ['submission', id] as const,
+  // 中心首页看板
+  submissionStats: (mode: 'creator' | 'reviewer') => ['submission-stats', mode] as const,
+  submissionTrend: (mode: 'creator' | 'reviewer', days: number) =>
+    ['submission-trend', mode, days] as const,
+  submissionQuality: (mode: 'creator' | 'reviewer', days: number) =>
+    ['submission-quality', mode, days] as const,
+  reviewerRank: (days: number) => ['reviewer-rank', days] as const,
   submissionComments: (id: number) => ['submission', id, 'comments'] as const,
   submissionTtml: (id: number) => ['submission', id, 'ttml'] as const,
   submissionVersions: (id: number) => ['submission', id, 'versions'] as const,
@@ -230,4 +237,21 @@ export const queryKeys = {
   petitionMatch: (key: string) => ['lyric-requests', 'match', key] as const,
   /** 投稿详情里关联的请愿 */
   submissionPetitions: (id: number) => ['submission-petitions', id] as const,
+
+  // 歌词制作占位
+  lyricPlaceholders: (params: { status?: string; q?: string; page?: number; pageSize?: number }) =>
+    ['lyric-placeholders', 'list', params] as const,
+  lyricPlaceholdersMine: (params: {
+    status?: string;
+    q?: string;
+    page?: number;
+    pageSize?: number;
+  }) => ['lyric-placeholders', 'mine', params] as const,
+  lyricPlaceholder: (id: number) => ['lyric-placeholders', 'detail', id] as const,
+  /** 投稿时按歌名 + 歌手匹配占位条目 */
+  placeholderMatch: (key: string) => ['lyric-placeholders', 'match', key] as const,
+  /** 投稿详情里关联的占位 */
+  submissionPlaceholders: (id: number) => ['submission-placeholders', id] as const,
+  /** 占位评论 */
+  lyricPlaceholderComments: (id: number) => ['lyric-placeholders', 'comments', id] as const,
 } as const;

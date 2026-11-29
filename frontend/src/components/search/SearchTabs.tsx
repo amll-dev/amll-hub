@@ -9,6 +9,7 @@ const TABS: { value: SearchTab; label: string }[] = [
   { value: 'lyric', label: '歌词' },
   { value: 'id', label: '音乐ID' },
   { value: 'author', label: '歌词作者' },
+  { value: 'community', label: '社区' },
   { value: 'user', label: '用户' },
 ];
 

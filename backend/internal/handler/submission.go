@@ -18,6 +18,7 @@ type SubmissionHandler struct {
 	svc           *service.SubmissionService
 	reviewerCache *middleware.ReviewerCache
 	petitions     *service.PetitionLinkService
+	placeholders  *service.PlaceholderLinkService
 }
 
 // NewSubmissionHandler 创建 handler
@@ -25,8 +26,14 @@ func NewSubmissionHandler(
 	svc *service.SubmissionService,
 	rc *middleware.ReviewerCache,
 	petitions *service.PetitionLinkService,
+	placeholders *service.PlaceholderLinkService,
 ) *SubmissionHandler {
-	return &SubmissionHandler{svc: svc, reviewerCache: rc, petitions: petitions}
+	return &SubmissionHandler{
+		svc:           svc,
+		reviewerCache: rc,
+		petitions:     petitions,
+		placeholders:  placeholders,
+	}
 }
 
 // Create POST /api/v1/submissions
@@ -71,6 +78,17 @@ func (h *SubmissionHandler) Create(c *gin.Context) {
 	if ignoredPetitions > 0 {
 		// 明确回传「超出部分已忽略」，避免用户以为全部关联成功
 		resp["ignored"] = ignoredPetitions
+	}
+	// 关联歌词制作占位条目（仅绑定与投稿歌曲信息匹配的开放占位条目）
+	placeholderLinkFailed := false
+	if len(req.PlaceholderItemIDs) > 0 && req.Status != "draft" && h.placeholders != nil {
+		if _, err := h.placeholders.Bind(ctx, id, req.PlaceholderItemIDs, user.Name); err != nil {
+			logrus.WithError(err).WithField("submission_id", id).Error("bind placeholders failed")
+			placeholderLinkFailed = true
+		}
+	}
+	if placeholderLinkFailed {
+		resp["placeholderLinkFailed"] = true
 	}
 	pkg.OK(c, resp)
 }
@@ -125,11 +143,7 @@ func (h *SubmissionHandler) List(c *gin.Context) {
 
 // GetDetail GET /api/v1/submissions/:id
 func (h *SubmissionHandler) GetDetail(c *gin.Context) {
-	user := currentUser(c)
-	if user == nil {
-		pkg.Unauthorized(c)
-		return
-	}
+	viewer := middleware.GetUserName(c)
 
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -138,14 +152,14 @@ func (h *SubmissionHandler) GetDetail(c *gin.Context) {
 	}
 
 	isReviewer := false
-	if h.reviewerCache != nil {
-		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	if h.reviewerCache != nil && viewer != "" {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), viewer)
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	detail, err := h.svc.GetDetail(ctx, user, id, isReviewer)
+	detail, err := h.svc.GetDetail(ctx, viewer, id, isReviewer)
 	if err != nil {
 		writeSubmissionErr(c, err)
 		return
@@ -186,6 +200,95 @@ func (h *SubmissionHandler) Stats(c *gin.Context) {
 		return
 	}
 	pkg.OK(c, stats)
+}
+
+// statsDays 读取 days 查询参数，缺省与非法值都退回 fallback
+func statsDays(c *gin.Context, fallback int) int {
+	raw := c.Query("days")
+	if raw == "" {
+		return fallback
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days <= 0 {
+		return fallback
+	}
+	return days
+}
+
+// StatsTrend GET /api/v1/submissions/stats/trend?days=30&mode=creator
+func (h *SubmissionHandler) StatsTrend(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		pkg.Unauthorized(c)
+		return
+	}
+
+	mode := c.DefaultQuery("mode", "creator")
+	if mode != "creator" && mode != "reviewer" {
+		pkg.BadRequest(c, "无效的 mode")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	trend, err := h.svc.Trend(ctx, user, mode, statsDays(c, 30))
+	if err != nil {
+		logrus.WithError(err).Error("get submission trend failed")
+		pkg.InternalError(c, "查询趋势失败")
+		return
+	}
+	pkg.OK(c, trend)
+}
+
+// StatsReviewers GET /api/v1/submissions/stats/reviewers?days=1&limit=5
+func (h *SubmissionHandler) StatsReviewers(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		pkg.Unauthorized(c)
+		return
+	}
+	limit := 5
+	if raw := c.Query("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 20 {
+			limit = v
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	rank, err := h.svc.ReviewerRank(ctx, user.Name, statsDays(c, 1), limit)
+	if err != nil {
+		logrus.WithError(err).Error("get reviewer rank failed")
+		pkg.InternalError(c, "查询处理榜失败")
+		return
+	}
+	pkg.OK(c, rank)
+}
+
+// StatsQuality GET /api/v1/submissions/stats/quality?days=30&mode=creator
+func (h *SubmissionHandler) StatsQuality(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		pkg.Unauthorized(c)
+		return
+	}
+
+	mode := c.DefaultQuery("mode", "creator")
+	if mode != "creator" && mode != "reviewer" {
+		pkg.BadRequest(c, "无效的 mode")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	quality, err := h.svc.Quality(ctx, user, mode, statsDays(c, 30))
+	if err != nil {
+		logrus.WithError(err).Error("get submission quality failed")
+		pkg.InternalError(c, "查询质量指标失败")
+		return
+	}
+	pkg.OK(c, quality)
 }
 
 // UpdateFile PUT /api/v1/submissions/:id/file
@@ -285,11 +388,7 @@ func (h *SubmissionHandler) Close(c *gin.Context) {
 // GetTtml GET /api/v1/submissions/:id/ttml
 // 返回投稿的 TTML 文件纯文本内容
 func (h *SubmissionHandler) GetTtml(c *gin.Context) {
-	user := currentUser(c)
-	if user == nil {
-		pkg.Unauthorized(c)
-		return
-	}
+	viewer := middleware.GetUserName(c)
 
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -299,14 +398,14 @@ func (h *SubmissionHandler) GetTtml(c *gin.Context) {
 
 	// 检查是否审核员
 	isReviewer := false
-	if h.reviewerCache != nil {
-		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	if h.reviewerCache != nil && viewer != "" {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), viewer)
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	content, err := h.svc.GetTtmlContent(ctx, user, id, isReviewer)
+	content, err := h.svc.GetTtmlContent(ctx, viewer, id, isReviewer)
 	if err != nil {
 		writeSubmissionErr(c, err)
 		return
@@ -318,11 +417,7 @@ func (h *SubmissionHandler) GetTtml(c *gin.Context) {
 // ListVersions GET /api/v1/submissions/:id/versions
 // 返回投稿的歌词文件版本列表
 func (h *SubmissionHandler) ListVersions(c *gin.Context) {
-	user := currentUser(c)
-	if user == nil {
-		pkg.Unauthorized(c)
-		return
-	}
+	viewer := middleware.GetUserName(c)
 
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -331,14 +426,14 @@ func (h *SubmissionHandler) ListVersions(c *gin.Context) {
 	}
 
 	isReviewer := false
-	if h.reviewerCache != nil {
-		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	if h.reviewerCache != nil && viewer != "" {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), viewer)
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	result, err := h.svc.ListVersions(ctx, user, id, isReviewer)
+	result, err := h.svc.ListVersions(ctx, viewer, id, isReviewer)
 	if err != nil {
 		writeSubmissionErr(c, err)
 		return
@@ -387,11 +482,7 @@ func (h *SubmissionHandler) SetCurrentVersion(c *gin.Context) {
 // GetVersionTtml GET /api/v1/submissions/:id/versions/:versionId/ttml
 // 返回指定版本的 TTML 纯文本内容
 func (h *SubmissionHandler) GetVersionTtml(c *gin.Context) {
-	user := currentUser(c)
-	if user == nil {
-		pkg.Unauthorized(c)
-		return
-	}
+	viewer := middleware.GetUserName(c)
 
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -405,14 +496,14 @@ func (h *SubmissionHandler) GetVersionTtml(c *gin.Context) {
 	}
 
 	isReviewer := false
-	if h.reviewerCache != nil {
-		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+	if h.reviewerCache != nil && viewer != "" {
+		isReviewer, _ = h.reviewerCache.IsReviewer(c.Request.Context(), viewer)
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	content, err := h.svc.GetVersionContent(ctx, user, id, versionID, isReviewer)
+	content, err := h.svc.GetVersionContent(ctx, viewer, id, versionID, isReviewer)
 	if err != nil {
 		writeSubmissionErr(c, err)
 		return

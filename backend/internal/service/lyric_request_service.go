@@ -10,6 +10,7 @@ import (
 
 	"github.com/amll-dev/amll-hub/backend/internal/model"
 	"github.com/amll-dev/amll-hub/backend/internal/repository"
+	logrus "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
@@ -98,6 +99,10 @@ type LyricRequestItem struct {
 	Supported        bool                    `json:"supported"`
 	CommentCount     int64                   `json:"commentCount"`
 	Supporters       []LyricRequestSupporter `json:"supporters"`
+	// Timeline 详情页时间线（由现有数据合成）
+	Timeline []TimelineEvent `json:"timeline,omitempty"`
+	// Comments 详情页评论（列表接口不返回）
+	Comments []LyricRequestCommentItem `json:"comments,omitempty"`
 }
 
 // LyricRequestListResult 列表结果
@@ -127,12 +132,16 @@ type LyricRequestCommentItem struct {
 
 // LyricRequestService 歌词请愿业务逻辑
 type LyricRequestService struct {
-	repo *repository.LyricRequestRepo
+	repo     *repository.LyricRequestRepo
+	activity *repository.LyricActivityRepo
 }
 
 // NewLyricRequestService 创建 LyricRequestService
-func NewLyricRequestService(repo *repository.LyricRequestRepo) *LyricRequestService {
-	return &LyricRequestService{repo: repo}
+func NewLyricRequestService(
+	repo *repository.LyricRequestRepo,
+	activity *repository.LyricActivityRepo,
+) *LyricRequestService {
+	return &LyricRequestService{repo: repo, activity: activity}
 }
 
 // normalizeID 平台 ID 归一化：空 → '0'，其余去空白
@@ -281,6 +290,25 @@ func (s *LyricRequestService) Get(
 	if err != nil {
 		return nil, err
 	}
+	// 时间线只会在详情里展示，列表不额外查询
+	var activity []model.LyricActivityEvent
+	if s.activity != nil {
+		activity, err = s.activity.ListByTarget(ctx, model.LyricActivityRequest, req.ID)
+		if err != nil {
+			logrus.WithError(err).WithField("request_id", req.ID).Warn("load lyric request activity failed")
+		}
+	}
+	if rows, err := s.repo.ListTimelineRows(ctx, req.ID); err != nil {
+		logrus.WithError(err).WithField("request_id", req.ID).Warn("load lyric request timeline failed")
+	} else {
+		items[0].Timeline = buildRequestTimeline(req, rows, activity)
+	}
+	// 评论随详情一起返回，前端无需再发一次请求
+	if comments, err := s.repo.ListComments(ctx, req.ID, maxCommentsShown); err != nil {
+		logrus.WithError(err).WithField("request_id", req.ID).Warn("load lyric request comments failed")
+	} else {
+		items[0].Comments = mapComments(comments)
+	}
 	return &items[0], nil
 }
 
@@ -378,7 +406,7 @@ func (s *LyricRequestService) Update(
 		return err
 	}
 
-	return s.repo.UpdateFields(ctx, id, map[string]any{
+	if err := s.repo.UpdateFields(ctx, id, map[string]any{
 		"song_name":      in.SongName,
 		"artist":         in.Artist,
 		"album":          in.Album,
@@ -389,7 +417,21 @@ func (s *LyricRequestService) Update(
 		"has_apple_ttml": in.HasAppleTTML,
 		"extra_info":     in.ExtraInfo,
 		"note":           in.Note,
-	})
+	}); err != nil {
+		return err
+	}
+	if s.activity != nil {
+		if err := s.activity.Add(ctx, &model.LyricActivityEvent{
+			TargetType: model.LyricActivityRequest,
+			TargetID:   id,
+			EventType:  model.LyricEventEdited,
+			ActorName:  user.Name,
+			ActorInfo:  user.info(),
+		}); err != nil {
+			logrus.WithError(err).WithField("request_id", id).Warn("record lyric request edit event failed")
+		}
+	}
+	return nil
 }
 
 // Withdraw 撤回请愿

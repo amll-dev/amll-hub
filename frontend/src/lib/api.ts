@@ -20,6 +20,13 @@ import type {
   LyricRequestStatus,
   CreateLyricRequestResult,
   PetitionLinkItem,
+  LyricPlaceholder,
+  LyricPlaceholderComment,
+  LyricPlaceholderListResult,
+  LyricPlaceholderPayload,
+  LyricPlaceholderStatus,
+  PlaceholderMatchItem,
+  SubmissionPlaceholderLink,
   LyricVersionsResult,
   LyricViewResponse,
   MessageType,
@@ -48,10 +55,14 @@ import type {
   SearchIpData,
   SearchIpMatchResult,
   Stats,
+  CenterQuality,
+  CenterTrend,
+  ReviewerRank,
   SubmissionComment,
   SubmissionDetail,
   SubmissionFileVersionList,
   SubmissionListResult,
+  SubmissionStats,
   SubmissionType,
   UserActivity,
   UserSearchResult,
@@ -295,7 +306,7 @@ export const api = {
   },
   search(params: {
     q: string;
-    field?: SearchField;
+    field?: SearchField | 'community';
     limit?: number;
     offset?: number;
     /** 返回全部命中 */
@@ -823,6 +834,46 @@ export const api = {
     return request<SubmissionDetail>(`/api/v1/submissions/${id}`);
   },
 
+  // ---------- 中心首页看板 ----------
+
+  /** 各状态计数 GET /api/v1/submissions/stats（reviewer 模式需审核员权限） */
+  submissionStats(mode: 'creator' | 'reviewer'): Promise<SubmissionStats> {
+    return request<SubmissionStats>(`/api/v1/submissions/stats${buildQuery({ mode })}`);
+  },
+
+  /** 首页趋势 GET /api/v1/submissions/stats/trend */
+  submissionTrend(params: { mode: 'creator' | 'reviewer'; days?: number }): Promise<CenterTrend> {
+    return request<CenterTrend>(
+      `/api/v1/submissions/stats/trend${buildQuery({
+        mode: params.mode,
+        days: params.days,
+      })}`
+    );
+  },
+
+  /** 今日处理榜 GET /api/v1/submissions/stats/reviewers */
+  reviewerRank(params: { days?: number; limit?: number } = {}): Promise<ReviewerRank> {
+    return request<ReviewerRank>(
+      `/api/v1/submissions/stats/reviewers${buildQuery({
+        days: params.days,
+        limit: params.limit,
+      })}`
+    );
+  },
+
+  /** 质量指标 GET /api/v1/submissions/stats/quality */
+  submissionQuality(params: {
+    mode: 'creator' | 'reviewer';
+    days?: number;
+  }): Promise<CenterQuality> {
+    return request<CenterQuality>(
+      `/api/v1/submissions/stats/quality${buildQuery({
+        mode: params.mode,
+        days: params.days,
+      })}`
+    );
+  },
+
   /** 个人中心活动统计 GET /api/v1/users/me/activity?year= */
   getUserActivity(year: number): Promise<UserActivity> {
     return request<UserActivity>(`/api/v1/users/me/activity?year=${year}`);
@@ -1027,8 +1078,14 @@ export const api = {
     status?: 'pending' | 'draft';
     /** 关联的歌词请愿 ID */
     petitionIds?: number[];
-  }): Promise<{ id: number; petitionLinkFailed?: boolean }> {
-    return request<{ id: number; petitionLinkFailed?: boolean }>('/api/v1/submissions', {
+    /** 关联的歌词制作占位条目 ID */
+    placeholderItemIds?: number[];
+  }): Promise<{ id: number; petitionLinkFailed?: boolean; placeholderLinkFailed?: boolean }> {
+    return request<{
+      id: number;
+      petitionLinkFailed?: boolean;
+      placeholderLinkFailed?: boolean;
+    }>('/api/v1/submissions', {
       method: 'POST',
       body: JSON.stringify(params),
     });
@@ -1745,6 +1802,115 @@ export const api = {
     return request<void>(`/api/v1/admin/lyric-requests/${id}/status`, {
       method: 'POST',
       body: JSON.stringify({ status }),
+    });
+  },
+
+  // 歌词制作占位
+
+  /** 全站占位列表 GET /api/v1/lyric-placeholders */
+  listLyricPlaceholders(
+    params: {
+      status?: LyricPlaceholderStatus;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    } = {}
+  ): Promise<LyricPlaceholderListResult> {
+    return request<LyricPlaceholderListResult>(
+      `/api/v1/lyric-placeholders${buildQuery({
+        status: params.status,
+        q: params.q,
+        page: params.page,
+        pageSize: params.pageSize,
+      })}`
+    );
+  },
+
+  /** 我创建的占位 GET /api/v1/lyric-placeholders/mine */
+  listMyLyricPlaceholders(
+    params: {
+      status?: LyricPlaceholderStatus;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    } = {}
+  ): Promise<LyricPlaceholderListResult> {
+    return request<LyricPlaceholderListResult>(
+      `/api/v1/lyric-placeholders/mine${buildQuery({
+        status: params.status,
+        q: params.q,
+        page: params.page,
+        pageSize: params.pageSize,
+      })}`
+    );
+  },
+
+  /** 占位详情 GET /api/v1/lyric-placeholders/:id */
+  getLyricPlaceholder(id: number): Promise<LyricPlaceholder> {
+    return request<LyricPlaceholder>(`/api/v1/lyric-placeholders/${id}`);
+  },
+
+  /** 创建占位 POST /api/v1/lyric-placeholders */
+  createLyricPlaceholder(payload: LyricPlaceholderPayload): Promise<{ id: number }> {
+    return request<{ id: number }>('/api/v1/lyric-placeholders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 编辑占位 PUT /api/v1/lyric-placeholders/:id */
+  updateLyricPlaceholder(id: number, payload: LyricPlaceholderPayload): Promise<void> {
+    return request<void>(`/api/v1/lyric-placeholders/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 删除占位 DELETE /api/v1/lyric-placeholders/:id */
+  deleteLyricPlaceholder(id: number): Promise<void> {
+    return request<void>(`/api/v1/lyric-placeholders/${id}`, { method: 'DELETE' });
+  },
+
+  /** 手动关闭占位 POST /api/v1/lyric-placeholders/:id/close */
+  closeLyricPlaceholder(id: number): Promise<void> {
+    return request<void>(`/api/v1/lyric-placeholders/${id}/close`, { method: 'POST' });
+  },
+
+  /** 投稿时按歌名 + 歌手匹配占位条目 POST /api/v1/lyric-placeholders/match */
+  matchLyricPlaceholders(
+    songName: string,
+    artist: string
+  ): Promise<{ items: PlaceholderMatchItem[] }> {
+    return request<{ items: PlaceholderMatchItem[] }>('/api/v1/lyric-placeholders/match', {
+      method: 'POST',
+      body: JSON.stringify({ songName, artist }),
+    });
+  },
+
+  /** 投稿关联的占位 GET /api/v1/submissions/:id/placeholders */
+  getSubmissionPlaceholders(id: number): Promise<{ items: SubmissionPlaceholderLink[] }> {
+    return request<{ items: SubmissionPlaceholderLink[] }>(
+      `/api/v1/submissions/${id}/placeholders`
+    );
+  },
+
+  /** 解除投稿与占位条目的关联 DELETE /api/v1/submissions/:id/placeholders/:itemId */
+  unbindSubmissionPlaceholder(id: number, itemId: number): Promise<void> {
+    return request<void>(`/api/v1/submissions/${id}/placeholders/${itemId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /** 占位评论列表 GET /api/v1/lyric-placeholders/:id/comments */
+  listLyricPlaceholderComments(id: number): Promise<LyricPlaceholderComment[]> {
+    return request<LyricPlaceholderComment[]>(`/api/v1/lyric-placeholders/${id}/comments`);
+  },
+
+  /** 发表占位评论 POST /api/v1/lyric-placeholders/:id/comments */
+  createLyricPlaceholderComment(id: number, content: string): Promise<LyricPlaceholderComment> {
+    return request<LyricPlaceholderComment>(`/api/v1/lyric-placeholders/${id}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
     });
   },
 

@@ -16,10 +16,16 @@ type SearchHandler struct {
 	svc *service.SearchService
 	// users 仅用于统计「用户」Tab 的命中数
 	users *service.UserSearchService
+	// community 投稿 / 歌词占位 / 歌词请愿的统一搜索
+	community *service.CommunitySearchService
 }
 
-func NewSearchHandler(svc *service.SearchService, users *service.UserSearchService) *SearchHandler {
-	return &SearchHandler{svc: svc, users: users}
+func NewSearchHandler(
+	svc *service.SearchService,
+	users *service.UserSearchService,
+	community *service.CommunitySearchService,
+) *SearchHandler {
+	return &SearchHandler{svc: svc, users: users, community: community}
 }
 
 // Search GET /api/v1/search?q=&field=&limit=&offset=&all=
@@ -35,7 +41,7 @@ func (h *SearchHandler) Search(c *gin.Context) {
 
 	// 校验 field
 	switch field {
-	case "all", "song", "artist", "album", "id", "lyric", "author":
+	case "all", "song", "artist", "album", "id", "lyric", "author", "community":
 	default:
 		pkg.BadRequest(c, "field 参数非法")
 		return
@@ -43,6 +49,24 @@ func (h *SearchHandler) Search(c *gin.Context) {
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
+
+	// 社区内容（投稿 / 歌词占位 / 歌词请愿）走数据库，与歌词索引分开
+	if field == "community" {
+		hits, total, err := h.community.Search(ctx, q, limit, offset)
+		if err != nil {
+			logrus.WithError(err).Error("community search failed")
+			pkg.InternalError(c, "搜索失败")
+			return
+		}
+		pkg.OK(c, service.SearchResult{
+			Hits:          []service.SearchHitResult{},
+			CommunityHits: hits,
+			TotalHits:     total,
+			Limit:         limit,
+			Offset:        offset,
+		})
+		return
+	}
 
 	result, err := h.svc.Search(ctx, service.SearchRequest{
 		Query:  q,
@@ -75,7 +99,7 @@ func (h *SearchHandler) Counts(c *gin.Context) {
 
 	totals := map[string]int64{
 		"all": 0, "song": 0, "artist": 0, "album": 0,
-		"lyric": 0, "id": 0, "author": 0, "user": 0,
+		"lyric": 0, "id": 0, "author": 0, "user": 0, "community": 0,
 	}
 	userMore := false
 
@@ -92,6 +116,13 @@ func (h *SearchHandler) Counts(c *gin.Context) {
 		}
 		for k, v := range t {
 			totals[k] = v
+		}
+
+		// 社区内容命中数（投稿 / 占位 / 请愿）
+		if n, err := h.community.Count(ctx, q); err == nil {
+			totals["community"] = n
+		} else {
+			logrus.WithError(err).Warn("count community search failed")
 		}
 
 		// 用户数来自 Casdoor

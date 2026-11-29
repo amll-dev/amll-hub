@@ -87,10 +87,11 @@ export function DetailTopBar({
   pageTitle: string;
   backPath: string;
   backLabel: string;
-  count: number;
-  viewers: Viewer[];
-  showModal: boolean;
-  setShowModal: (v: boolean) => void;
+  /** 以下观看者相关参数可选：不传时不渲染「正在看」指示器 */
+  count?: number;
+  viewers?: Viewer[];
+  showModal?: boolean;
+  setShowModal?: (v: boolean) => void;
 }) {
   const navigate = useNavigate();
   const { user, openLogin } = useAuth();
@@ -127,12 +128,14 @@ export function DetailTopBar({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {user && <NotificationBellResponsive />}
-          <ViewersIndicator
-            count={count}
-            viewers={viewers}
-            showModal={showModal}
-            setShowModal={setShowModal}
-          />
+          {setShowModal && (
+            <ViewersIndicator
+              count={count ?? 0}
+              viewers={viewers ?? []}
+              showModal={showModal ?? false}
+              setShowModal={setShowModal}
+            />
+          )}
           {user ? (
             <UserMenu />
           ) : (

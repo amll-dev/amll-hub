@@ -66,6 +66,7 @@
     "react-hook-form": "^7.86.0",
     "react-router-dom": "^7.1.0",
     "react-viewport-list": "^7.1.2",
+    "recharts": "^3.11.2",
     "sonner": "^2.0.8",
     "sound-processor": "^1.0.0",
     "tailwind-merge": "^3.6.0",
