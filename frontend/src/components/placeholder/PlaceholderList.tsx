@@ -51,9 +51,7 @@ export function PlaceholderList({
         ? queryKeys.lyricPlaceholdersMine(params)
         : queryKeys.lyricPlaceholders(params),
     queryFn: () =>
-      scope === 'mine'
-        ? api.listMyLyricPlaceholders(params)
-        : api.listLyricPlaceholders(params),
+      scope === 'mine' ? api.listMyLyricPlaceholders(params) : api.listLyricPlaceholders(params),
     placeholderData: keepPreviousData,
   });
 

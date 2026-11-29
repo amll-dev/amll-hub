@@ -18,13 +18,7 @@ export type View =
   | 'submit';
 
 /** 投稿 Tab */
-export type SubmitTab =
-  | 'lyrics'
-  | 'daily'
-  | 'search-ip'
-  | 'requests'
-  | 'placeholders'
-  | 'plugins';
+export type SubmitTab = 'lyrics' | 'daily' | 'search-ip' | 'requests' | 'placeholders' | 'plugins';
 
 /** 当前页面视图 */
 export const viewAtom = atom<View>('home');

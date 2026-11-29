@@ -46,9 +46,7 @@ export function PlaceholderCard({ placeholder }: { placeholder: LyricPlaceholder
                 <Circle className="h-3.5 w-3.5 shrink-0 text-ink-3" />
               )}
               <span
-                className={`truncate ${
-                  item.completed ? 'text-ink-3 line-through' : 'text-ink-2'
-                }`}
+                className={`truncate ${item.completed ? 'text-ink-3 line-through' : 'text-ink-2'}`}
               >
                 {item.songName} - {item.artist}
               </span>

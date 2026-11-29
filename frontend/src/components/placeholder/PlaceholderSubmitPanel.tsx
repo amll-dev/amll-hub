@@ -26,6 +26,9 @@ export function PlaceholderSubmitPanel({
   });
 
   return (
-    <PlaceholderForm submitting={mutation.isPending} onSubmit={(payload) => mutation.mutate(payload)} />
+    <PlaceholderForm
+      submitting={mutation.isPending}
+      onSubmit={(payload) => mutation.mutate(payload)}
+    />
   );
 }

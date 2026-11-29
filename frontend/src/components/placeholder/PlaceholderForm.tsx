@@ -120,9 +120,7 @@ export function PlaceholderForm({
                 className="overflow-hidden"
               >
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-background px-3 py-2 sm:flex-nowrap">
-                  <span className="w-5 shrink-0 text-center text-xs text-ink-3">
-                    {index + 1}
-                  </span>
+                  <span className="w-5 shrink-0 text-center text-xs text-ink-3">{index + 1}</span>
                   <Input
                     value={row.songName}
                     onChange={(e) => setRow(row.key, 'songName', e.target.value)}

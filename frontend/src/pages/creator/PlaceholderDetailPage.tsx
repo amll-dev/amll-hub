@@ -165,7 +165,9 @@ export function PlaceholderDetailPage() {
               <strong className="text-ink-2">{owner.name}</strong>
               <span>于 {formatDateTime(ph.createdAt)} 创建</span>
               {ph.status === 'closed' && ph.closedAt && (
-                <span>· {formatDateTime(ph.closedAt)} 关闭（{placeholderCloseText(ph)}）</span>
+                <span>
+                  · {formatDateTime(ph.closedAt)} 关闭（{placeholderCloseText(ph)}）
+                </span>
               )}
             </div>
 
@@ -188,10 +190,7 @@ export function PlaceholderDetailPage() {
 
           {/* 操作条：统一右对齐，纯文字按钮 */}
           {isOwner && (
-            <motion.div
-              variants={fadeUp}
-              className="flex flex-wrap items-center justify-end gap-2"
-            >
+            <motion.div variants={fadeUp} className="flex flex-wrap items-center justify-end gap-2">
               {ph.status === 'open' && (
                 <button
                   type="button"

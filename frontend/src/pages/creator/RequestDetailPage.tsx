@@ -2,14 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import {
-  CheckCircle2,
-  Heart,
-  Loader2,
-  MessageSquare,
-  ScrollText,
-  Send,
-} from 'lucide-react';
+import { CheckCircle2, Heart, Loader2, MessageSquare, ScrollText, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
@@ -298,9 +291,7 @@ export function RequestDetailPage() {
                   }
                   className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {statusMutation.isPending && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  )}
+                  {statusMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {req.status === 'pending' ? '标记为已完成' : '恢复为待处理'}
                 </button>
               )}
