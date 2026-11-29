@@ -165,6 +165,7 @@
 
 .lyricLine {
   border-radius: var(--radius-4);
+  background-color: var(--gray-a2);
   box-shadow: var(--base-card-surface-box-shadow);
   user-select: none;
   display: flex;

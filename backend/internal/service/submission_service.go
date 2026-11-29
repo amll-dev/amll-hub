@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -97,6 +96,8 @@ type Submission struct {
 	RevisionAt           *time.Time     `json:"revisionAt,omitempty"`
 	RevisionReviewer     string         `json:"revisionReviewer,omitempty"`
 	RevisionReviewerInfo *UserInfo      `json:"revisionReviewerInfo,omitempty"`
+	// CurrentFileVersionID 当前选中的歌词文件版本 id
+	CurrentFileVersionID *int64 `json:"currentFileVersionId,omitempty"`
 }
 
 // UserInfo 用户信息（投稿者/审核员/关闭者）
@@ -209,6 +210,7 @@ type SubmissionService struct {
 	fileHistoryRepo *repository.FileHistoryRepo
 	commentRepo     *repository.CommentRepo
 	files           *FileService
+	versions        *FileVersionService
 	validate        *ValidateService
 	notifier        Notifier
 	db              *gorm.DB
@@ -244,6 +246,7 @@ func NewSubmissionService(
 		fileHistoryRepo: fileHistoryRepo,
 		commentRepo:     commentRepo,
 		files:           files,
+		versions:        NewFileVersionService(db, repository.NewFileVersionRepo(db), files),
 		db:              db,
 	}
 }
@@ -346,6 +349,14 @@ func (s *SubmissionService) Create(ctx context.Context, user *SubmissionUser, in
 		if err := s.subRepo.Create(ctx, tx, sub); err != nil {
 			return err
 		}
+		// 初始文件登记为第一个版本，后续更新会追加新版本而不是覆盖
+		if _, err := s.versions.Add(ctx, tx, sub, 1, sub.FileName, PendingLyricKey(sub.FileName),
+			model.FileVersionKindInitial,
+			model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
+			true,
+		); err != nil {
+			return err
+		}
 		if sub.Status != model.StatusDraft {
 			if _, err := s.subRepo.MarkFirstSubmissionIfEligible(ctx, tx, sub); err != nil {
 				logrus.WithError(err).WithField("submission_id", sub.ID).
@@ -413,15 +424,77 @@ func (s *SubmissionService) GetTtmlContent(ctx context.Context, user *Submission
 		return "", ErrMissingFile
 	}
 
-	reader, err := s.files.Get(ctx, PendingLyricKey(sub.FileName))
+	// 读取当前选中版本；旧数据自动回退到 file_name 指向的对象
+	version, err := s.versions.Current(ctx, sub)
 	if err != nil {
+		return "", err
+	}
+	data, err := s.versions.ReadContent(ctx, version)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// ListVersions 列出投稿的歌词文件版本（投稿者与审核员可见）
+func (s *SubmissionService) ListVersions(ctx context.Context, user *SubmissionUser, id int64, isReviewer bool) (*FileVersionListResult, error) {
+	sub, err := s.subRepo.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSubmissionNotFound
+		}
+		return nil, err
+	}
+	if sub.Submitter != user.Name && !isReviewer {
+		return nil, ErrForbidden
+	}
+	return s.versions.List(ctx, sub)
+}
+
+// SetCurrentVersion 切换投稿当前选中的歌词版本（投稿者与审核员均可操作）
+func (s *SubmissionService) SetCurrentVersion(ctx context.Context, user *SubmissionUser, id, versionID int64, isReviewer bool) error {
+	sub, err := s.subRepo.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrSubmissionNotFound
+		}
+		return err
+	}
+	if sub.Submitter != user.Name && !isReviewer {
+		return ErrForbidden
+	}
+	// 审核中不允许投稿者切换版本，避免审核员正在核对的版本被替换
+	if !isReviewer && sub.Status == model.StatusReviewing {
+		return ErrInvalidStatus
+	}
+	return s.versions.SetCurrent(ctx, sub, versionID)
+}
+
+// GetVersionContent 读取指定版本的 TTML 原文
+func (s *SubmissionService) GetVersionContent(ctx context.Context, user *SubmissionUser, id, versionID int64, isReviewer bool) (string, error) {
+	sub, err := s.subRepo.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", ErrSubmissionNotFound
+		}
+		return "", err
+	}
+	if sub.Submitter != user.Name && !isReviewer {
+		return "", ErrForbidden
+	}
+	version, err := s.versions.GetByID(ctx, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", ErrFileNotFound
+		}
+		return "", err
+	}
+	if version.SubmissionID != sub.ID {
 		return "", ErrFileNotFound
 	}
-	defer reader.Close()
-
-	data, err := io.ReadAll(reader)
+	data, err := s.versions.ReadContent(ctx, version)
 	if err != nil {
-		return "", fmt.Errorf("read ttml: %w", err)
+		return "", err
 	}
 	return string(data), nil
 }
@@ -561,11 +634,6 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 			newStatus = model.StatusPending
 		}
 
-		// 删除旧文件
-		if su.FileName != "" && su.FileName != fileName {
-			_ = s.files.Delete(ctx, PendingLyricKey(su.FileName))
-		}
-
 		// 组装元数据更新
 		var metaUpdate *model.Submission
 		if metadata != nil {
@@ -611,6 +679,18 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 		}
 
 		if err := s.subRepo.UpdateFile(ctx, tx, id, fileName, metaUpdate, newStatus); err != nil {
+			return err
+		}
+		// 新上传的文件追加为一个新版本，并设为当前版本
+		nextNo, err := s.versions.NextVersionNo(ctx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := s.versions.Add(ctx, tx, su, nextNo, fileName, PendingLyricKey(fileName),
+			model.FileVersionKindUpload,
+			model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
+			true,
+		); err != nil {
 			return err
 		}
 		// 记录文件更新历史（独立于审核历史），用于时间线展示多次更新
@@ -677,12 +757,18 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 		return err
 	}
 
-	// 先写临时对象；事务成功后再替换正式文件，避免事务失败时正式文件已被覆盖
+	// 每次保存生成独立版本对象；旧版本文件保留不覆盖
+	nextNo, err := s.versions.NextVersionNo(ctx, id)
+	if err != nil {
+		return err
+	}
+	finalKey := PendingVersionKey(id, nextNo, sub.FileName)
+
+	// 先写临时对象；事务成功后再写入正式版本对象，避免事务失败时留下无效版本
 	tempKey, uploadErr := s.files.UploadTTMLTemp(ctx, sub.FileName, prepared)
 	if uploadErr != nil {
 		return fmt.Errorf("保存歌词文件失败: %w", uploadErr)
 	}
-	finalKey := PendingLyricKey(sub.FileName)
 	defer func() {
 		if tempKey == "" {
 			return
@@ -743,6 +829,14 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 			Updates(updates).Error; err != nil {
 			return err
 		}
+		// 编辑器保存追加为新版本并设为当前版本
+		if _, err := s.versions.Add(ctx, tx, su, nextNo, su.FileName, finalKey,
+			model.FileVersionKindEdit,
+			model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
+			true,
+		); err != nil {
+			return err
+		}
 		return s.fileHistoryRepo.Insert(ctx, tx, &model.SubmissionFileHistory{
 			SubmissionID: id,
 			Uploader:     user.Name,
@@ -755,7 +849,7 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 		return err
 	}
 
-	// 事务已提交，再把临时对象替换为正式文件
+	// 事务已提交，再把临时对象写入新版本对象
 	if err := s.files.Move(ctx, tempKey, finalKey); err != nil {
 		return fmt.Errorf("保存歌词文件失败: %w", err)
 	}
@@ -1393,6 +1487,7 @@ func convertSubmission(m model.Submission) Submission {
 		RevisionAt:           m.RevisionAt,
 		RevisionReviewer:     m.RevisionReviewer,
 		RevisionReviewerInfo: convertUserInfoPtr(m.RevisionReviewerInfo),
+		CurrentFileVersionID: m.CurrentFileVersionID,
 	}
 }
 

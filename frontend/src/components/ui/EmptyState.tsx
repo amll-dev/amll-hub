@@ -9,6 +9,7 @@ export function EmptyState({
   action,
   className = '',
   size = 'md',
+  square = false,
 }: {
   icon?: LucideIcon;
   title: string;
@@ -16,13 +17,17 @@ export function EmptyState({
   action?: React.ReactNode;
   className?: string;
   size?: 'sm' | 'md';
+  /** 直角边框 */
+  square?: boolean;
 }) {
   const padding = size === 'sm' ? 'py-8' : 'py-12';
   const iconSize = size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
 
   return (
     <div
-      className={`flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-card px-4 text-center ${padding} ${className}`}
+      className={`flex flex-col items-center justify-center ${
+        square ? 'rounded-none' : 'rounded-lg'
+      } border border-dashed border-line bg-card px-4 text-center ${padding} ${className}`}
     >
       <Icon className={`${iconSize} text-ink-3`} />
       <p className={`${size === 'sm' ? 'mt-2 text-sm' : 'mt-3 text-sm'} text-ink-2`}>{title}</p>

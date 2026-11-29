@@ -583,18 +583,20 @@ export function ReviewCenter() {
         <div className="flex h-16 items-center justify-between px-6">
           {/* 左：logo + 标题 + 返回主站 */}
           <div className="flex items-center gap-4">
-            <div className="relative flex items-center gap-4">
+            <div className="flex items-center gap-4">
               <Link to="/">
                 <img src="/logo.png" alt="AMLL-Hub" className="h-8 w-8 rounded-md object-contain" />
               </Link>
-              <span className="text-lg font-bold tracking-tight text-foreground">
-                AMLL Hub {user.isReviewer ? '审核中心' : '管理中心'}
-              </span>
+              <div className="relative">
+                <span className="text-lg font-bold tracking-tight text-foreground">
+                  AMLL Hub {user.isReviewer ? '审核中心' : '管理中心'}
+                </span>
+                <span className="absolute inset-x-0 top-full mt-0.5 whitespace-nowrap text-center text-[11px] leading-none text-ink-3">
+                  测试版本，不代表最终品质
+                </span>
+              </div>
               <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-500">
                 测试版
-              </span>
-              <span className="absolute inset-x-0 top-full mt-0.5 whitespace-nowrap text-center text-[11px] leading-none text-ink-3">
-                测试版本，不代表最终品质
               </span>
             </div>
             <Separator orientation="vertical" className="mx-1 h-5" />
@@ -611,7 +613,11 @@ export function ReviewCenter() {
             <NotificationBellResponsive />
             <Separator orientation="vertical" className="mx-1 h-5" />
             <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+              <div
+                className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
+                  user.avatar ? '' : 'bg-primary text-primary-foreground'
+                }`}
+              >
                 {user.avatar ? (
                   <img
                     src={user.avatar}

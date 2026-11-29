@@ -657,8 +657,12 @@ func isMfaSessionErr(err error) bool {
 // verifyTotp 按 Casdoor 的默认参数校验 TOTP：30 秒、6 位、SHA1、前后 1 个窗口
 // mapMfaSendErr 把 Casdoor 的发码失败翻译成可识别的错误
 func mapMfaSendErr(err error) error {
-	if errors.Is(normalizeCasdoorErr(err), errCasdoorCaptcha) {
+	norm := normalizeCasdoorErr(err)
+	switch {
+	case errors.Is(norm, errCasdoorCaptcha):
 		return ErrCaptchaFailed
+	case errors.Is(norm, errCasdoorRateLimited):
+		return ErrSendCodeCooldown
 	}
 	return fmt.Errorf("发送验证码失败: %w", err)
 }
@@ -791,8 +795,12 @@ func (s *AuthService) SendMfaCode(ctx context.Context, challengeID, mfaType, cap
 
 	merged, err := s.casdoor.SendMfaCode(ctx, ch.Cookies, checkType, dest, captchaType, captchaToken)
 	if err != nil {
-		_ = s.rdb.Del(ctx, cooldownKey).Err()
-		return mapMfaSendErr(err)
+		mapped := mapMfaSendErr(err)
+		// Casdoor 已经在限流时，保留冷却键，避免前端连续重试继续打上游
+		if !errors.Is(mapped, ErrSendCodeCooldown) {
+			_ = s.rdb.Del(ctx, cooldownKey).Err()
+		}
+		return mapped
 	}
 	ch.Cookies = merged
 	s.saveMfaChallenge(ctx, challengeID, ch)
@@ -1059,6 +1067,8 @@ func mapSendCodeErr(err error) error {
 		return ErrUserNotFound
 	case errors.Is(norm, errCasdoorCaptcha):
 		return ErrCaptchaFailed
+	case errors.Is(norm, errCasdoorRateLimited):
+		return ErrSendCodeCooldown
 	case errors.Is(norm, errCasdoorInvalidPhone):
 		return ErrInvalidPhone
 	}

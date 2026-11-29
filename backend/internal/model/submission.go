@@ -36,6 +36,18 @@ const (
 	SubmissionTypeRevision = "revision"
 )
 
+// 歌词文件版本类型枚举
+const (
+	// FileVersionKindInitial 投稿创建时的初始文件
+	FileVersionKindInitial = "initial"
+	// FileVersionKindUpload 投稿者通过「更新歌词」上传的新文件
+	FileVersionKindUpload = "upload"
+	// FileVersionKindEdit 投稿者在编辑器中保存生成的版本
+	FileVersionKindEdit = "edit"
+	// FileVersionKindRevision 审核员提交的修订版
+	FileVersionKindRevision = "revision"
+)
+
 // SubmissionLanguage 投稿语言枚举
 const (
 	LangOthers = "others"
@@ -174,6 +186,9 @@ type Submission struct {
 	RevisionAt           *time.Time `gorm:"column:revision_at;type:timestamptz" json:"revisionAt,omitempty"`
 	RevisionReviewer     string     `gorm:"column:revision_reviewer;type:varchar(100)" json:"revisionReviewer,omitempty"`
 	RevisionReviewerInfo *UserInfo  `gorm:"column:revision_reviewer_info;type:jsonb" json:"revisionReviewerInfo,omitempty"`
+
+	// CurrentFileVersionID 当前选中的歌词文件版本（submission_file_versions.id）
+	CurrentFileVersionID *int64 `gorm:"column:current_file_version_id" json:"currentFileVersionId,omitempty"`
 }
 
 func (Submission) TableName() string { return "submissions" }
@@ -216,6 +231,22 @@ func (s *Submission) ClearRevision() {
 	s.RevisionReviewer = ""
 	s.RevisionReviewerInfo = nil
 }
+
+// SubmissionFileVersion 投稿歌词文件版本。
+// 每次用户上传/编辑器保存/审核员修订都会新增一条记录，历史文件不覆盖、不删除。
+type SubmissionFileVersion struct {
+	ID           int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	SubmissionID int64     `gorm:"column:submission_id;not null;index" json:"submissionId"`
+	VersionNo    int       `gorm:"column:version_no;not null" json:"versionNo"`
+	FileName     string    `gorm:"column:file_name;type:varchar(255);not null" json:"fileName"`
+	ObjectKey    string    `gorm:"column:object_key;type:varchar(500);not null" json:"-"`
+	Kind         string    `gorm:"type:varchar(20);not null;default:'initial'" json:"kind"`
+	Uploader     string    `gorm:"type:varchar(100);not null" json:"uploader"`
+	UploaderInfo UserInfo  `gorm:"column:uploader_info;type:jsonb;not null;default:'{}'" json:"uploaderInfo"`
+	CreatedAt    time.Time `gorm:"column:created_at;not null;default:CURRENT_TIMESTAMP" json:"createdAt"`
+}
+
+func (SubmissionFileVersion) TableName() string { return "submission_file_versions" }
 
 // SubmissionAudio 音频附件
 type SubmissionAudio struct {

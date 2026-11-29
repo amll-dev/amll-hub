@@ -3,7 +3,7 @@ import { atom, getDefaultStore } from 'jotai';
 // ===== 投稿详情页状态 atoms（替代 SubmissionDetailPage 的 useState） =====
 
 /** 详情页标签页 */
-export type DetailTab = 'info' | 'song' | 'file';
+export type DetailTab = 'info' | 'song' | 'file' | 'versions';
 
 /** 文件标签页视图模式 */
 type FileView = 'effect' | 'raw';

@@ -117,6 +117,7 @@ export const queryKeys = {
   submission: (id: number) => ['submission', id] as const,
   submissionComments: (id: number) => ['submission', id, 'comments'] as const,
   submissionTtml: (id: number) => ['submission', id, 'ttml'] as const,
+  submissionVersions: (id: number) => ['submission', id, 'versions'] as const,
   /** 审核员编辑器上下文 */
   editorContext: (id: number) => ['submission', id, 'editor-context'] as const,
   /** 投稿者编辑器上下文 */

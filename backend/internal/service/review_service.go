@@ -53,7 +53,7 @@ type ReviewInput struct {
 type ReviewService struct {
 	subRepo      *repository.SubmissionRepo
 	historyRepo  *repository.ReviewHistoryRepo
-	files        *FileService
+	versions     *FileVersionService
 	github       *GitHubService
 	viewers      *ViewerService
 	validate     *ValidateService
@@ -88,7 +88,7 @@ func NewReviewService(
 	return &ReviewService{
 		subRepo:     subRepo,
 		historyRepo: historyRepo,
-		files:       files,
+		versions:    NewFileVersionService(db, repository.NewFileVersionRepo(db), files),
 		github:      github,
 		viewers:     viewers,
 		db:          db,
@@ -334,8 +334,13 @@ func (s *ReviewService) revertClaim(ctx context.Context, sub *model.Submission, 
 func (s *ReviewService) approve(ctx context.Context, sub *model.Submission, comment string, user *SubmissionUser, reviewerInfo model.UserInfo, now time.Time, fromStatuses []string) error {
 	origStatus := sub.Status
 
-	// 1. 文件名必须符合仓库命名规范（不合法时不产生任何状态变更）
-	if err := ValidateRepoTTMLFileName(sub.FileName); err != nil {
+	// 1. 当前选中版本的文件名必须符合仓库命名规范（不合法时不产生任何状态变更）
+	current, err := s.versions.Current(ctx, sub)
+	if err != nil {
+		logApproveFailure(sub, "resolve_version", err, nil)
+		return err
+	}
+	if err := ValidateRepoTTMLFileName(current.FileName); err != nil {
 		logApproveFailure(sub, "validate_filename", err, nil)
 		return err
 	}
@@ -346,21 +351,13 @@ func (s *ReviewService) approve(ctx context.Context, sub *model.Submission, comm
 		return err
 	}
 
-	// 3. 从 MinIO 拉取 TTML 内容并做服务端校验
-	srcKey := PendingLyricKey(sub.FileName)
-	reader, err := s.files.Get(ctx, srcKey)
-	if err != nil {
-		logApproveFailure(sub, "minio_get", err, nil)
-		s.revertClaim(ctx, sub, origStatus)
-		return fmt.Errorf("读取待审核文件失败: %w", err)
-	}
-	defer func() { _ = reader.Close() }()
-
-	content, err := ReadTTMLLimited(reader, s.files.MaxTTMLSize())
+	// 3. 读取当前版本内容并做服务端校验/重排。
+	// 审核通过不再修改或移动对象存储文件，历史版本原样保留。
+	content, err := s.versions.ReadContent(ctx, current)
 	if err != nil {
 		logApproveFailure(sub, "read_ttml", err, nil)
 		s.revertClaim(ctx, sub, origStatus)
-		return err
+		return fmt.Errorf("读取待审核文件失败: %w", err)
 	}
 	prepared, err := PrepareTTML(ctx, s.validate, content, !sub.IsUnrearranged)
 	if err != nil {
@@ -369,54 +366,18 @@ func (s *ReviewService) approve(ctx context.Context, sub *model.Submission, comm
 		return err
 	}
 
-	// 正常模式用重排结果覆盖待审核对象，保证对象存储与 GitHub 内容一致
-	if !sub.IsUnrearranged {
-		if err := s.files.UploadTTML(ctx, sub.FileName, prepared); err != nil {
-			logApproveFailure(sub, "minio_overwrite", err, nil)
-			s.revertClaim(ctx, sub, origStatus)
-			return fmt.Errorf("保存重排歌词失败: %w", err)
-		}
-	}
-
-	// 4. 上传到 GitHub
-	if err := s.github.UploadFile(ctx, sub.FileName, bytes.NewReader(prepared), user.Name); err != nil {
+	// 4. 把当前选中版本发布到 GitHub
+	if err := s.github.UploadFile(ctx, current.FileName, bytes.NewReader(prepared), user.Name); err != nil {
 		logApproveFailure(sub, "github_upload", err, logrus.Fields{"github_state": "not_uploaded"})
 		s.revertClaim(ctx, sub, origStatus)
 		return fmt.Errorf("上传 GitHub 失败: %w", err)
-	}
-
-	// 5. 对象存储内移动：tg-lyrics/ → shtg-lyrics/
-	dstKey := ApprovedLyricKey(sub.FileName)
-	if err := s.files.Move(ctx, srcKey, dstKey); err != nil {
-		// GitHub 已上传成功，文件移动失败：不能回滚 DB（否则三处更不一致），
-		// 保留 approved 状态；结构化落日志并返回可被识别的明确错误，便于人工修复。
-		logApproveFailure(sub, "minio_move", err, logrus.Fields{
-			"src_key":      srcKey,
-			"dst_key":      dstKey,
-			"github_state": "uploaded",
-			"db_state":     model.StatusApproved,
-			"manual_fix":   true,
-		})
-		return fmt.Errorf("%w: submission=%d, file=%s, src=%s, dst=%s, cause=%v",
-			ErrApproveNeedsManualFix, sub.ID, sub.FileName, srcKey, dstKey, err)
 	}
 	return nil
 }
 
 func (s *ReviewService) reject(ctx context.Context, sub *model.Submission, comment string, user *SubmissionUser, reviewerInfo model.UserInfo, now time.Time, fromStatuses []string) error {
-	// 先原子抢占状态迁移权，再删除文件
-	if err := s.claimAndRecord(ctx, sub, model.StatusRejected, comment, reviewerInfo, now, fromStatuses); err != nil {
-		return err
-	}
-
-	// 删除对象存储中的待审核文件（best-effort）
-	if err := s.files.Delete(ctx, PendingLyricKey(sub.FileName)); err != nil {
-		logrus.WithFields(logrus.Fields{
-			"submission_id": sub.ID,
-			"error":         err,
-		}).Warn("delete pending lyric on reject failed")
-	}
-	return nil
+	// 只迁移状态：保留投稿的全部历史文件，不删除对象存储内容
+	return s.claimAndRecord(ctx, sub, model.StatusRejected, comment, reviewerInfo, now, fromStatuses)
 }
 
 // simpleTransition 纯状态迁移（无外部存储副作用）：revision / missing_audio

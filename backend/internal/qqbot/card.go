@@ -26,6 +26,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 	_ "golang.org/x/image/webp"
 )
@@ -270,10 +271,19 @@ func (b *Bot) cardTypeface() (*opentype.Font, error) {
 			`C:\Windows\Fonts\msyh.ttc`,
 			`C:\Windows\Fonts\msyh.ttf`,
 			`C:\Windows\Fonts\simhei.ttf`,
+			// Debian / Ubuntu
 			`/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc`,
 			`/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc`,
 			`/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf`,
 			`/usr/share/fonts/truetype/wqy/wqy-microhei.ttc`,
+			`/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc`,
+			`/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf`,
+			// Alpine
+			`/usr/share/fonts/noto/NotoSansCJK-Regular.ttc`,
+			// Fedora / RHEL / CentOS
+			`/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc`,
+			// Arch
+			`/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc`,
 			`/System/Library/Fonts/PingFang.ttc`,
 		)
 		boldPaths := []string{
@@ -282,6 +292,9 @@ func (b *Bot) cardTypeface() (*opentype.Font, error) {
 			`/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc`,
 			`/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc`,
 			`/usr/share/fonts/opentype/noto/NotoSansCJKsc-Bold.otf`,
+			`/usr/share/fonts/noto/NotoSansCJK-Bold.ttc`,
+			`/usr/share/fonts/google-noto-cjk/NotoSansCJK-Bold.ttc`,
+			`/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc`,
 			`/System/Library/Fonts/PingFang.ttc`,
 		}
 		serifPaths := []string{
@@ -290,15 +303,20 @@ func (b *Bot) cardTypeface() (*opentype.Font, error) {
 			`C:\Windows\Fonts\times.ttf`,
 			`/System/Library/Fonts/Times.ttc`,
 			`/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf`,
+			`/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc`,
 			`/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc`,
+			`/usr/share/fonts/noto/NotoSerifCJK-Regular.ttc`,
+			`/usr/share/fonts/google-noto-cjk/NotoSerifCJK-Regular.ttc`,
+			`/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc`,
 		}
 
-		cardFont, cardFontErr = loadFirstFont(regularPaths)
-		cardBoldFont, _ = loadFirstFont(boldPaths)
+		cardFont, cardFontErr = loadFirstFont(regularPaths, true)
+		cardBoldFont, _ = loadFirstFont(boldPaths, true)
 		if cardBoldFont == nil {
 			cardBoldFont = cardFont
 		}
-		cardSerifFont, _ = loadFirstFont(serifPaths)
+		// 衬线字体只用于装饰性引号，不要求含中文字形
+		cardSerifFont, _ = loadFirstFont(serifPaths, false)
 		if cardSerifFont == nil {
 			cardSerifFont = cardFont
 		}
@@ -326,7 +344,7 @@ func (b *Bot) cardSerifTypeface() *opentype.Font {
 	return cardFont
 }
 
-func loadFirstFont(paths []string) (*opentype.Font, error) {
+func loadFirstFont(paths []string, requireHan bool) (*opentype.Font, error) {
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -340,10 +358,21 @@ func loadFirstFont(paths []string) (*opentype.Font, error) {
 		if err != nil {
 			continue
 		}
+		if requireHan && !fontHasHan(firstFont) {
+			logrus.WithField("font", path).Warn("[qqbot] 字体不含中文字形，已跳过")
+			continue
+		}
 		logrus.WithField("font", path).Info("[qqbot] 每日推荐卡片字体已加载")
 		return firstFont, nil
 	}
-	return nil, errors.New("未找到可用中文字体，请配置 QQ_BOT_FONT_PATH")
+	return nil, fmt.Errorf("未找到可用中文字体，请安装中文字体或配置 QQ_BOT_FONT_PATH，已尝试: %s", strings.Join(paths, ", "))
+}
+
+// fontHasHan 判断字体是否包含常用汉字。
+func fontHasHan(f *opentype.Font) bool {
+	var buf sfnt.Buffer
+	index, err := f.GlyphIndex(&buf, '中')
+	return err == nil && index != 0
 }
 
 func (b *Bot) loadDailyCover(ctx context.Context, rec *model.DailyRecommendation) (image.Image, error) {

@@ -97,7 +97,11 @@ export function ProfileInfo() {
       {/* 头像 */}
       <SectionCard icon={<Camera />} title="头像" description="支持 JPG / PNG / WebP，最大 50MB">
         <div className="flex flex-wrap items-center gap-5">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-2xl font-semibold text-primary-foreground">
+          <div
+            className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full text-2xl font-semibold ${
+              user.avatar ? '' : 'bg-primary text-primary-foreground'
+            }`}
+          >
             {user.avatar ? (
               <img
                 src={user.avatar}

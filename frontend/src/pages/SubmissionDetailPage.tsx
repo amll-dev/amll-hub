@@ -51,6 +51,7 @@ import { UserAvatar } from '@/components/submission/UserAvatar';
 import { CommentSection } from '@/components/submission/CommentSection';
 import { useAuth } from '@/hooks/useAuth';
 import { UpdateLyricArea } from '@/components/submission/UpdateLyricArea';
+import { FileVersionList } from '@/components/submission/FileVersionList';
 import { UploadAudioArea } from '@/components/submission/UploadAudioArea';
 import { NcmSongCard } from '@/components/submission/NcmSongCard';
 import { QmSongCard } from '@/components/submission/QmSongCard';
@@ -441,13 +442,13 @@ function SubmissionDetailContent({
       <motion.div variants={fadeUp} className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={(v) => setTab(v as DetailTab)}>
           <TabsList className="w-auto gap-1 border-none">
-            {(['info', 'song', 'file'] as DetailTab[]).map((t) => (
+            {(['info', 'song', 'file', 'versions'] as DetailTab[]).map((t) => (
               <TabsTrigger
                 key={t}
                 value={t}
                 className="rounded-md bg-surface-2 px-3 py-1.5 after:hidden data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
-                {t === 'info' ? '信息' : t === 'song' ? '歌曲' : '文件'}
+                {t === 'info' ? '信息' : t === 'song' ? '歌曲' : t === 'file' ? '文件' : '版本'}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -775,6 +776,19 @@ function SubmissionDetailContent({
                 </pre>
               )}
             </div>
+          )}
+
+          {/* 版本标签：选择当前歌词版本 */}
+          {tab === 'versions' && (
+            <FileVersionList
+              submissionId={id}
+              ttml={ttml}
+              canSwitch={isReviewer || detail.status !== 'reviewing'}
+              onChanged={() => {
+                void detailQuery.refetch();
+                void ttmlQuery.refetch();
+              }}
+            />
           )}
 
           {/* 评论（含审核按钮） */}

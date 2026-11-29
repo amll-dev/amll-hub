@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { useAuth } from '@/hooks/useAuth';
 import { useAliyunCaptcha } from '@/hooks/useAliyunCaptcha';
 import { useCountdown } from '@/hooks/useCountdown';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { requestSpToken } from '@/lib/phoneAuth';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
@@ -330,6 +330,10 @@ export function AuthDialog() {
     },
     onError: (e: Error) => {
       const msg = e.message || '验证码发送失败';
+      if (e instanceof ApiError && e.code === 429) {
+        // 上游限流（60s 内只能发一条），同样开始倒计时，避免连续点击继续请求
+        countdown.start(60);
+      }
       if (msg.includes('认证服务') || msg.includes('不可用') || msg.includes('人机验证')) {
         // 人机验证token被Casdoor拒绝，告诉 SDK 验证失败，SDK 自动重置供重试
         setError('人机验证失败，请重试');
@@ -540,6 +544,10 @@ export function AuthDialog() {
     },
     onError: (e: Error) => {
       const msg = e.message || '验证码发送失败';
+      if (e instanceof ApiError && e.code === 429) {
+        // 上游限流（60s 内只能发一条），同样开始倒计时，避免连续点击继续请求
+        mfaCountdown.start(60);
+      }
       if (msg.includes('认证服务') || msg.includes('不可用') || msg.includes('人机验证')) {
         setError('人机验证失败，请重试');
         reportCaptchaResult(false);

@@ -404,22 +404,38 @@ func RevisionLyricKey(fileName string) string {
 	return RevisionLyricsPrefix + fileName
 }
 
-// UploadRevisionTTML 上传审核员修订版 TTML 到修订区
-func (s *FileService) UploadRevisionTTML(ctx context.Context, fileName string, content []byte) (string, error) {
+// PendingVersionKey 拼接待审核区历史版本的对象 key。
+// 每次保存使用独立 key，历史版本不会被覆盖。
+func PendingVersionKey(submissionID int64, versionNo int, fileName string) string {
+	return fmt.Sprintf("%sversions/%d/%d-%s", PendingLyricsPrefix, submissionID, versionNo, fileName)
+}
+
+// RevisionVersionKey 拼接修订区历史版本的对象 key。
+func RevisionVersionKey(submissionID int64, versionNo int, fileName string) string {
+	return fmt.Sprintf("%sversions/%d/%d-%s", RevisionLyricsPrefix, submissionID, versionNo, fileName)
+}
+
+// UploadRevisionVersionTTML 上传审核员修订版到独立的版本对象 key
+func (s *FileService) UploadRevisionVersionTTML(ctx context.Context, submissionID int64, versionNo int, fileName string, content []byte) (string, error) {
 	if err := validateTTMLFileName(fileName); err != nil {
 		return "", invalidInput("%v", err)
 	}
 	if len(content) > int(s.cfg.Submission.MaxTTMLSize) {
 		return "", invalidInput("TTML 文件大小超过 %d 字节", s.cfg.Submission.MaxTTMLSize)
 	}
-	key := RevisionLyricKey(fileName)
-	_, err := s.minio.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{
-		ContentType: "application/xml; charset=utf-8",
-	})
-	if err != nil {
+	key := RevisionVersionKey(submissionID, versionNo, fileName)
+	if err := s.putTTML(ctx, key, content); err != nil {
 		return "", err
 	}
 	return key, nil
+}
+
+// putTTML 把 TTML 内容写入指定对象 key
+func (s *FileService) putTTML(ctx context.Context, key string, content []byte) error {
+	_, err := s.minio.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{
+		ContentType: "application/xml; charset=utf-8",
+	})
+	return err
 }
 
 // GenerateTTMLFileName 按歌词仓库的命名规范生成 TTML 文件名

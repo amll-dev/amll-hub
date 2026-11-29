@@ -66,7 +66,7 @@ export function UserMenu() {
       <DropdownMenuTrigger
         onMouseEnter={openNow}
         onMouseLeave={scheduleClose}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="relative flex h-9 w-9 items-center justify-center rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring/50"
         aria-label="用户菜单"
       >
         <Avatar className="h-9 w-9">

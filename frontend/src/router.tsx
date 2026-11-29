@@ -50,21 +50,13 @@ const guard = (require: RouteRequirement, element: ReactNode) => (
 export const router = createBrowserRouter([
   {
     path: '/review/editor/:id',
-    element: guard(
-      'reviewer',
-      <LyricEditorShell>
-        <LyricEditorPage />
-      </LyricEditorShell>
-    ),
+    element: <LyricEditorShell>{guard('reviewer', <LyricEditorPage />)}</LyricEditorShell>,
     errorElement: <RouteErrorBoundary />,
   },
   {
     path: '/creator/lyrics/editor/:id',
-    element: guard(
-      'auth',
-      <LyricEditorShell>
-        <LyricEditorPage mode="creator" />
-      </LyricEditorShell>
+    element: (
+      <LyricEditorShell>{guard('auth', <LyricEditorPage mode="creator" />)}</LyricEditorShell>
     ),
     errorElement: <RouteErrorBoundary />,
   },

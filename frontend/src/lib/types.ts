@@ -465,6 +465,8 @@ export interface SubmissionListItem {
   reviewerInfo?: UserInfo;
   reviewedAt?: string;
   reviewComment?: string;
+  /** 当前选中的歌词文件版本 id */
+  currentFileVersionId?: number;
 }
 
 export interface SubmissionListResult {
@@ -491,6 +493,26 @@ export interface FileHistoryItem {
   uploaderInfo: UserInfo;
   fileName: string;
   uploadedAt: string;
+}
+
+// 歌词文件版本类型
+export type FileVersionKind = 'initial' | 'upload' | 'edit' | 'revision';
+
+/** GET /api/v1/submissions/:id/versions */
+export interface SubmissionFileVersion {
+  id: number;
+  submissionId: number;
+  versionNo: number;
+  fileName: string;
+  kind: FileVersionKind;
+  uploader: string;
+  uploaderInfo: UserInfo;
+  createdAt: string;
+}
+
+export interface SubmissionFileVersionList {
+  items: SubmissionFileVersion[];
+  currentVersionId: number;
 }
 
 // 评论基础结构

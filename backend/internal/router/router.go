@@ -371,6 +371,10 @@ func New(deps RouterDeps) *gin.Engine {
 			sub.GET("/submissions/stats", submissionH.Stats)
 			sub.GET("/submissions/:id", submissionH.GetDetail)
 			sub.GET("/submissions/:id/ttml", submissionH.GetTtml)
+			// 歌词文件版本：列表 / 切换当前版本 / 指定版本内容
+			sub.GET("/submissions/:id/versions", submissionH.ListVersions)
+			sub.PUT("/submissions/:id/versions/current", submissionH.SetCurrentVersion)
+			sub.GET("/submissions/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
 			sub.PUT("/submissions/:id/file", submissionH.UpdateFile)
 			// 投稿者编辑器保存（直接提交编辑器生成的 TTML）
 			sub.PUT("/submissions/:id/content", submissionH.SaveContent)

@@ -11,8 +11,10 @@ export function CommentItem({ c, isLast }: { c: CommentBase; isLast: boolean }) 
 
   return (
     <li className="relative pl-10" style={{ marginBottom: isLast ? 0 : 16 }}>
-      {/* 时间线竖线 */}
-      <div className="absolute left-0 top-0 w-0.5 bg-line" style={{ bottom: isLast ? 0 : -16 }} />
+      <div
+        className="absolute left-0 top-0 w-0.5 -translate-x-1/2 bg-line"
+        style={{ bottom: isLast ? 0 : -16 }}
+      />
       {/* 时间线节点 */}
       <div className="absolute left-0 top-3 z-10 h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-card bg-ink-3 shadow-[0_0_0_1px_var(--amll-line)]" />
       <div className="rounded-md border border-line bg-surface-2 p-3">
