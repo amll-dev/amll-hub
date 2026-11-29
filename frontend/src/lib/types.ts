@@ -1214,6 +1214,84 @@ export interface UpdateMyProfilePayload {
   gender: Gender;
 }
 
+// ===== 个性化配置（AMLL 样式 / 编辑器背景） =====
+
+/** AMLL 自带的背景渲染器标识（与 react-full BACKGROUND_RENDERERS 一致） */
+export type AmllBackgroundRendererId = 'mesh' | 'pixi' | 'isolation' | 'titanium';
+
+/** AMLL 歌词字号预设 */
+export type AmllLyricSizePreset =
+  | 'tiny'
+  | 'extra-small'
+  | 'small'
+  | 'medium'
+  | 'large'
+  | 'extra-large'
+  | 'huge';
+
+/** AMLL 歌词页偏好 */
+export interface AmllPreferences {
+  /** 背景渲染器 */
+  renderer: AmllBackgroundRendererId;
+  /** 背景动画流动速度 */
+  flowSpeed: number;
+  /** 背景静态模式 */
+  staticMode: boolean;
+  /** 背景渲染帧率 */
+  fps: number;
+  /** 背景渲染倍率 */
+  renderScale: number;
+  /** 歌词字号预设 */
+  sizePreset: AmllLyricSizePreset;
+  /** 歌词字体（CSS font-family） */
+  fontFamily: string;
+  /** 歌词字重 */
+  fontWeight: number;
+  /** 歌词字间距（CSS letter-spacing） */
+  letterSpacing: string;
+  /** 歌词行模糊效果 */
+  enableBlur: boolean;
+  /** 歌词行缩放效果 */
+  enableScale: boolean;
+  /** 物理弹簧动画 */
+  enableSpring: boolean;
+  /** 逐词渐变宽度 */
+  wordFadeWidth: number;
+  /** 显示翻译行 */
+  showTranslation: boolean;
+  /** 显示音译行 */
+  showRoman: boolean;
+  /** 交换音译行与翻译行的位置 */
+  swapTransRoman: boolean;
+}
+
+/** 歌词编辑器背景偏好 */
+export interface EditorBackgroundPreferences {
+  /** MinIO 对象 key；空串表示未设置 */
+  backgroundKey: string;
+  /** 背景图不透明度 */
+  opacity: number;
+  /** 遮罩强度 */
+  mask: number;
+  /** 模糊半径（px） */
+  blur: number;
+  /** 亮度倍率 */
+  brightness: number;
+}
+
+/** GET /api/v1/users/me/preferences 的返回 */
+export interface UserPreferences {
+  amll: AmllPreferences;
+  editor: EditorBackgroundPreferences;
+}
+
+/** PUT /api/v1/users/me/preferences 的局部更新：只提交出现过的分组 */
+export interface UpdateUserPreferencesPayload {
+  amll?: AmllPreferences;
+  /** 背景图 key 只能通过上传/删除接口修改 */
+  editor?: Omit<EditorBackgroundPreferences, 'backgroundKey'>;
+}
+
 // ===== 歌词请愿 =====
 
 /** 请愿状态：待处理 / 已完成 */

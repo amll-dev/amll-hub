@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Provider } from 'jotai';
 import { AuthBoot } from '@/boot/AuthBoot';
 import { ThemeBoot } from '@/boot/ThemeBoot';
+import { PreferencesBoot } from '@/boot/PreferencesBoot';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -13,6 +14,7 @@ export function LyricEditorShell({ children }: { children: ReactNode }) {
       <TooltipProvider delayDuration={300}>
         <ThemeBoot />
         <AuthBoot />
+        <PreferencesBoot syncAmll={false} />
         <OfflineBanner />
         {children}
         <Toaster />

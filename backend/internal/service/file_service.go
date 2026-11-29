@@ -25,6 +25,8 @@ const (
 	RevisionLyricsPrefix = "tg-lyrics-review/"
 	// ProfileBannerPrefix 用户主页背景图，需在 handler 的匿名可读白名单里
 	ProfileBannerPrefix = "profile-banner/"
+	// UserBackgroundPrefix 用户个性化背景图（歌词编辑器），需在 handler 的匿名可读白名单里
+	UserBackgroundPrefix = "user-background/"
 	// DocsImagePrefix 文档图片，需在 handler 的匿名可读白名单里
 	DocsImagePrefix = "docs/"
 )
@@ -36,6 +38,9 @@ const TempLyricsPrefix = PendingLyricsPrefix + ".tmp-"
 
 // MaxProfileBannerSize 主页背景图大小上限（前端压缩后远小于此值）
 const MaxProfileBannerSize = 5 << 20
+
+// MaxUserBackgroundSize 个性化背景图大小上限（与前端 8MB 校验一致）
+const MaxUserBackgroundSize = 8 << 20
 
 // FileService 投稿模块文件服务
 type FileService struct {
@@ -156,6 +161,29 @@ func (s *FileService) UploadProfileBanner(ctx context.Context, username string, 
 		return "", fmt.Errorf("不支持的背景图格式: %s", ext)
 	}
 	key := fmt.Sprintf("%s%s-%d%s", ProfileBannerPrefix, sanitizeObjectNameSegment(username), time.Now().UnixMilli(), ext)
+	if _, err := s.minio.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{
+		ContentType: imageContentType(ext),
+	}); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// UploadUserBackground 上传用户个性化背景图（歌词编辑器背景），返回对象 key
+func (s *FileService) UploadUserBackground(ctx context.Context, username string, content []byte, ext string) (string, error) {
+	if len(content) == 0 {
+		return "", ErrInvalidInput
+	}
+	if len(content) > MaxUserBackgroundSize {
+		return "", fmt.Errorf("背景图大小超过 %d 字节", MaxUserBackgroundSize)
+	}
+	ext = strings.ToLower(ext)
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp":
+	default:
+		return "", fmt.Errorf("不支持的背景图格式: %s", ext)
+	}
+	key := fmt.Sprintf("%s%s-%d%s", UserBackgroundPrefix, sanitizeObjectNameSegment(username), time.Now().UnixMilli(), ext)
 	if _, err := s.minio.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{
 		ContentType: imageContentType(ext),
 	}); err != nil {

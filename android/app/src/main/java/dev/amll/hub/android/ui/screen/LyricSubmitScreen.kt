@@ -345,7 +345,7 @@ fun LyricSubmitScreen(
             }
 
             Text(
-                "上传即表示同意《AMLL Hub 使用协议》与《社区公约》",
+                "上传即表示同意《用户协议》与《隐私政策》",
                 style = Font.micro,
                 color = Amll.colors.ink3,
             )

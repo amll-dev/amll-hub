@@ -71,6 +71,8 @@ import type {
   PublicSubmissionList,
   PublicUserProfile,
   UpdateMyProfilePayload,
+  UpdateUserPreferencesPayload,
+  UserPreferences,
   UserSubmissionSort,
   PluginAdminDetailResult,
   PluginAdminListResult,
@@ -934,6 +936,37 @@ export const api = {
   uploadFileUrl(key: string): string {
     if (!key) return '';
     return `${API_BASE}/api/v1/uploads/file/${key}`;
+  },
+
+  // ---------- 个性化配置 ----------
+
+  /** 读取个性化配置 GET /api/v1/users/me/preferences */
+  getUserPreferences(): Promise<UserPreferences> {
+    return request<UserPreferences>('/api/v1/users/me/preferences');
+  },
+
+  /** 局部更新个性化配置 PUT /api/v1/users/me/preferences */
+  updateUserPreferences(payload: UpdateUserPreferencesPayload): Promise<UserPreferences> {
+    return request<UserPreferences>('/api/v1/users/me/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 上传编辑器背景图 POST /api/v1/users/me/preferences/editor-background（multipart） */
+  async uploadEditorBackground(file: File): Promise<UserPreferences> {
+    const form = new FormData();
+    form.append('file', file);
+    return requestForm<UserPreferences>('/api/v1/users/me/preferences/editor-background', form, {
+      fileSizeMb: '8',
+    });
+  },
+
+  /** 清除编辑器背景图 DELETE /api/v1/users/me/preferences/editor-background */
+  deleteEditorBackground(): Promise<UserPreferences> {
+    return request<UserPreferences>('/api/v1/users/me/preferences/editor-background', {
+      method: 'DELETE',
+    });
   },
 
   /** 文档系统 */

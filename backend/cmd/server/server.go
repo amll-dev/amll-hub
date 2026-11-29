@@ -276,6 +276,10 @@ func Run() {
 	)
 	userSearchSvc := service.NewUserSearchService(casdoorClient, userProfileRepo, subRepo)
 
+	// 个性化配置（AMLL 样式 / 编辑器背景）
+	userPreferenceRepo := repository.NewUserPreferenceRepo(db)
+	userPreferenceSvc := service.NewUserPreferenceService(userPreferenceRepo, fileSvc)
+
 	// 插件商店 service
 	pluginFileSvc, err := service.NewPluginStoreFileService(context.Background(), cfg, minioClient)
 	if err != nil {
@@ -436,6 +440,7 @@ func Run() {
 	})
 	userActivityH := handler.NewUserActivityHandler(userActivitySvc)
 	userProfileH := handler.NewUserProfileHandler(userProfileSvc)
+	userPreferenceH := handler.NewUserPreferenceHandler(userPreferenceSvc)
 	userSearchH := handler.NewUserSearchHandler(userSearchSvc)
 	pluginStoreH := handler.NewPluginStoreHandler(
 		pluginStoreSvc, pluginFileSvc, pluginCatalogSvc, cfg, reviewerCache, adminCache,
@@ -478,6 +483,7 @@ func Run() {
 		Announcement:    announcementH,
 		UserActivity:    userActivityH,
 		UserProfile:     userProfileH,
+		UserPreference:  userPreferenceH,
 		UserSearch:      userSearchH,
 		PluginStore:     pluginStoreH,
 		PluginReview:    pluginReviewH,

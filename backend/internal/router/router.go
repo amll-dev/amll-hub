@@ -49,6 +49,7 @@ type RouterDeps struct {
 	Announcement    *handler.AnnouncementHandler
 	UserActivity    *handler.UserActivityHandler
 	UserProfile     *handler.UserProfileHandler
+	UserPreference  *handler.UserPreferenceHandler
 	UserSearch      *handler.UserSearchHandler
 	PluginStore     *handler.PluginStoreHandler
 	PluginReview    *handler.PluginReviewHandler
@@ -98,6 +99,7 @@ func New(deps RouterDeps) *gin.Engine {
 	announcementH := deps.Announcement
 	userActivityH := deps.UserActivity
 	userProfileH := deps.UserProfile
+	userPreferenceH := deps.UserPreference
 	userSearchH := deps.UserSearch
 	pluginStoreH := deps.PluginStore
 	pluginReviewH := deps.PluginReview
@@ -449,6 +451,13 @@ func New(deps RouterDeps) *gin.Engine {
 			// 参数段晚于静态段插入，否则启动时 panic。
 			sub.PUT("/users/me/profile", userProfileH.UpdateMe)
 			sub.POST("/users/me/banner", userProfileH.UploadBanner)
+
+			// 个性化配置（AMLL 样式 / 编辑器背景）
+			// 同样必须注册在公开组 /users/:name 之前
+			sub.GET("/users/me/preferences", userPreferenceH.Get)
+			sub.PUT("/users/me/preferences", userPreferenceH.Update)
+			sub.POST("/users/me/preferences/editor-background", userPreferenceH.UploadEditorBackground)
+			sub.DELETE("/users/me/preferences/editor-background", userPreferenceH.DeleteEditorBackground)
 
 			// GitHub 绑定 / 解绑
 			sub.DELETE("/user/github/binding", authGithubH.Unbind)

@@ -1,0 +1,91 @@
+import { useEffect, useRef } from 'react';
+import { useSetAtom, useStore } from 'jotai';
+import { useAuth } from '@/hooks/useAuth';
+import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { api } from '@/lib/api';
+import {
+  customBackgroundBlurAtom,
+  customBackgroundBrightnessAtom,
+  customBackgroundImageAtom,
+  customBackgroundMaskAtom,
+  customBackgroundOpacityAtom,
+  readAppliedBackgroundKey,
+  writeAppliedBackgroundKey,
+} from '@/editor/modules/settings/states/custom-background';
+
+interface PreferencesBootProps {
+  /** 是否同步 AMLL 歌词页设置；歌词编辑器路由用不到 AMLL，避免额外拉 chunk */
+  syncAmll?: boolean;
+}
+
+/**
+ * 个性化配置引导：登录后拉取账号偏好并写回本地 atoms。
+ *
+ * 渲染 null，挂在站点 Layout 与歌词编辑器 Shell 各一次；
+ * AMLL 部分的模块动态加载，避免把歌词播放器打进首屏 chunk。
+ */
+export function PreferencesBoot({ syncAmll = true }: PreferencesBootProps) {
+  const { user } = useAuth();
+  const { data } = useUserPreferences();
+  const store = useStore();
+  const setImage = useSetAtom(customBackgroundImageAtom);
+  const setOpacity = useSetAtom(customBackgroundOpacityAtom);
+  const setMask = useSetAtom(customBackgroundMaskAtom);
+  const setBlur = useSetAtom(customBackgroundBlurAtom);
+  const setBrightness = useSetAtom(customBackgroundBrightnessAtom);
+
+  // 退出登录后清掉上一个账号的编辑器背景图，避免同浏览器换号后串用
+  const previousUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (user) {
+      previousUserRef.current = user.name;
+      return;
+    }
+    if (!previousUserRef.current) return;
+    previousUserRef.current = null;
+    writeAppliedBackgroundKey('');
+    void setImage(null);
+  }, [user, setImage]);
+
+  // 编辑器背景观感参数 + AMLL 歌词页设置
+  useEffect(() => {
+    if (!data) return;
+    setOpacity(data.editor.opacity);
+    setMask(data.editor.mask);
+    setBlur(data.editor.blur);
+    setBrightness(data.editor.brightness);
+    if (!syncAmll) return;
+
+    let cancelled = false;
+    void import('@/lib/amllPreferences').then(({ applyAmllPreferences }) => {
+      if (!cancelled) applyAmllPreferences(store, data.amll);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [data, syncAmll, store, setOpacity, setMask, setBlur, setBrightness]);
+
+  // 账号背景图：key 与本地已同步的不一致时下载并写入 IndexedDB
+  const remoteKey = data?.editor.backgroundKey ?? '';
+  useEffect(() => {
+    if (!remoteKey || remoteKey === readAppliedBackgroundKey()) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(api.uploadFileUrl(remoteKey));
+        if (!res.ok) return;
+        const blob = await res.blob();
+        if (cancelled) return;
+        await setImage(blob);
+        writeAppliedBackgroundKey(remoteKey);
+      } catch {
+        // 网络失败时保留本地背景，下次启动再试
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [remoteKey, setImage]);
+
+  return null;
+}

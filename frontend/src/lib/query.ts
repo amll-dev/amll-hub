@@ -135,6 +135,8 @@ export const queryKeys = {
 
   // 公开用户主页（与本人的 ['user-activity', year] 区分开）
   userProfile: (name: string) => ['user-profile', name] as const,
+  /** 个性化配置（AMLL 样式 / 编辑器背景） */
+  userPreferences: ['user-preferences'] as const,
   userSubmissions: (
     name: string,
     params: { status?: string; language?: string; sort?: string; limit?: number }

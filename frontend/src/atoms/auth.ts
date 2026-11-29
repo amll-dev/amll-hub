@@ -41,6 +41,8 @@ export function logout() {
   resetMessages();
   queryClient.removeQueries({ queryKey: queryKeys.profile });
   queryClient.removeQueries({ queryKey: ['notifications'] });
+  // 个性配置随账号走：清掉缓存，避免换号后读到上一个账号的设置
+  queryClient.removeQueries({ queryKey: queryKeys.userPreferences });
 }
 
 export function openLogin(redirectTo?: string, notice?: string) {

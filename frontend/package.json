@@ -17,9 +17,9 @@
     "lighthouse": "lhci autorun"
   },
   "dependencies": {
-    "@applemusic-like-lyrics/core": "^0.5.2",
-    "@applemusic-like-lyrics/lyric": "^1.0.1",
-    "@applemusic-like-lyrics/react-full": "^0.4.2",
+    "@applemusic-like-lyrics/core": "^0.7.2",
+    "@applemusic-like-lyrics/lyric": "^1.1.0",
+    "@applemusic-like-lyrics/react-full": "^0.6.0",
     "@hookform/resolvers": "^5.9.1",
     "@radix-ui/react-alert-dialog": "^1.1.23",
     "@radix-ui/react-aspect-ratio": "^1.1.15",

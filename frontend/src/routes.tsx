@@ -23,6 +23,8 @@ const loadProfileInfo = () =>
   import('@/pages/profile/ProfileInfo').then((m) => ({ default: m.ProfileInfo }));
 const loadProfileSecurity = () =>
   import('@/pages/profile/ProfileSecurity').then((m) => ({ default: m.ProfileSecurity }));
+const loadProfilePreferences = () =>
+  import('@/pages/profile/ProfilePreferences').then((m) => ({ default: m.ProfilePreferences }));
 const loadProfileMigration = () =>
   import('@/pages/profile/ProfileMigration').then((m) => ({ default: m.ProfileMigration }));
 const loadBindAccount = () =>
@@ -81,6 +83,7 @@ export const ProfileLayout = lazy(loadProfileLayout);
 export const ProfileHome = lazy(loadProfileHome);
 export const ProfileInfo = lazy(loadProfileInfo);
 export const ProfileSecurity = lazy(loadProfileSecurity);
+export const ProfilePreferences = lazy(loadProfilePreferences);
 export const ProfileMigration = lazy(loadProfileMigration);
 export const BindAccount = lazy(loadBindAccount);
 export const GithubCallback = lazy(loadGithubCallback);
@@ -122,6 +125,7 @@ export const pagePreloads: Record<string, () => Promise<unknown>> = {
   '/profile': loadProfileLayout,
   '/profile/info': loadProfileInfo,
   '/profile/security': loadProfileSecurity,
+  '/profile/preferences': loadProfilePreferences,
   '/profile/migration': loadProfileMigration,
   '/bind-account': loadBindAccount,
   '/messages': loadMessagesPage,

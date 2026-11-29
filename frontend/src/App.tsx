@@ -11,6 +11,7 @@ import { AuthBoot } from '@/boot/AuthBoot';
 import { SearchBoot } from '@/boot/SearchBoot';
 import { ThemeBoot } from '@/boot/ThemeBoot';
 import { NotificationBoot } from '@/boot/NotificationBoot';
+import { PreferencesBoot } from '@/boot/PreferencesBoot';
 import { NotificationDetailDialog } from '@/components/notification/NotificationDetailDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -119,6 +120,7 @@ export function Layout() {
       <SearchBoot />
       <ThemeBoot />
       <NotificationBoot />
+      <PreferencesBoot />
       <OfflineBanner />
       <div className="flex min-h-screen flex-col">
         {!useCustomHeader && <Header />}

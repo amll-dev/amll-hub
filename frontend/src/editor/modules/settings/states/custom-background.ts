@@ -128,3 +128,23 @@ export const customBackgroundMaskAtom = atomWithStorage('customBackgroundMask', 
 export const customBackgroundBlurAtom = atomWithStorage('customBackgroundBlur', 0);
 
 export const customBackgroundBrightnessAtom = atomWithStorage('customBackgroundBrightness', 1);
+
+/** 账号背景图已同步到本机的对象 key（localStorage），避免每次启动重复下载 */
+const APPLIED_KEY_STORAGE = 'amll-hub.editorBackgroundKey';
+
+export function readAppliedBackgroundKey(): string {
+  try {
+    return localStorage.getItem(APPLIED_KEY_STORAGE) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeAppliedBackgroundKey(key: string): void {
+  try {
+    if (key) localStorage.setItem(APPLIED_KEY_STORAGE, key);
+    else localStorage.removeItem(APPLIED_KEY_STORAGE);
+  } catch {
+    /* localStorage 不可用时忽略：下次启动会重新同步 */
+  }
+}
