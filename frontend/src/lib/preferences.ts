@@ -1,8 +1,4 @@
-import type {
-  AmllBackgroundRendererId,
-  AmllLyricSizePreset,
-  UserPreferences,
-} from './types';
+import type { AmllBackgroundRendererId, AmllLyricSizePreset, UserPreferences } from './types';
 
 /** AMLL 背景渲染器选项（与 react-full 的 BACKGROUND_RENDERERS 对齐） */
 export const AMLL_RENDERER_OPTIONS: {
@@ -69,9 +65,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
 };
 
 /** 用默认值补齐后端可能缺失的字段（老数据 / 局部更新回执） */
-export function normalizeUserPreferences(
-  data?: Partial<UserPreferences> | null
-): UserPreferences {
+export function normalizeUserPreferences(data?: Partial<UserPreferences> | null): UserPreferences {
   if (!data) return DEFAULT_USER_PREFERENCES;
   return {
     amll: { ...DEFAULT_USER_PREFERENCES.amll, ...data.amll },

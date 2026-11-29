@@ -1221,13 +1221,7 @@ export type AmllBackgroundRendererId = 'mesh' | 'pixi' | 'isolation' | 'titanium
 
 /** AMLL 歌词字号预设 */
 export type AmllLyricSizePreset =
-  | 'tiny'
-  | 'extra-small'
-  | 'small'
-  | 'medium'
-  | 'large'
-  | 'extra-large'
-  | 'huge';
+  'tiny' | 'extra-small' | 'small' | 'medium' | 'large' | 'extra-large' | 'huge';
 
 /** AMLL 歌词页偏好 */
 export interface AmllPreferences {
