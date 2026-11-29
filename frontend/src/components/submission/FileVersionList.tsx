@@ -52,12 +52,13 @@ function VersionPicker({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-72 w-72 overflow-y-auto">
-        <DropdownMenuRadioGroup
-          value={String(value)}
-          onValueChange={(v) => onChange(Number(v))}
-        >
+        <DropdownMenuRadioGroup value={String(value)} onValueChange={(v) => onChange(Number(v))}>
           {items.map((v) => (
-            <DropdownMenuRadioItem key={v.id} value={String(v.id)} className="whitespace-nowrap text-xs">
+            <DropdownMenuRadioItem
+              key={v.id}
+              value={String(v.id)}
+              className="whitespace-nowrap text-xs"
+            >
               {versionOptionLabel(v)}
             </DropdownMenuRadioItem>
           ))}
@@ -153,7 +154,9 @@ export function FileVersionList({
       ]);
       if (!parsedBase.success || !parsedTarget.success) {
         throw new Error(
-          !parsedBase.success ? '原版本歌词解析失败，无法生成差异' : '对比版本歌词解析失败，无法生成差异'
+          !parsedBase.success
+            ? '原版本歌词解析失败，无法生成差异'
+            : '对比版本歌词解析失败，无法生成差异'
         );
       }
       setDiff({
@@ -300,48 +303,48 @@ export function FileVersionList({
             transition={{ duration: 0.2 }}
             className="space-y-2"
           >
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-foreground">
-              {diff
-                ? `版本差异：版本 ${diff.base.versionNo} → 版本 ${diff.target.versionNo}`
-                : '版本差异'}
-            </h3>
-            {diff && (
-              <span className="text-xs text-ink-3">
-                {formatDateTime(diff.base.createdAt)} → {formatDateTime(diff.target.createdAt)}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setDiff(null);
-                setDiffError('');
-              }}
-              className="ml-auto inline-flex items-center gap-1 text-xs text-ink-3 hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-              关闭
-            </button>
-          </div>
-          {diffLoading ? (
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-card px-4 py-6 text-sm text-ink-3">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              正在解析歌词并生成差异报告…
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {diff
+                  ? `版本差异：版本 ${diff.base.versionNo} → 版本 ${diff.target.versionNo}`
+                  : '版本差异'}
+              </h3>
+              {diff && (
+                <span className="text-xs text-ink-3">
+                  {formatDateTime(diff.base.createdAt)} → {formatDateTime(diff.target.createdAt)}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setDiff(null);
+                  setDiffError('');
+                }}
+                className="ml-auto inline-flex items-center gap-1 text-xs text-ink-3 hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+                关闭
+              </button>
             </div>
-          ) : diffError ? (
-            <div className="rounded-lg border border-line bg-card px-4 py-3 text-sm text-error">
-              {diffError}
-            </div>
-          ) : diff ? (
-            <motion.div
-              key={`${diff.base.id}-${diff.target.id}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-            >
-              <RevisionDiffPreview snapshot={diff.snapshot} collapsible defaultOpen />
-            </motion.div>
-          ) : null}
+            {diffLoading ? (
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-card px-4 py-6 text-sm text-ink-3">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                正在解析歌词并生成差异报告…
+              </div>
+            ) : diffError ? (
+              <div className="rounded-lg border border-line bg-card px-4 py-3 text-sm text-error">
+                {diffError}
+              </div>
+            ) : diff ? (
+              <motion.div
+                key={`${diff.base.id}-${diff.target.id}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: 'easeOut' }}
+              >
+                <RevisionDiffPreview snapshot={diff.snapshot} collapsible defaultOpen />
+              </motion.div>
+            ) : null}
           </motion.div>
         )}
       </AnimatePresence>
