@@ -1,4 +1,10 @@
-import type { AmllBackgroundRendererId, AmllLyricSizePreset, UserPreferences } from './types';
+import type {
+  AmllBackgroundRendererId,
+  AmllLyricSizePreset,
+  AmllPaletteAlgorithm,
+  AmllSpringParams,
+  UserPreferences,
+} from './types';
 
 /** AMLL 背景渲染器选项（与 react-full 的 BACKGROUND_RENDERERS 对齐） */
 export const AMLL_RENDERER_OPTIONS: {
@@ -35,6 +41,13 @@ export const AMLL_SIZE_PRESET_OPTIONS: { value: AmllLyricSizePreset; label: stri
   { value: 'huge', label: '极大' },
 ];
 
+/** 背景取色算法选项（Isolation / Titanium 渲染器共用） */
+export const AMLL_PALETTE_ALGORITHM_OPTIONS: { value: AmllPaletteAlgorithm; label: string }[] = [
+  { value: 'auto', label: '自动择优（K-Means / 八叉树）' },
+  { value: 'kmeans', label: 'K-Means 聚类' },
+  { value: 'octtree', label: '八叉树量化' },
+];
+
 /** 常用字号预设之外的默认值都与 AMLL / 编辑器现有默认保持一致 */
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   amll: {
@@ -43,6 +56,20 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
     staticMode: false,
     fps: 60,
     renderScale: 1,
+    paletteAlgorithm: 'auto',
+    // 下面两组默认值与 core 里 IsolationRenderer / TitaniumRenderer.defaultOptions 一致
+    titanium: {
+      grain: 0.7,
+      sparkle: 0.75,
+      sheen: 0.5,
+      metalness: 0.35,
+      crestShiftMs: 2000,
+      dithering: true,
+    },
+    isolation: {
+      lightWave: false,
+      dithering: true,
+    },
     sizePreset: 'medium',
     fontFamily: '',
     fontWeight: 600,
@@ -50,6 +77,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
     enableBlur: true,
     enableScale: true,
     enableSpring: true,
+    // 默认值取自 LyricPlayerBase 构造函数里的初始弹簧参数
+    posYSpring: { mass: 0.9, damping: 15, stiffness: 90, soft: false },
+    scaleSpring: { mass: 2, damping: 25, stiffness: 100, soft: false },
     wordFadeWidth: 0.5,
     showTranslation: true,
     showRoman: true,
@@ -64,11 +94,34 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   },
 };
 
+/** 弹簧参数是否仍是默认值（默认值下交给 AMLL 自己按歌词间隔调整） */
+export function isDefaultSpringParams(
+  current: AmllSpringParams,
+  preset: AmllSpringParams
+): boolean {
+  return (
+    current.mass === preset.mass &&
+    current.damping === preset.damping &&
+    current.stiffness === preset.stiffness &&
+    current.soft === preset.soft
+  );
+}
+
 /** 用默认值补齐后端可能缺失的字段（老数据 / 局部更新回执） */
 export function normalizeUserPreferences(data?: Partial<UserPreferences> | null): UserPreferences {
   if (!data) return DEFAULT_USER_PREFERENCES;
+  const defaults = DEFAULT_USER_PREFERENCES;
+  const amll = data.amll;
   return {
-    amll: { ...DEFAULT_USER_PREFERENCES.amll, ...data.amll },
-    editor: { ...DEFAULT_USER_PREFERENCES.editor, ...data.editor },
+    amll: {
+      ...defaults.amll,
+      ...amll,
+      // 嵌套对象要单独铺默认值，浅合并会把整组选项覆盖成 undefined
+      titanium: { ...defaults.amll.titanium, ...amll?.titanium },
+      isolation: { ...defaults.amll.isolation, ...amll?.isolation },
+      posYSpring: { ...defaults.amll.posYSpring, ...amll?.posYSpring },
+      scaleSpring: { ...defaults.amll.scaleSpring, ...amll?.scaleSpring },
+    },
+    editor: { ...defaults.editor, ...data.editor },
   };
 }

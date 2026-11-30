@@ -27,6 +27,21 @@ func TestUserPreferencesScan(t *testing.T) {
 		t.Errorf("opacity = %v, want 0", zero.Editor.Opacity)
 	}
 
+	// 嵌套分组只覆盖出现过的字段
+	var nested UserPreferences
+	if err := nested.Scan([]byte(`{"amll":{"titanium":{"grain":0.3}}}`)); err != nil {
+		t.Fatalf("scan nested: %v", err)
+	}
+	if nested.AMLL.Titanium.Grain != 0.3 {
+		t.Errorf("grain = %v, want 0.3", nested.AMLL.Titanium.Grain)
+	}
+	if nested.AMLL.Titanium.Sparkle != DefaultUserPreferences().AMLL.Titanium.Sparkle {
+		t.Errorf("sparkle = %v, want default", nested.AMLL.Titanium.Sparkle)
+	}
+	if nested.AMLL.PosYSpring.Stiffness != DefaultUserPreferences().AMLL.PosYSpring.Stiffness {
+		t.Errorf("posY stiffness = %v, want default", nested.AMLL.PosYSpring.Stiffness)
+	}
+
 	// nil / 空对象回落到默认值
 	var empty UserPreferences
 	if err := empty.Scan(nil); err != nil {

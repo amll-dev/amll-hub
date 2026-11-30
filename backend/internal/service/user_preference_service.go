@@ -31,6 +31,13 @@ var amllSizePresets = map[string]bool{
 	"huge":        true,
 }
 
+// AMLL 背景取色算法白名单（Isolation / Titanium 渲染器共用）
+var amllPaletteAlgorithms = map[string]bool{
+	"auto":    true,
+	"kmeans":  true,
+	"octtree": true,
+}
+
 // 文本字段长度上限（字符数）
 const (
 	maxFontFamilyLen    = 200
@@ -83,6 +90,7 @@ func (s *UserPreferenceService) Update(
 ) (*model.UserPreferences, error) {
 	// 先校验，避免拿到行锁之后才发现参数非法
 	if req.AMLL != nil {
+		fillUnsetAmllOptions(req.AMLL)
 		if err := validateAmllPreferences(req.AMLL); err != nil {
 			return nil, err
 		}
@@ -172,6 +180,24 @@ func (s *UserPreferenceService) DeleteEditorBackground(
 
 // ---------- helpers ----------
 
+// fillUnsetAmllOptions 老客户端（未升级的前端）不会带上新增字段，
+// 这里把整组零值补齐成默认值，避免整次保存被校验拒绝。
+func fillUnsetAmllOptions(p *model.AmllPreferences) {
+	def := model.DefaultUserPreferences().AMLL
+	if p.PaletteAlgorithm == "" {
+		p.PaletteAlgorithm = def.PaletteAlgorithm
+	}
+	if p.Titanium == (model.AmllTitaniumOptions{}) {
+		p.Titanium = def.Titanium
+	}
+	if p.PosYSpring == (model.AmllSpringParams{}) {
+		p.PosYSpring = def.PosYSpring
+	}
+	if p.ScaleSpring == (model.AmllSpringParams{}) {
+		p.ScaleSpring = def.ScaleSpring
+	}
+}
+
 func validateAmllPreferences(p *model.AmllPreferences) error {
 	if !amllBackgroundRenderers[p.Renderer] {
 		return ErrInvalidInput
@@ -204,6 +230,50 @@ func validateAmllPreferences(p *model.AmllPreferences) error {
 	}
 	// AMLL 要求逐词渐变宽度不能为 0
 	if p.WordFadeWidth < 0.05 || p.WordFadeWidth > 2 {
+		return ErrInvalidInput
+	}
+	if !amllPaletteAlgorithms[p.PaletteAlgorithm] {
+		return ErrInvalidInput
+	}
+	if err := validateRendererOptions(p); err != nil {
+		return err
+	}
+	if err := validateSpringParams(p.PosYSpring); err != nil {
+		return err
+	}
+	if err := validateSpringParams(p.ScaleSpring); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateRendererOptions 渲染器专属选项的取值范围
+func validateRendererOptions(p *model.AmllPreferences) error {
+	for _, v := range []float64{
+		p.Titanium.Grain,
+		p.Titanium.Sparkle,
+		p.Titanium.Sheen,
+		p.Titanium.Metalness,
+	} {
+		if v < 0 || v > 1 {
+			return ErrInvalidInput
+		}
+	}
+	if p.Titanium.CrestShiftMs < 0 || p.Titanium.CrestShiftMs > 10000 {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+// validateSpringParams 弹簧参数的取值范围
+func validateSpringParams(p model.AmllSpringParams) error {
+	if p.Mass < 0.1 || p.Mass > 10 {
+		return ErrInvalidInput
+	}
+	if p.Damping < 0 || p.Damping > 100 {
+		return ErrInvalidInput
+	}
+	if p.Stiffness < 0 || p.Stiffness > 1000 {
 		return ErrInvalidInput
 	}
 	return nil

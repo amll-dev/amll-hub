@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// AmllSpringParams 歌词弹簧动画参数。
+type AmllSpringParams struct {
+	// 质量
+	Mass float64 `json:"mass"`
+	// 阻力
+	Damping float64 `json:"damping"`
+	// 弹性
+	Stiffness float64 `json:"stiffness"`
+	// 强制软弹簧
+	Soft bool `json:"soft"`
+}
+
+// AmllTitaniumOptions Titanium 背景渲染器专属选项。
+type AmllTitaniumOptions struct {
+	// 颗粒强度
+	Grain float64 `json:"grain"`
+	// 闪粉强度
+	Sparkle float64 `json:"sparkle"`
+	// 金属高光
+	Sheen float64 `json:"sheen"`
+	// 金属化程度
+	Metalness float64 `json:"metalness"`
+	// 换封面时锋线迁移时长（毫秒）
+	CrestShiftMs int `json:"crestShiftMs"`
+	// 抖动
+	Dithering bool `json:"dithering"`
+}
+
+// AmllIsolationOptions Isolation 背景渲染器专属选项。
+type AmllIsolationOptions struct {
+	// 光波效果
+	LightWave bool `json:"lightWave"`
+	// 抖动
+	Dithering bool `json:"dithering"`
+}
+
 // AmllPreferences AMLL 歌词页个性化偏好。
 //
 // 字段与 @applemusic-like-lyrics/react-full 的配置 atom 一一对应，
@@ -22,6 +58,12 @@ type AmllPreferences struct {
 	FPS int `json:"fps"`
 	// 背景渲染倍率
 	RenderScale float64 `json:"renderScale"`
+	// 背景取色算法：auto / kmeans / octtree（仅 Isolation / Titanium 生效）
+	PaletteAlgorithm string `json:"paletteAlgorithm"`
+	// Titanium 渲染器专属选项
+	Titanium AmllTitaniumOptions `json:"titanium"`
+	// Isolation 渲染器专属选项
+	Isolation AmllIsolationOptions `json:"isolation"`
 	// 歌词字号预设：tiny / extra-small / small / medium / large / extra-large / huge
 	SizePreset string `json:"sizePreset"`
 	// 歌词字体（CSS font-family）
@@ -36,6 +78,10 @@ type AmllPreferences struct {
 	EnableScale bool `json:"enableScale"`
 	// 物理弹簧动画
 	EnableSpring bool `json:"enableSpring"`
+	// 纵向滚动弹簧参数
+	PosYSpring AmllSpringParams `json:"posYSpring"`
+	// 缩放弹簧参数
+	ScaleSpring AmllSpringParams `json:"scaleSpring"`
 	// 逐词渐变宽度
 	WordFadeWidth float64 `json:"wordFadeWidth"`
 	// 显示翻译行
@@ -71,22 +117,40 @@ type UserPreferences struct {
 func DefaultUserPreferences() UserPreferences {
 	return UserPreferences{
 		AMLL: AmllPreferences{
-			Renderer:        "mesh",
-			FlowSpeed:       2,
-			StaticMode:      false,
-			FPS:             60,
-			RenderScale:     1,
-			SizePreset:      "medium",
-			FontFamily:      "",
-			FontWeight:      600,
-			LetterSpacing:   "normal",
-			EnableBlur:      true,
-			EnableScale:     true,
-			EnableSpring:    true,
-			WordFadeWidth:   0.5,
-			ShowTranslation: true,
-			ShowRoman:       true,
-			SwapTransRoman:  false,
+			Renderer:         "mesh",
+			FlowSpeed:        2,
+			StaticMode:       false,
+			FPS:              60,
+			RenderScale:      1,
+			SizePreset:       "medium",
+			FontFamily:       "",
+			FontWeight:       600,
+			LetterSpacing:    "normal",
+			EnableBlur:       true,
+			EnableScale:      true,
+			EnableSpring:     true,
+			WordFadeWidth:    0.5,
+			ShowTranslation:  true,
+			ShowRoman:        true,
+			SwapTransRoman:   false,
+			PaletteAlgorithm: "auto",
+			// 与 core 的 TitaniumRenderer.defaultOptions 一致
+			Titanium: AmllTitaniumOptions{
+				Grain:        0.7,
+				Sparkle:      0.75,
+				Sheen:        0.5,
+				Metalness:    0.35,
+				CrestShiftMs: 2000,
+				Dithering:    true,
+			},
+			// 与 core 的 IsolationRenderer.defaultOptions 一致
+			Isolation: AmllIsolationOptions{
+				LightWave: false,
+				Dithering: true,
+			},
+			// 与 LyricPlayerBase 构造函数的初始弹簧参数一致
+			PosYSpring:  AmllSpringParams{Mass: 0.9, Damping: 15, Stiffness: 90, Soft: false},
+			ScaleSpring: AmllSpringParams{Mass: 2, Damping: 25, Stiffness: 100, Soft: false},
 		},
 		Editor: EditorPreferences{
 			BackgroundKey: "",

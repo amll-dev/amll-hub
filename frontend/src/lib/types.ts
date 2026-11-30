@@ -1223,6 +1223,45 @@ export type AmllBackgroundRendererId = 'mesh' | 'pixi' | 'isolation' | 'titanium
 export type AmllLyricSizePreset =
   'tiny' | 'extra-small' | 'small' | 'medium' | 'large' | 'extra-large' | 'huge';
 
+/** 背景取色算法（Isolation / Titanium 渲染器共用） */
+export type AmllPaletteAlgorithm = 'auto' | 'kmeans' | 'octtree';
+
+/** 弹簧动画参数 */
+export interface AmllSpringParams {
+  /** 质量 */
+  mass: number;
+  /** 阻力 */
+  damping: number;
+  /** 弹性 */
+  stiffness: number;
+  /** 强制软弹簧 */
+  soft: boolean;
+}
+
+/** Titanium 渲染器专属选项 */
+export interface AmllTitaniumOptions {
+  /** 颗粒强度 */
+  grain: number;
+  /** 闪粉强度 */
+  sparkle: number;
+  /** 金属高光 */
+  sheen: number;
+  /** 金属化 */
+  metalness: number;
+  /** 换封面时锋线迁移时长（毫秒） */
+  crestShiftMs: number;
+  /** 抖动 */
+  dithering: boolean;
+}
+
+/** Isolation 渲染器专属选项 */
+export interface AmllIsolationOptions {
+  /** 光波效果 */
+  lightWave: boolean;
+  /** 抖动 */
+  dithering: boolean;
+}
+
 /** AMLL 歌词页偏好 */
 export interface AmllPreferences {
   /** 背景渲染器 */
@@ -1235,6 +1274,12 @@ export interface AmllPreferences {
   fps: number;
   /** 背景渲染倍率 */
   renderScale: number;
+  /** 背景取色算法（仅 Isolation / Titanium 生效） */
+  paletteAlgorithm: AmllPaletteAlgorithm;
+  /** Titanium 渲染器专属选项 */
+  titanium: AmllTitaniumOptions;
+  /** Isolation 渲染器专属选项 */
+  isolation: AmllIsolationOptions;
   /** 歌词字号预设 */
   sizePreset: AmllLyricSizePreset;
   /** 歌词字体（CSS font-family） */
@@ -1249,6 +1294,10 @@ export interface AmllPreferences {
   enableScale: boolean;
   /** 物理弹簧动画 */
   enableSpring: boolean;
+  /** 歌词纵向滚动的弹簧参数 */
+  posYSpring: AmllSpringParams;
+  /** 歌词缩放的弹簧参数 */
+  scaleSpring: AmllSpringParams;
   /** 逐词渐变宽度 */
   wordFadeWidth: number;
   /** 显示翻译行 */
