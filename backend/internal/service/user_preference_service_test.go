@@ -25,6 +25,12 @@ func TestValidateAmllPreferences(t *testing.T) {
 		{"unknown size preset", func(p *model.AmllPreferences) { p.SizePreset = "gigantic" }},
 		{"font weight out of range", func(p *model.AmllPreferences) { p.FontWeight = 1000 }},
 		{"word fade zero", func(p *model.AmllPreferences) { p.WordFadeWidth = 0 }},
+		{"unknown palette algorithm", func(p *model.AmllPreferences) { p.PaletteAlgorithm = "quantum" }},
+		{"grain out of range", func(p *model.AmllPreferences) { p.Titanium.Grain = 1.2 }},
+		{"metalness below zero", func(p *model.AmllPreferences) { p.Titanium.Metalness = -0.1 }},
+		{"crest shift negative", func(p *model.AmllPreferences) { p.Titanium.CrestShiftMs = -1 }},
+		{"spring mass too low", func(p *model.AmllPreferences) { p.PosYSpring.Mass = 0 }},
+		{"spring stiffness too high", func(p *model.AmllPreferences) { p.ScaleSpring.Stiffness = 5000 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -34,6 +40,31 @@ func TestValidateAmllPreferences(t *testing.T) {
 				t.Errorf("err = %v, want ErrInvalidInput", err)
 			}
 		})
+	}
+}
+
+func TestFillUnsetAmllOptions(t *testing.T) {
+	// 模拟旧前端：新增字段全为零值
+	p := model.DefaultUserPreferences().AMLL
+	p.PaletteAlgorithm = ""
+	p.Titanium = model.AmllTitaniumOptions{}
+	p.PosYSpring = model.AmllSpringParams{}
+	p.ScaleSpring = model.AmllSpringParams{}
+
+	fillUnsetAmllOptions(&p)
+
+	def := model.DefaultUserPreferences().AMLL
+	if p.PaletteAlgorithm != def.PaletteAlgorithm {
+		t.Errorf("paletteAlgorithm = %q, want %q", p.PaletteAlgorithm, def.PaletteAlgorithm)
+	}
+	if p.Titanium != def.Titanium {
+		t.Errorf("titanium = %+v, want default", p.Titanium)
+	}
+	if p.PosYSpring != def.PosYSpring || p.ScaleSpring != def.ScaleSpring {
+		t.Errorf("spring = %+v / %+v, want default", p.PosYSpring, p.ScaleSpring)
+	}
+	if err := validateAmllPreferences(&p); err != nil {
+		t.Errorf("filled preferences should be valid: %v", err)
 	}
 }
 

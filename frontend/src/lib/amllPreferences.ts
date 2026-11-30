@@ -8,6 +8,7 @@ import {
   enableLyricRomanLineAtom,
   enableLyricSwapTransRomanLineAtom,
   enableLyricTranslationLineAtom,
+  isolationRendererOptionsAtom,
   lyricBackgroundFPSAtom,
   lyricBackgroundRenderScaleAtom,
   lyricBackgroundRendererAtom,
@@ -18,9 +19,17 @@ import {
   lyricSizePresetAtom,
   lyricWordFadeWidthAtom,
   resolveBackgroundRenderer,
+  titaniumRendererOptionsAtom,
 } from '@applemusic-like-lyrics/react-full';
 import { createStore } from 'jotai';
-import type { AmllBackgroundRendererId, AmllLyricSizePreset, AmllPreferences } from './types';
+import { installLyricSpringHook, setLyricSpringParams } from './amllPlayer';
+import { DEFAULT_USER_PREFERENCES, isDefaultSpringParams } from './preferences';
+import type {
+  AmllBackgroundRendererId,
+  AmllLyricSizePreset,
+  AmllPreferences,
+  AmllSpringParams,
+} from './types';
 
 /** 与 react-full 共享同一个 jotai store 类型 */
 type AppStore = ReturnType<typeof createStore>;
@@ -95,4 +104,31 @@ export function applyAmllPreferences(store: AppStore, prefs: AmllPreferences): v
   store.set(enableLyricTranslationLineAtom, prefs.showTranslation);
   store.set(enableLyricRomanLineAtom, prefs.showRoman);
   store.set(enableLyricSwapTransRomanLineAtom, prefs.swapTransRoman);
+
+  // 渲染器专属选项：取色算法对 Isolation / Titanium 都生效，其余按渲染器各管各的
+  store.set(isolationRendererOptionsAtom, (prev) => ({
+    ...prev,
+    lightWave: prefs.isolation.lightWave,
+    dithering: prefs.isolation.dithering,
+    paletteAlgorithm: prefs.paletteAlgorithm,
+  }));
+  store.set(titaniumRendererOptionsAtom, (prev) => ({
+    ...prev,
+    grain: prefs.titanium.grain,
+    sparkle: prefs.titanium.sparkle,
+    sheen: prefs.titanium.sheen,
+    metalness: prefs.titanium.metalness,
+    crestShiftMs: prefs.titanium.crestShiftMs,
+    dithering: prefs.titanium.dithering,
+    paletteAlgorithm: prefs.paletteAlgorithm,
+  }));
+
+  // 弹簧参数只能下发给播放器实例；参数仍是默认值时交回 AMLL 按歌词间隔自动调整
+  installLyricSpringHook();
+  const pickSpring = (params: AmllSpringParams, preset: AmllSpringParams) =>
+    prefs.enableSpring && !isDefaultSpringParams(params, preset) ? params : null;
+  setLyricSpringParams(
+    pickSpring(prefs.posYSpring, DEFAULT_USER_PREFERENCES.amll.posYSpring),
+    pickSpring(prefs.scaleSpring, DEFAULT_USER_PREFERENCES.amll.scaleSpring)
+  );
 }
