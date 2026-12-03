@@ -101,7 +101,9 @@ export function Header() {
               height={32}
               className="h-8 w-8 shrink-0 rounded-md object-contain"
             />
-            <span className={`text-lg font-bold tracking-tight ${lightText ? 'text-white' : ''} ${overlayDrop}`}>
+            <span
+              className={`text-lg font-bold tracking-tight ${lightText ? 'text-white' : ''} ${overlayDrop}`}
+            >
               AMLL Hub
             </span>
             <span

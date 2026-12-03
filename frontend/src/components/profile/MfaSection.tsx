@@ -475,7 +475,7 @@ export function MfaSection() {
             <AlertDialogTitle>关闭多因素认证</AlertDialogTitle>
             <AlertDialogDescription>
               将同时关闭身份验证器、邮箱验证码和短信验证码
-              <br/>
+              <br />
               为确认是本人操作，请先完成身份验证
             </AlertDialogDescription>
           </AlertDialogHeader>

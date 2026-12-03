@@ -61,7 +61,9 @@ export function UserHeader({
             </h1>
             <p className={`mt-0.5 truncate text-sm ${subClass}`}>@{profile.name}</p>
             {profile.bio ? (
-              <p className={`mt-1.5 max-w-2xl whitespace-pre-line text-sm leading-relaxed ${bioClass}`}>
+              <p
+                className={`mt-1.5 max-w-2xl whitespace-pre-line text-sm leading-relaxed ${bioClass}`}
+              >
                 {profile.bio}
               </p>
             ) : (

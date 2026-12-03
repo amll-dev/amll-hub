@@ -157,8 +157,7 @@ export function PluginSubmitForm({
   });
 
   const submitMutation = useMutation({
-    mutationFn: () =>
-      api.pluginStore.createSubmission(buildForm(undefined, Boolean(validatedSha))),
+    mutationFn: () => api.pluginStore.createSubmission(buildForm(undefined, Boolean(validatedSha))),
     onMutate: () => setSubmitMsg(null),
     onSuccess: (result) => {
       // 更新已有插件时不清除「新投稿」草稿

@@ -59,9 +59,7 @@ export function UserProfilePage() {
     const update = () => {
       raf = 0;
       const el = avatarRowRef.current;
-      const passed = el
-        ? el.getBoundingClientRect().bottom <= HEADER_HEIGHT
-        : window.scrollY > 8;
+      const passed = el ? el.getBoundingClientRect().bottom <= HEADER_HEIGHT : window.scrollY > 8;
       setHeaderTransparent(!passed);
       setHeaderLightText(!passed && hasBanner);
     };
