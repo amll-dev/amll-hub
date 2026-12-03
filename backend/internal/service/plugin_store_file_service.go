@@ -17,6 +17,8 @@ import (
 const (
 	pluginArtifactPrefix = "artifacts/"
 	pluginIconPrefix     = "icons/"
+	// pluginTempArtifactPrefix 预校验通过后的临时包：按 sha256 复用，提交成功后转正，超时由清理任务删除
+	pluginTempArtifactPrefix = "plugin-tmp/"
 )
 
 // PluginStoreFileService 插件 artifact / 图标对象存储
@@ -91,6 +93,58 @@ func (s *PluginStoreFileService) GetArtifact(ctx context.Context, sha string) (i
 
 func (s *PluginStoreFileService) DeleteArtifact(ctx context.Context, sha string) error {
 	return s.deleteObject(ctx, s.ArtifactKey(sha))
+}
+
+// TempArtifactKey 预校验包临时对象 key
+func (s *PluginStoreFileService) TempArtifactKey(sha string) string {
+	return pluginTempArtifactPrefix + sha + ".zip"
+}
+
+// PutTempArtifact 缓存预校验通过的插件包（内容寻址，重复校验直接覆盖同 key）
+func (s *PluginStoreFileService) PutTempArtifact(ctx context.Context, sha string, file *os.File, size int64) error {
+	_, err := s.client.PutObject(ctx, s.bucket, s.TempArtifactKey(sha), file, size, minio.PutObjectOptions{
+		ContentType: "application/zip",
+	})
+	return err
+}
+
+// OpenTempArtifact 打开预校验包临时对象
+func (s *PluginStoreFileService) OpenTempArtifact(ctx context.Context, sha string) (io.ReadCloser, int64, error) {
+	obj, err := s.client.GetObject(ctx, s.bucket, s.TempArtifactKey(sha), minio.GetObjectOptions{})
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := obj.Stat()
+	if err != nil {
+		_ = obj.Close()
+		return nil, 0, err
+	}
+	return obj, info.Size, nil
+}
+
+// DeleteTempArtifact 删除预校验包临时对象
+func (s *PluginStoreFileService) DeleteTempArtifact(ctx context.Context, sha string) error {
+	return s.deleteObject(ctx, s.TempArtifactKey(sha))
+}
+
+// ListTempArtifacts 列出预校验包临时对象（供 TTL 清理任务使用）
+func (s *PluginStoreFileService) ListTempArtifacts(ctx context.Context) ([]minio.ObjectInfo, error) {
+	var out []minio.ObjectInfo
+	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+		Prefix:    pluginTempArtifactPrefix,
+		Recursive: true,
+	}) {
+		if obj.Err != nil {
+			return nil, obj.Err
+		}
+		out = append(out, obj)
+	}
+	return out, nil
+}
+
+// DeleteObjectByKey 按对象 key 删除（清理任务用）
+func (s *PluginStoreFileService) DeleteObjectByKey(ctx context.Context, key string) error {
+	return s.deleteObject(ctx, key)
 }
 
 func (s *PluginStoreFileService) DeleteIcon(ctx context.Context, key string) error {

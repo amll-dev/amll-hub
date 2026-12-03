@@ -52,6 +52,16 @@ func (s *FileVersionService) NextVersionNoTx(ctx context.Context, tx *gorm.DB, s
 	return s.repo.NextVersionNoTx(ctx, tx, submissionID)
 }
 
+// DeleteByID 删除单条版本记录（仅用于转正失败后的补偿回滚）
+func (s *FileVersionService) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
+	return s.repo.DeleteByID(ctx, tx, id)
+}
+
+// DeleteBySubmission 删除投稿下全部版本记录（仅用于新建投稿补偿回滚）
+func (s *FileVersionService) DeleteBySubmission(ctx context.Context, tx *gorm.DB, submissionID int64) error {
+	return s.repo.DeleteBySubmission(ctx, tx, submissionID)
+}
+
 // List 列出投稿的全部版本（版本号升序）及当前选中版本 id
 func (s *FileVersionService) List(ctx context.Context, sub *model.Submission) (*FileVersionListResult, error) {
 	rows, err := s.repo.ListBySubmission(ctx, sub.ID)

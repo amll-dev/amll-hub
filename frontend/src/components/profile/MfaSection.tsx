@@ -389,7 +389,13 @@ export function MfaSection() {
                   </p>
                   {qrDataUrl ? (
                     <div className="mx-auto rounded-lg border border-line bg-white p-3">
-                      <img src={qrDataUrl} alt="MFA 二维码" className="h-44 w-44" />
+                      <img
+                        src={qrDataUrl}
+                        alt="MFA 二维码"
+                        width={176}
+                        height={176}
+                        className="h-44 w-44"
+                      />
                     </div>
                   ) : (
                     <div className="flex h-44 items-center justify-center">

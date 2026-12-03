@@ -1693,19 +1693,8 @@ export interface PluginValidateResult {
   iconDetected?: boolean;
   /** 包内图标的 data URL，仅用于投稿页预览 */
   iconPreview?: string;
-}
-
-export interface PluginSubmissionPayload {
-  summary: string;
-  descriptionMd: string;
-  homepage: string;
-  repoUrl: string;
-  license: string;
-  tags: string[];
-  readmeMd: string;
-  changelogMd: string;
-  platforms: PluginPlatform[];
-  minAppVersion: string;
+  /** 校验通过后后端缓存的包 sha256，提交时可直接复用不再上传 */
+  sha256?: string;
 }
 
 /** 审核队列只返回版本摘要，不含 manifest / README / changelog */

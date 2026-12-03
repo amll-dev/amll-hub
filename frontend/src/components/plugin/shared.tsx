@@ -100,6 +100,8 @@ export function PluginIcon({
       <img
         src={resolveApiUrl(iconUrl)}
         alt={name}
+        width={48}
+        height={48}
         className={cn('shrink-0 rounded-lg border border-line bg-card object-cover', className)}
       />
     );

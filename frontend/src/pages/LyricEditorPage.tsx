@@ -44,22 +44,11 @@ import { useViewers } from '@/hooks/useViewers';
 import { useRecruitmentSync } from '@/hooks/useRecruitmentSync';
 import { useSubmissionRecruitmentProgress } from '@/hooks/useRecruitment';
 import { buildEditorAudioSources } from '@/lib/review/audio-sources';
-import { buildEditorSaveBundle, findInvalidWordTimings } from '@/lib/review/editor-save-bundle';
+import { buildEditorSaveBundle } from '@/lib/review/editor-save-bundle';
 import type { TTMLLyric } from '@/editor/types/ttml';
 import type { EditorContext, ReviewAction } from '@/lib/types';
 
 export type LyricEditorMode = 'review' | 'creator';
-
-/** 保存成功后提示「有词时间无效」：这些词在频谱里被过滤掉，但会照样写进 TTML */
-function warnInvalidWordTimings(lyric: TTMLLyric): void {
-  const invalid = findInvalidWordTimings(lyric);
-  if (invalid.length === 0) return;
-  const first = invalid[0];
-  const where = first
-    ? `（如第 ${first.lineNumber} 行第 ${first.wordIndex} 个「${first.word}」）`
-    : '';
-  toast.warning(`本稿有 ${invalid.length} 个词时间无效${where}，导出后播放到这些词不会高亮`);
-}
 
 /** 审核占用心跳间隔：需小于后端租约时长（默认 3 分钟）才能持续续约 */
 const REVIEW_HEARTBEAT_MS = 60_000;
@@ -461,7 +450,6 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
       allowNavRef.current = true;
       setReviewDialog({ open: false, title: '' });
       toast.success(input.uploadTtml ? '修订版已提交，等待投稿者确认' : '审核结果已提交');
-      warnInvalidWordTimings(lyricLines);
       void api.releaseReview(submissionId, true).catch(() => {});
       navigate('/review/detail?id=' + submissionId);
     },
@@ -499,7 +487,6 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
       allowNavRef.current = true;
       setReviewDialog({ open: false, title: '' });
       toast.success('歌词已提交修改');
-      warnInvalidWordTimings(lyricLines);
       navigate(`/creator/lyrics/detail?id=${submissionId}`);
     },
     onError: (err) => {

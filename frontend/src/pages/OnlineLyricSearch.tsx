@@ -381,6 +381,8 @@ function SongCover({ src, alt }: { src?: string; alt: string }) {
       <img
         src={src}
         alt={alt}
+        width={48}
+        height={48}
         loading="lazy"
         decoding="async"
         className="h-12 w-12 shrink-0 rounded-md object-cover shadow-sm"

@@ -9,12 +9,12 @@ import { NotificationPanel } from './NotificationPanel';
  * 内置关闭按钮交给面板头部渲染（onClose），避免与"全部已读"重叠。
  * 展开状态放在 atom 里：点击消息打开详情弹窗时，面板需要能被统一收起。
  */
-export function NotificationBellSheet() {
+export function NotificationBellSheet({ className }: { className?: string }) {
   const [open, setOpen] = useAtom(messagePanelVisibleAtom);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <NotificationBell />
+        <NotificationBell className={className} />
       </SheetTrigger>
       <SheetContent side="right" aria-label="消息中心" hideClose className="w-full p-0 sm:max-w-sm">
         {/* Radix Dialog 无障碍要求：提供标题（sr-only，视觉标题在面板头部） */}

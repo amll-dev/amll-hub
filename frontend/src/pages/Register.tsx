@@ -399,6 +399,8 @@ export function Register() {
               <img
                 src={bindInfo.githubAvatar}
                 alt={bindInfo.githubLogin}
+                width={40}
+                height={40}
                 className="h-10 w-10 rounded-full object-cover"
               />
             ) : null}
@@ -436,6 +438,8 @@ export function Register() {
                   <img
                     src={avatarPreview || bindInfo?.githubAvatar}
                     alt="头像预览"
+                    width={80}
+                    height={80}
                     className="h-full w-full object-cover"
                   />
                 ) : (

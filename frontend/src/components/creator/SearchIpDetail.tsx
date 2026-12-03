@@ -149,6 +149,8 @@ export function SearchIpDetail({
                     <img
                       src={imgUrl(group.pictures)}
                       alt={groupName}
+                      width={96}
+                      height={48}
                       loading="lazy"
                       decoding="async"
                       className="h-12 w-24 rounded bg-surface-2 object-contain"
@@ -185,6 +187,8 @@ export function SearchIpDetail({
                           <img
                             src={imgUrl(member.pictures)}
                             alt={member.authors[0] ?? ''}
+                            width={40}
+                            height={40}
                             loading="lazy"
                             decoding="async"
                             className="h-10 w-10 shrink-0 rounded-full object-contain"

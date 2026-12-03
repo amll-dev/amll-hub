@@ -58,6 +58,24 @@ func (r *FileVersionRepo) GetByObjectKey(ctx context.Context, submissionID int64
 	return &v, nil
 }
 
+// DeleteByID 删除单条版本记录（仅用于临时对象转正失败后的补偿回滚）
+func (r *FileVersionRepo) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+	return db.WithContext(ctx).Where("id = ?", id).Delete(&model.SubmissionFileVersion{}).Error
+}
+
+// DeleteBySubmission 删除投稿下的全部版本记录（仅用于新建投稿补偿回滚）
+func (r *FileVersionRepo) DeleteBySubmission(ctx context.Context, tx *gorm.DB, submissionID int64) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+	return db.WithContext(ctx).Where("submission_id = ?", submissionID).Delete(&model.SubmissionFileVersion{}).Error
+}
+
 // NextVersionNo 返回投稿的下一个版本号
 func (r *FileVersionRepo) NextVersionNo(ctx context.Context, submissionID int64) (int, error) {
 	var maxNo int

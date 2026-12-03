@@ -21,7 +21,7 @@ import {
 } from '$/modules/review/services/operation-log-service';
 import type { ReviewReport } from '$/modules/review/services/report-service/types';
 import type { ReviewStructuredSnapshot } from '$/modules/review/services/structured-snapshot';
-import type { TTMLLyric, TTMLVocalTag } from '../types/ttml';
+import type { TTMLLyric, TTMLVocalTag, TTMLAgent } from '../types/ttml';
 
 /**
  * 启用 Immer 的 Map/Set 插件 —— **必须在任何 atom 写入之前**执行。
@@ -95,6 +95,58 @@ export const hasAgentsAtom = atom((get) => (get(lyricLinesAtom).agents?.length ?
 
 /** 歌词行数：供常驻的音频控制条等只需要行数的组件使用，避免整树订阅。 */
 export const lyricLineCountAtom = atom((get) => get(lyricLinesAtom).lyricLines.length);
+
+export interface LineSongPartEntry {
+  id: string;
+  songPart?: string;
+}
+
+const lineSongPartsEqual = (a: LineSongPartEntry[], b: LineSongPartEntry[]) =>
+  a.length === b.length &&
+  a.every((entry, i) => {
+    const other = b[i];
+    return other !== undefined && entry.id === other.id && entry.songPart === other.songPart;
+  });
+
+/** 每行的 songPart：RibbonBar 常驻渲染，改歌词文字时保持引用不变 */
+export const lineSongPartsAtom = selectAtom(
+  lyricLinesAtom,
+  (s): LineSongPartEntry[] =>
+    s.lyricLines.map((line) => ({ id: line.id, songPart: line.songPart })),
+  lineSongPartsEqual
+);
+
+export interface LineAgentEntry {
+  id: string;
+  agent?: string;
+  isBG: boolean;
+}
+
+const lineAgentEntriesEqual = (a: LineAgentEntry[], b: LineAgentEntry[]) =>
+  a.length === b.length &&
+  a.every((entry, i) => {
+    const other = b[i];
+    return (
+      other !== undefined &&
+      entry.id === other.id &&
+      entry.agent === other.agent &&
+      entry.isBG === other.isBG
+    );
+  });
+
+/** 每行的 agent / 背景标记：供 RibbonBar 的 Agent 选择器细粒度订阅 */
+export const lineAgentEntriesAtom = selectAtom(
+  lyricLinesAtom,
+  (s): LineAgentEntry[] =>
+    s.lyricLines.map((line) => ({ id: line.id, agent: line.agent, isBG: line.isBG })),
+  lineAgentEntriesEqual
+);
+
+/** agents 缺省时复用的稳定引用 */
+const EMPTY_AGENTS: TTMLAgent[] = [];
+
+/** Agent 定义列表：只在 agents 本身变化时改变引用 */
+export const agentsAtom = atom((get) => get(lyricLinesAtom).agents ?? EMPTY_AGENTS);
 
 export interface LineTimelineEntry {
   id: string;

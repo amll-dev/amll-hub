@@ -164,6 +164,8 @@ export const BackgroundPanel: FC = () => {
               <img
                 src={image}
                 alt="背景预览"
+                width={1280}
+                height={720}
                 decoding="async"
                 className="h-full w-full object-cover"
                 style={{ opacity, filter: `blur(${blur}px) brightness(${brightness})` }}

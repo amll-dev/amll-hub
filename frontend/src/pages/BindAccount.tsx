@@ -164,6 +164,8 @@ function BindAccountContent() {
                 <img
                   src={info.githubAvatar}
                   alt={info.githubLogin}
+                  width={48}
+                  height={48}
                   className="h-12 w-12 rounded-full object-cover"
                 />
               ) : (

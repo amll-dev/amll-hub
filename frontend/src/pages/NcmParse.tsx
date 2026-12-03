@@ -985,10 +985,13 @@ function Cover({
   size?: 'sm' | 'lg' | 'xl';
 }) {
   const dim = size === 'xl' ? 'h-40 w-40' : size === 'lg' ? 'h-16 w-16' : 'h-12 w-12';
+  const dimPx = size === 'xl' ? 160 : size === 'lg' ? 64 : 48;
   return src ? (
     <img
       src={src}
       alt={alt}
+      width={dimPx}
+      height={dimPx}
       loading="lazy"
       decoding="async"
       className={`${dim} shrink-0 rounded-md object-cover shadow-sm`}

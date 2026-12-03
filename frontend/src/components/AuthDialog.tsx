@@ -162,6 +162,8 @@ function QrLoginPanel({ onSuccess }: { onSuccess: (r: LoginSuccess) => void }) {
           <img
             src={dataUrl}
             alt="登录二维码"
+            width={176}
+            height={176}
             className={cn('h-full w-full transition-opacity duration-300', scanned && 'opacity-15')}
           />
         )}

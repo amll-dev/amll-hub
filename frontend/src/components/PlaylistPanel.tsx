@@ -101,6 +101,8 @@ export function PlaylistPanel() {
                             <img
                               src={item.cover}
                               alt={item.name}
+                              width={40}
+                              height={40}
                               loading="lazy"
                               decoding="async"
                               className={`h-full w-full object-cover transition-opacity ${

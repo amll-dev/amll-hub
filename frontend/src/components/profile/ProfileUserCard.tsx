@@ -22,6 +22,8 @@ export function ProfileUserCard({ user }: { user: UserProfile }) {
             <img
               src={user.avatar}
               alt={name}
+              width={64}
+              height={64}
               decoding="async"
               className="h-16 w-16 rounded-full object-cover"
             />

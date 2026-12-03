@@ -84,6 +84,8 @@ export function AvatarUploadDialog({
               <img
                 src={preview}
                 alt="图片预览"
+                width={176}
+                height={176}
                 className="h-full w-full object-cover transition-transform duration-150"
                 style={{ transform: `scale(${zoom})` }}
               />

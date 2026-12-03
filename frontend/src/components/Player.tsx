@@ -427,6 +427,8 @@ export function PlayerBar() {
                   <img
                     src={track.cover}
                     alt={track.title}
+                    width={44}
+                    height={44}
                     className="h-full w-full object-cover transition-[filter,transform] duration-300 group-hover:scale-110 group-hover:blur-[2px]"
                   />
                 ) : (

@@ -67,6 +67,8 @@ export function SongPreviewCard({
         <img
           src={cover}
           alt={name || '封面'}
+          width={80}
+          height={80}
           className="h-20 w-20 shrink-0 rounded-lg border border-line object-cover"
         />
       )}

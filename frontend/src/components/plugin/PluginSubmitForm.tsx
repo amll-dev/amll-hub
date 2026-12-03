@@ -71,6 +71,8 @@ export function PluginSubmitForm({
   const { restored: draft, set: setDraft, clearDraft } = useFormDraft<DraftState>('plugin-submit');
 
   const [file, setFile] = useState<File | null>(null);
+  // 预校验通过后后端缓存的包 sha256：提交时复用它，不再重复上传几十 MB 的 ZIP
+  const [validatedSha, setValidatedSha] = useState('');
   const [form, setForm] = useState<FormState>({
     summary: existingPlugin?.summary ?? draft?.summary ?? '',
     descriptionMd: existingPlugin?.descriptionMd ?? draft?.descriptionMd ?? '',
@@ -114,10 +116,11 @@ export function PluginSubmitForm({
     setDraft({ ...form, tags: next });
   };
 
-  const buildForm = (targetFile?: File | null) => {
+  const buildForm = (targetFile?: File | null, omitFile = false) => {
     const fd = new FormData();
     const upload = targetFile === undefined ? file : targetFile;
-    if (upload) fd.append('file', upload);
+    if (!omitFile && upload) fd.append('file', upload);
+    if (omitFile && validatedSha) fd.append('sha256', validatedSha);
     if (existingPlugin) fd.append('target_plugin_key', existingPlugin.pluginKey);
     fd.append('summary', form.summary);
     fd.append('description_md', form.descriptionMd);
@@ -137,6 +140,7 @@ export function PluginSubmitForm({
       setKind(result.kind);
       setIconDetected(Boolean(result.iconDetected));
       setIconPreview(result.iconPreview ?? '');
+      setValidatedSha(result.ok && result.sha256 ? result.sha256 : '');
       if (result.ok) {
         setSubmitMsg({
           type: 'success',
@@ -153,7 +157,8 @@ export function PluginSubmitForm({
   });
 
   const submitMutation = useMutation({
-    mutationFn: () => api.pluginStore.createSubmission(buildForm()),
+    mutationFn: () =>
+      api.pluginStore.createSubmission(buildForm(undefined, Boolean(validatedSha))),
     onMutate: () => setSubmitMsg(null),
     onSuccess: (result) => {
       // 更新已有插件时不清除「新投稿」草稿
@@ -173,11 +178,14 @@ export function PluginSubmitForm({
       setKind('');
       setIconDetected(false);
       setIconPreview('');
+      setValidatedSha('');
       window.setTimeout(onSuccess, result.iconUploadFailed ? 3000 : 600);
     },
     onError: (err) => {
       setIssues(extractIssues(err));
       setSubmitMsg({ type: 'error', text: err instanceof Error ? err.message : '投稿失败' });
+      // 复用缓存包失败（例如预校验缓存已过期）：清掉 sha，重试时回退为直接上传本地文件
+      if (validatedSha) setValidatedSha('');
     },
   });
 
@@ -193,6 +201,7 @@ export function PluginSubmitForm({
     setKind('');
     setIconDetected(false);
     setIconPreview('');
+    setValidatedSha('');
     setSubmitMsg(null);
     validateMutation.reset();
     // 与歌词投稿一致：选包后自动校验，通过后才展开展示信息
@@ -201,6 +210,7 @@ export function PluginSubmitForm({
 
   const reset = () => {
     setFile(null);
+    setValidatedSha('');
     setForm(emptyForm);
     setTags([]);
     setIssues([]);
@@ -327,6 +337,8 @@ export function PluginSubmitForm({
                       <img
                         src={iconPreview}
                         alt="插件图标"
+                        width={48}
+                        height={48}
                         className="h-12 w-12 shrink-0 rounded-md border border-line object-cover"
                       />
                     )}

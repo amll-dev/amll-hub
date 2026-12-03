@@ -414,7 +414,13 @@ export function ReviewCenter() {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-4">
               <Link to="/">
-                <img src="/logo.png" alt="AMLL-Hub" className="h-8 w-8 rounded-md object-contain" />
+                <img
+                  src="/logo.png"
+                  alt="AMLL-Hub"
+                  width={32}
+                  height={32}
+                  className="h-8 w-8 rounded-md object-contain"
+                />
               </Link>
               <div className="relative">
                 <span className="text-lg font-bold tracking-tight text-foreground">
@@ -451,6 +457,8 @@ export function ReviewCenter() {
                   <img
                     src={user.avatar}
                     alt={user.displayName || user.name}
+                    width={36}
+                    height={36}
                     className="h-9 w-9 rounded-full object-cover"
                   />
                 ) : (

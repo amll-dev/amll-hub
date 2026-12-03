@@ -420,7 +420,7 @@ func Run() {
 
 	// 4.3.2 启动临时 TTML 对象清理任务（投稿保存失败/中断留下的 tg-lyrics/.tmp-* 孤儿）
 	tempCleanupJob := job.NewTempObjectCleanupJob(
-		fileSvc, job.DefaultTempObjectTTL, job.DefaultTempCleanupInterval,
+		fileSvc, pluginFileSvc, job.DefaultTempObjectTTL, job.DefaultTempCleanupInterval,
 	)
 	pkg.GoSafe("temp-object-cleanup-job", func() { tempCleanupJob.Run(appCtx) })
 

@@ -479,6 +479,34 @@ func (s *ReviewerRecruitmentService) Enroll(tx *gorm.DB, sub *model.Submission) 
 	return true, nil
 }
 
+// AbortEnroll 回滚 Enroll 写入的参与记录，仅用于新建投稿转正失败后的补偿回滚。
+// 从 progress 里摘掉该投稿；摘完后一条投稿都不剩时整条报名记录删除。
+func (s *ReviewerRecruitmentService) AbortEnroll(tx *gorm.DB, sub *model.Submission) error {
+	var m model.ReviewerRecruitmentMember
+	err := tx.Where("username = ? AND progress @> ?::jsonb", sub.Submitter,
+		fmt.Sprintf(`{"submissions":[{"id":%d}]}`, sub.ID)).First(&m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	progress := decodeRecruitment(&m)
+	kept := progress.Submissions[:0]
+	for _, item := range progress.Submissions {
+		if item.ID == sub.ID {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	progress.Submissions = kept
+	if len(kept) == 0 {
+		return tx.Where("id = ?", m.ID).Delete(&model.ReviewerRecruitmentMember{}).Error
+	}
+	m.Progress = encodeRecruitment(progress)
+	return tx.Save(&m).Error
+}
+
 // locate uses the submission IDs stored with this enrollment, so withdrawn and previous attempts never count again.
 func (s *ReviewerRecruitmentService) locate(tx *gorm.DB, sub *model.Submission) (*model.ReviewerRecruitment, *model.ReviewerRecruitmentMember, recruitmentProgress, int, error) {
 	var m model.ReviewerRecruitmentMember
