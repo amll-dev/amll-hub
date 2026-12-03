@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'framer-motion';
+import { useAtomValue } from 'jotai';
 import { Menu, X } from 'lucide-react';
 import { SearchBar } from './SearchBar';
 import { UserMenu } from './UserMenu';
@@ -9,6 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useSearchContext } from '@/hooks/useSearchContext';
 import { buttonTap } from '@/lib/motion';
 import { preloadRoute } from '@/routes';
+import { headerLightTextAtom, headerTransparentAtom } from '@/atoms/header';
 
 const baseNavItems = [
   { to: '/ncm', label: '音乐解析', requireLogin: true },
@@ -22,6 +24,10 @@ export function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const { scrollY } = useScroll();
+  // 叠层页面（如个人主页）在顶部时顶栏完全透明，滚过横幅后恢复毛玻璃
+  const transparent = useAtomValue(headerTransparentAtom);
+  // 叠层内容是图片时文字转白（兜底渐变仍用主题色）
+  const lightText = useAtomValue(headerLightTextAtom);
   const { query, loading, setQuery, submit, hasQuery } = useSearchContext();
   const { user, openLogin } = useAuth();
   const navItems =
@@ -57,17 +63,24 @@ export function Header() {
     return () => clearTimeout(t);
   }, [hasQuery]);
 
+  // 压在图片上时文字转白并加投影，退出叠层后恢复主题色
+  const overlayDrop = lightText ? 'drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]' : '';
+
   return (
     <motion.header
       initial={{ y: -80, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}
-      className={`sticky top-0 backdrop-blur-xl transition-shadow duration-300 ${
-        headerHighZ ? 'z-[110]' : 'z-50'
-      }`}
+      className={`sticky top-0 transition-[background-color,box-shadow] duration-300 ${
+        transparent ? '' : 'backdrop-blur-xl'
+      } ${headerHighZ ? 'z-[110]' : 'z-50'}`}
       style={{
-        backgroundColor: scrolled ? 'var(--amll-header-bg-scrolled)' : 'var(--amll-header-bg)',
-        boxShadow: scrolled ? '0 1px 0 0 var(--amll-line)' : 'none',
+        backgroundColor: transparent
+          ? 'transparent'
+          : scrolled
+            ? 'var(--amll-header-bg-scrolled)'
+            : 'var(--amll-header-bg)',
+        boxShadow: transparent || !scrolled ? 'none' : '0 1px 0 0 var(--amll-line)',
       }}
     >
       <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6">
@@ -84,10 +97,20 @@ export function Header() {
             <img
               src="/logo.png"
               alt="AMLL-Hub"
+              width={32}
+              height={32}
               className="h-8 w-8 shrink-0 rounded-md object-contain"
             />
-            <span className="text-lg font-bold tracking-tight">AMLL Hub</span>
-            <span className="absolute inset-x-0 top-full mt-0.5 whitespace-nowrap text-center text-[11px] leading-none text-ink-3">
+            <span
+              className={`text-lg font-bold tracking-tight ${lightText ? 'text-white' : ''} ${overlayDrop}`}
+            >
+              AMLL Hub
+            </span>
+            <span
+              className={`absolute inset-x-0 top-full mt-0.5 whitespace-nowrap text-center text-[11px] leading-none ${
+                lightText ? 'text-white/70' : 'text-ink-3'
+              } ${overlayDrop}`}
+            >
               测试版本，不代表最终品质
             </span>
           </Link>
@@ -141,8 +164,14 @@ export function Header() {
               {({ isActive }) => (
                 <div className="relative py-2">
                   <span
-                    className={`whitespace-nowrap text-sm font-medium transition-colors hover:text-primary ${
-                      isActive ? 'text-primary' : 'text-ink-2'
+                    className={`whitespace-nowrap text-sm font-medium transition-colors ${overlayDrop} ${
+                      isActive
+                        ? lightText
+                          ? 'text-white'
+                          : 'text-primary'
+                        : lightText
+                          ? 'text-white/85 hover:text-white'
+                          : 'text-ink-2 hover:text-primary'
                     }`}
                   >
                     {item.label}
@@ -150,7 +179,9 @@ export function Header() {
                   {isActive && (
                     <motion.span
                       layoutId="nav-indicator"
-                      className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-primary"
+                      className={`absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full ${
+                        lightText ? 'bg-white' : 'bg-primary'
+                      }`}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{
@@ -171,7 +202,9 @@ export function Header() {
           transition={{ layout: { duration: 0.45, ease: [0.2, 0.8, 0.2, 1] } }}
           className="flex shrink-0 items-center gap-3"
         >
-          {user && <NotificationBellResponsive />}
+          {user && (
+            <NotificationBellResponsive className={lightText ? `text-white ${overlayDrop}` : ''} />
+          )}
           {user ? (
             <UserMenu />
           ) : (
@@ -188,7 +221,11 @@ export function Header() {
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden"
+            className={`flex h-9 w-9 items-center justify-center rounded-md md:hidden ${
+              lightText
+                ? `text-white hover:bg-white/15 ${overlayDrop}`
+                : 'text-ink-2 hover:bg-surface-2'
+            }`}
             aria-label="菜单"
             aria-expanded={menuOpen}
             aria-controls="header-mobile-nav"
@@ -206,7 +243,9 @@ export function Header() {
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
-            className="overflow-hidden border-t border-line md:hidden"
+            className={`overflow-hidden border-t border-line md:hidden ${
+              transparent ? 'bg-card/95 backdrop-blur-xl' : ''
+            }`}
           >
             <div className="flex flex-col gap-1 px-6 py-3">
               {navItems.map((item) => (

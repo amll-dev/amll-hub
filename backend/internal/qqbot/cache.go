@@ -39,17 +39,32 @@ func (c *ttlCache[T]) Get(key string) (T, bool) {
 	return entry.value, true
 }
 
+// ttlCacheMaxEntries 缓存条目上限。搜索缓存的 key 来自群消息关键词（用户可控），
+// 只按过期清理时，短时间内大量不同关键词会让 map 无限增长。
+const ttlCacheMaxEntries = 512
+
 func (c *ttlCache[T]) Set(key string, value T, ttl time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if len(c.items) > 512 {
-		now := time.Now()
+	now := time.Now()
+	if len(c.items) >= ttlCacheMaxEntries {
 		for k, entry := range c.items {
 			if now.After(entry.expiresAt) {
 				delete(c.items, k)
 			}
 		}
+		// 仍然超限：淘汰最早过期的一批，保证容量有上限
+		for len(c.items) >= ttlCacheMaxEntries {
+			oldestKey := ""
+			var oldest time.Time
+			for k, entry := range c.items {
+				if oldestKey == "" || entry.expiresAt.Before(oldest) {
+					oldestKey, oldest = k, entry.expiresAt
+				}
+			}
+			delete(c.items, oldestKey)
+		}
 	}
-	c.items[key] = cacheEntry[T]{value: value, expiresAt: time.Now().Add(ttl)}
+	c.items[key] = cacheEntry[T]{value: value, expiresAt: now.Add(ttl)}
 }

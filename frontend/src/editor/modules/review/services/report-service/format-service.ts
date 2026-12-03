@@ -271,12 +271,14 @@ export const createReviewReportBlockVariables = (
  * 真换行，两条路径都要支持），但无条件替换会把 `C:\repo\data` 拆成三行、
  * 把 LaTeX 的 `\rho` 变成换行 + `ho`。要求前后都不是字母再替换。
  */
-const ESCAPED_NEWLINE = /(?<![A-Za-z])\\(?:r\\n|n|r)(?![A-Za-z])/g;
+// 不使用后行断言：Safari < 16.4 会在解析期直接抛 SyntaxError，整块功能不可用。
+// 用捕获前一字符的等价写法，替换时原样带回。
+const ESCAPED_NEWLINE = /(^|[^A-Za-z])\\(?:r\\n|n|r)(?![A-Za-z])/g;
 const TEMPLATE_VARIABLE = /\{\{\s*([\w.]+)\s*\}\}/g;
 
 export const renderReviewReportTemplate = (template: string, variables: Record<string, string>) =>
   template
-    .replace(ESCAPED_NEWLINE, '\n')
+    .replace(ESCAPED_NEWLINE, (_match, lead: string) => `${lead}\n`)
     .replace(TEMPLATE_VARIABLE, (_match, name: string) => variables[name] ?? '');
 
 /**

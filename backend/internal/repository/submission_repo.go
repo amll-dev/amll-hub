@@ -27,6 +27,14 @@ func (r *SubmissionRepo) Create(ctx context.Context, tx *gorm.DB, s *model.Submi
 	return tx.WithContext(ctx).Create(s).Error
 }
 
+// DeleteByID 物理删除投稿（仅用于临时对象转正失败后的补偿回滚）
+func (r *SubmissionRepo) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
+	if tx == nil {
+		tx = r.db.WithContext(ctx)
+	}
+	return tx.WithContext(ctx).Where("id = ?", id).Delete(&model.Submission{}).Error
+}
+
 // GetByID 查询投稿详情
 func (r *SubmissionRepo) GetByID(ctx context.Context, id int64) (*model.Submission, error) {
 	var s model.Submission
@@ -539,6 +547,14 @@ func (r *FileHistoryRepo) Insert(ctx context.Context, tx *gorm.DB, h *model.Subm
 		tx = r.db.WithContext(ctx)
 	}
 	return tx.WithContext(ctx).Create(h).Error
+}
+
+// DeleteByID 删除一条文件更新历史（仅用于临时对象转正失败后的补偿回滚）
+func (r *FileHistoryRepo) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
+	if tx == nil {
+		tx = r.db.WithContext(ctx)
+	}
+	return tx.WithContext(ctx).Where("id = ?", id).Delete(&model.SubmissionFileHistory{}).Error
 }
 
 // CommentRepo 评论

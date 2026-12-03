@@ -1043,11 +1043,11 @@ export const api = {
    * 上传 TTML 文件到 MinIO 待审核区 POST /api/v1/uploads/ttml
    * multipart/form-data: file + fileName
    */
-  async uploadTtml(file: Blob, fileName: string): Promise<{ fileName: string }> {
+  async uploadTtml(file: Blob, fileName: string): Promise<{ fileName: string; tempKey: string }> {
     const form = new FormData();
     form.append('file', file, fileName);
     form.append('fileName', fileName);
-    return requestForm<{ fileName: string }>('/api/v1/uploads/ttml', form);
+    return requestForm<{ fileName: string; tempKey: string }>('/api/v1/uploads/ttml', form);
   },
 
   /**
@@ -1093,6 +1093,8 @@ export const api = {
     title: string;
     metadata: Record<string, unknown>;
     fileName: string;
+    /** uploadTtml 返回的临时对象 key，提交成功后才转正 */
+    tempKey?: string;
     notes?: string;
     tags?: string[];
     language?: string;
@@ -1129,6 +1131,8 @@ export const api = {
     id: number,
     params: {
       fileName: string;
+      /** uploadTtml 返回的临时对象 key，更新成功后才转正 */
+      tempKey?: string;
       metadata?: {
         title: string;
         metadata: Record<string, unknown>;

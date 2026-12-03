@@ -302,6 +302,8 @@ export function UploadAudioArea({ submissionId, onClose, onSuccess }: UploadAudi
                 <img
                   src={coverPreview}
                   alt="封面预览"
+                  width={36}
+                  height={36}
                   className="h-9 w-9 rounded border border-line object-cover"
                 />
               )}

@@ -54,6 +54,8 @@ export function ViewersIndicator({
                     <img
                       src={v.avatar}
                       alt=""
+                      width={24}
+                      height={24}
                       className="h-6 w-6 rounded-full object-cover"
                       onError={(e) => {
                         (e.target as HTMLImageElement).style.display = 'none';
@@ -102,7 +104,13 @@ export function DetailTopBar({
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex shrink-0 items-center gap-3">
             <Link to="/">
-              <img src="/logo.png" alt="AMLL-Hub" className="h-8 w-8 rounded-md object-contain" />
+              <img
+                src="/logo.png"
+                alt="AMLL-Hub"
+                width={32}
+                height={32}
+                className="h-8 w-8 rounded-md object-contain"
+              />
             </Link>
             <div className="relative">
               <span className="text-lg font-bold tracking-tight text-foreground">

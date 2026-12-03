@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/model"
@@ -104,12 +105,25 @@ func (s *PluginStoreService) AdminDeletePlugin(ctx context.Context, operator *Pl
 		return err
 	}
 	shas := make([]string, 0, len(versions))
+	seenSHA := make(map[string]struct{}, len(versions))
 	for _, v := range versions {
+		if _, ok := seenSHA[v.SHA256]; ok {
+			continue
+		}
+		seenSHA[v.SHA256] = struct{}{}
 		shas = append(shas, v.SHA256)
 	}
+	sort.Strings(shas)
+	var orphanSHAs []string
 	// 评论与评分只按 plugin_key 关联，没有外键级联；不在这里一起删掉，
 	// 同名重建的插件会直接继承旧评论和平均分（包括已下架插件的差评）。
+	// 计数必须和删除同事务，并先锁住同 sha 的版本行，避免并发删除时双方都看到 remaining>0。
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, sha := range shas {
+			if err := s.versions.LockBySHA(ctx, tx, sha); err != nil {
+				return err
+			}
+		}
 		if err := s.versions.DeleteByPluginID(ctx, tx, pluginID); err != nil {
 			return err
 		}
@@ -119,15 +133,25 @@ func (s *PluginStoreService) AdminDeletePlugin(ctx context.Context, operator *Pl
 		if err := s.ratings.DeleteByPluginKey(ctx, tx, plugin.PluginKey); err != nil {
 			return err
 		}
-		return s.plugins.Delete(ctx, tx, pluginID)
+		if err := s.plugins.Delete(ctx, tx, pluginID); err != nil {
+			return err
+		}
+		for _, sha := range shas {
+			n, err := s.versions.CountBySHA(ctx, tx, sha)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				orphanSHAs = append(orphanSHAs, sha)
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
-	for _, sha := range shas {
-		if remaining, err := s.versions.CountBySHA(ctx, nil, sha); err == nil && remaining == 0 {
-			if err := s.files.DeleteArtifact(ctx, sha); err != nil {
-				logrus.WithError(err).Warn("delete plugin artifact failed")
-			}
+	for _, sha := range orphanSHAs {
+		if err := s.files.DeleteArtifact(ctx, sha); err != nil {
+			logrus.WithError(err).Warn("delete plugin artifact failed")
 		}
 	}
 	if plugin.IconKey != "" {

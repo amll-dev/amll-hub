@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,8 +22,47 @@ import (
 	"github.com/amll-dev/amll-hub/backend/internal/router"
 	"github.com/amll-dev/amll-hub/backend/internal/service"
 	"github.com/amll-dev/amll-hub/backend/internal/ws"
+	"github.com/redis/go-redis/v9"
 	logrus "github.com/sirupsen/logrus"
 )
+
+// warnIfMultipleInstances 检测同时存活的 API 实例，仅告警不选主。
+// QQ Bot 与 SyncScheduler 均按单副本设计：多副本会重复回复群消息、
+// 重复调用 fetchRemoteCommit 消耗 GitHub 配额。
+func warnIfMultipleInstances(ctx context.Context, rdb *redis.Client) {
+	if rdb == nil {
+		return
+	}
+	const key = "amll-hub:active-instances"
+	host, _ := os.Hostname()
+	member := fmt.Sprintf("%s-%d-%d", host, os.Getpid(), time.Now().UnixNano())
+	touch := func() {
+		touchCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		now := time.Now()
+		_ = rdb.ZAdd(touchCtx, key, redis.Z{Score: float64(now.Unix()), Member: member}).Err()
+		_ = rdb.ZRemRangeByScore(touchCtx, key, "-inf", fmt.Sprintf("%d", now.Add(-3*time.Minute).Unix())).Err()
+	}
+	touch()
+	if n, err := rdb.ZCard(ctx, key).Result(); err == nil && n > 1 {
+		logrus.Warnf("检测到 %d 个 API 实例同时运行：QQ Bot 与定时同步按单副本设计，多副本会重复回复/重复消耗 GitHub 配额", n)
+	}
+	pkg.GoSafe("instance-heartbeat", func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_ = rdb.ZRem(cleanupCtx, key, member).Err()
+				return
+			case <-ticker.C:
+				touch()
+			}
+		}
+	})
+}
 
 // Run 启动 HTTP 服务
 func Run() {
@@ -345,11 +385,20 @@ func Run() {
 	// 90 天历史消息清理
 	notifSvc.StartCleanupTask(appCtx)
 
-	// 4.2.1 启动 QQ 机器人（群内 @ 查询；要求后端单副本）
+	// 4.2.1 单副本约束检测：QQ Bot 与定时同步都跑在本进程内，多副本会重复执行。
+	// 这里只告警，不引入 Redis 选主；如未来需要多副本请拆分独立 sidecar 或加租约。
+	warnIfMultipleInstances(appCtx, redisClient)
+
+	// 启动 QQ 机器人（群内 @ 查询；要求后端单副本）
 	if cfg.QQBot.Enabled() {
-		qqBot := qqbot.New(cfg.QQBot, searchSvc, dailyRecSvc, latestSongSvc, notFoundSvc)
-		pkg.GoSafe("qqbot", func() { qqBot.Run(appCtx) })
-		logrus.Info("QQ bot enabled")
+		if cfg.QQBot.SiteURL == "" {
+			// 缺失站点地址时机器人发出的所有链接都会错误，直接拒绝启动比静默出错更好
+			logrus.Error("QQ bot enabled but QQ_BOT_SITE_URL is empty, refusing to start QQ bot")
+		} else {
+			qqBot := qqbot.New(cfg.QQBot, searchSvc, dailyRecSvc, latestSongSvc, notFoundSvc, redisClient)
+			pkg.GoSafe("qqbot", func() { qqBot.Run(appCtx) })
+			logrus.Info("QQ bot enabled")
+		}
 	} else {
 		logrus.Info("QQ bot disabled: QQ_BOT_APP_ID / QQ_BOT_CLIENT_SECRET 未配置")
 	}
@@ -371,7 +420,7 @@ func Run() {
 
 	// 4.3.2 启动临时 TTML 对象清理任务（投稿保存失败/中断留下的 tg-lyrics/.tmp-* 孤儿）
 	tempCleanupJob := job.NewTempObjectCleanupJob(
-		fileSvc, job.DefaultTempObjectTTL, job.DefaultTempCleanupInterval,
+		fileSvc, pluginFileSvc, job.DefaultTempObjectTTL, job.DefaultTempCleanupInterval,
 	)
 	pkg.GoSafe("temp-object-cleanup-job", func() { tempCleanupJob.Run(appCtx) })
 

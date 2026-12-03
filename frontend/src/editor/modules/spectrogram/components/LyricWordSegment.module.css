@@ -44,6 +44,16 @@
   outline: none;
 }
 
+/* 零时长词：保留 3px 最小宽度并标红，提示需要修复时间 */
+.wordSegment[data-invalid-timing='true'] {
+  min-width: 3px;
+  padding-left: 0;
+  padding-right: 0;
+  background-color: var(--red-a4, rgb(255 0 0 / 0.18));
+  box-shadow: inset 0 0 0 1px var(--red-9);
+  z-index: 3;
+}
+
 .romanText {
   font-size: 12px;
   line-height: 1.2;

@@ -87,11 +87,13 @@ func (h *UploadHandler) UploadTTML(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), longTimeout)
 	defer cancel()
 
-	if err := h.files.UploadTTML(ctx, fileName, content); err != nil {
+	// 先写临时对象，创建/更新投稿成功后再转正；失败由 TempObjectCleanupJob 按 TTL 回收
+	tempKey, err := h.files.UploadTTMLTemp(ctx, fileName, content)
+	if err != nil {
 		writeServiceErr(c, err, "upload ttml failed")
 		return
 	}
-	pkg.OK(c, gin.H{"fileName": fileName})
+	pkg.OK(c, gin.H{"fileName": fileName, "tempKey": tempKey})
 }
 
 // UploadAudio POST /api/v1/uploads/audio

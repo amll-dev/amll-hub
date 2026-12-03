@@ -748,7 +748,7 @@ export const ReviewReportDialog = ({
                       type="button"
                       size="sm"
                       className={
-                        recruitment && key === 'approve'
+                        recruitment && key === 'approve' && action === key
                           ? 'bg-blue-600 text-white hover:bg-blue-700'
                           : action === key
                             ? className

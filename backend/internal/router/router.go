@@ -558,19 +558,14 @@ func New(deps RouterDeps) *gin.Engine {
 			sub.DELETE("/lyric-placeholders/:id", placeholderH.Delete)
 			sub.POST("/lyric-placeholders/:id/close", placeholderH.Close)
 			sub.POST("/lyric-placeholders/:id/comments", placeholderH.CreateComment)
-		}
-
-		// 投稿详情公开读取：非草稿投稿任何人可查看；OptionalAuth 用于识别本人/审核员与评论身份
-		subPub := api.Group("/submissions")
-		subPub.Use(middleware.OptionalAuth(jwtSecret, deps.Redis))
-		{
-			subPub.GET("/:id", submissionH.GetDetail)
-			subPub.GET("/:id/ttml", submissionH.GetTtml)
-			subPub.GET("/:id/versions", submissionH.ListVersions)
-			subPub.GET("/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
-			subPub.GET("/:id/comments", commentH.List)
-			subPub.GET("/:id/petitions", petitionLinkH.List)
-			subPub.GET("/:id/placeholders", placeholderLinkH.List)
+			// 投稿详情及其附属数据仅登录可见（不再匿名公开）
+			sub.GET("/submissions/:id", submissionH.GetDetail)
+			sub.GET("/submissions/:id/ttml", submissionH.GetTtml)
+			sub.GET("/submissions/:id/versions", submissionH.ListVersions)
+			sub.GET("/submissions/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
+			sub.GET("/submissions/:id/comments", commentH.List)
+			sub.GET("/submissions/:id/petitions", petitionLinkH.List)
+			sub.GET("/submissions/:id/placeholders", placeholderLinkH.List)
 		}
 
 		// 搜索IP显示

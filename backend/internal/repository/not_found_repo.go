@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -25,61 +24,40 @@ const maxRankingLimit = 100
 
 // UpsertNotFound 插入或累加无歌词记录。
 //
-// 使用单条 INSERT ... ON CONFLICT (platform, platform_id) DO UPDATE，由数据库
-// 原子完成「是否新 IP」「计数自增」「daily_requests JSONB 追加/去重」，替代原先
-// 「读整行 → Go 改 JSON → 写回」：后者在并发下会重复 +1（计数虚高）并用各自
-// 读到的旧 JSON 相互覆盖（IP 名单丢失）。
-//
-// daily_requests 结构为 {"YYYY-MM-DD": ["ip", ...]}：
-//   - 用 @> 判断当天数组是否已含该 IP，已含则计数不加、数组不追加；
-//   - 用 jsonb_set + || 原子追加，不读旧值到内存。
+// 每日 IP 明细写入 not_found_request_daily（UNIQUE(platform, platform_id, day, ip)），
+// 由单条 INSERT ... ON CONFLICT 原子完成「今天是否已请求」「计数自增」：
+//   - CTE 插入当天明细，冲突（同一 IP 当天已请求）时不影响计数；
+//   - 主语句按 CTE 是否真正插入决定 request_count 是否 +1。
 //
 // 返回 (是否新增记录, 当前累计次数, err)；RETURNING (xmax = 0) 区分
 // 本次是 INSERT（新记录）还是 ON CONFLICT UPDATE（已存在）。
 func (r *NotFoundRepo) UpsertNotFound(ctx context.Context, platform, platformID, clientIP string) (bool, int, error) {
+	// 用服务端本地日期（而不是 CURRENT_DATE）保持与旧逻辑/周清零边界一致
 	today := time.Now().Format("2006-01-02")
-
-	initialDaily, err := json.Marshal(model.DailyRequests{today: {clientIP}})
-	if err != nil {
-		return false, 0, fmt.Errorf("marshal daily_requests: %w", err)
-	}
-	ipArray, err := json.Marshal([]string{clientIP})
-	if err != nil {
-		return false, 0, fmt.Errorf("marshal client ip: %w", err)
-	}
-	ipJSON := string(ipArray)
-
 	const q = `
+WITH daily AS (
+    INSERT INTO not_found_request_daily (platform, platform_id, day, ip)
+    VALUES (?, ?, ?::date, ?)
+    ON CONFLICT (platform, platform_id, day, ip) DO NOTHING
+    RETURNING 1
+)
 INSERT INTO not_found_requests
     (platform, platform_id, request_count, first_seen_at, last_seen_at,
-     daily_requests, first_request_ip, category, created_at, updated_at)
-VALUES (?, ?, 1, NOW(), NOW(), ?::jsonb, ?, ?, NOW(), NOW())
+     first_request_ip, category, created_at, updated_at)
+VALUES (?, ?, 1, NOW(), NOW(), ?, ?, NOW(), NOW())
 ON CONFLICT (platform, platform_id) DO UPDATE SET
     last_seen_at = NOW(),
     updated_at   = NOW(),
-    request_count = not_found_requests.request_count +
-        (CASE WHEN COALESCE(not_found_requests.daily_requests -> ?, '[]'::jsonb) @> ?::jsonb
-              THEN 0 ELSE 1 END),
-    daily_requests =
-        CASE WHEN COALESCE(not_found_requests.daily_requests -> ?, '[]'::jsonb) @> ?::jsonb
-             THEN not_found_requests.daily_requests
-             ELSE jsonb_set(
-                 not_found_requests.daily_requests,
-                 ARRAY[?],
-                 COALESCE(not_found_requests.daily_requests -> ?, '[]'::jsonb) || ?::jsonb
-             )
-        END
+    request_count = not_found_requests.request_count + (SELECT COUNT(*) FROM daily)
 RETURNING (xmax = 0) AS inserted, request_count`
 
 	var res struct {
 		Inserted     bool `gorm:"column:inserted"`
 		RequestCount int  `gorm:"column:request_count"`
 	}
-	err = r.db.WithContext(ctx).Raw(q,
-		platform, platformID, string(initialDaily), clientIP, model.CategoryNotFound,
-		today, ipJSON, // request_count 的 IP 去重判断
-		today, ipJSON, // daily_requests 的 IP 去重判断
-		today, today, ipJSON, // jsonb_set 当天数组追加
+	err := r.db.WithContext(ctx).Raw(q,
+		platform, platformID, today, clientIP,
+		platform, platformID, clientIP, model.CategoryNotFound,
 	).Scan(&res).Error
 	if err != nil {
 		return false, 0, fmt.Errorf("upsert not_found: %w", err)
@@ -107,24 +85,17 @@ func (r *NotFoundRepo) DeleteByPlatform(ctx context.Context, platform, platformI
 	return result.RowsAffected, result.Error
 }
 
-// ClearWeekly 每周重置「本周」维度：把 category='not_found' 的请求计数与按日 IP 明细清零，
-// 记录本身保留。
-//
-// 原来是直接 DELETE 全表，于是存活行的 first_seen_at 必然落在本周内，
-// 看板的「本周新增」永远等于「总数」，两个指标都没意义。保留行后
-// first_seen_at 才有跨周含义（UpsertNotFound 只在 INSERT 时写它，冲突不覆盖），
-// 排行榜依旧按 last_seen_at + 每周归零的 request_count 只看本周热度，行为不变。
-//
-// 代价：未解决的记录不再每周消失，表会持续增长（"总数" 语义变为累计去重歌曲数）。
-// 需要控制体量时应该另加归档任务，而不是回到「删光重来」。
+// ClearWeekly 每周重置「本周」维度：把 category='not_found' 的请求计数清零，
+// 并清空按日 IP 明细（明细表只服务于「当天同一 IP 不重复计数」与聚合查询）。
+// 记录本身保留，历史 daily_requests JSONB 不再维护。
 func (r *NotFoundRepo) ClearWeekly(ctx context.Context) (int64, error) {
+	if err := r.db.WithContext(ctx).Exec("DELETE FROM not_found_request_daily").Error; err != nil {
+		return 0, err
+	}
 	result := r.db.WithContext(ctx).
 		Model(&model.NotFoundRequest{}).
 		Where("category = ?", model.CategoryNotFound).
-		Updates(map[string]any{
-			"request_count":  0,
-			"daily_requests": gorm.Expr("'{}'::jsonb"),
-		})
+		Update("request_count", 0)
 	return result.RowsAffected, result.Error
 }
 

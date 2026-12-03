@@ -100,6 +100,30 @@ func (s *FileService) UploadTTMLTemp(ctx context.Context, fileName string, conte
 	return key, nil
 }
 
+// IsTempLyricsKey 判断 key 是否为指定文件名的临时 TTML 对象。
+// 只允许 TempLyricsPrefix 下、以该文件名结尾且不含路径穿越的 key，
+// 防止客户端提交任意对象 key 完成越权认领。
+func IsTempLyricsKey(key, fileName string) bool {
+	if key == "" || fileName == "" || strings.Contains(key, "..") {
+		return false
+	}
+	if !strings.HasPrefix(key, TempLyricsPrefix) {
+		return false
+	}
+	return strings.HasSuffix(key, fileName)
+}
+
+// PutTTMLAt 将 TTML 内容写入指定 key（临时 key 或正式 key 均可）
+func (s *FileService) PutTTMLAt(ctx context.Context, key string, content []byte) error {
+	if len(content) > int(s.cfg.Submission.MaxTTMLSize) {
+		return invalidInput("TTML 文件大小超过 %d 字节", s.cfg.Submission.MaxTTMLSize)
+	}
+	_, err := s.minio.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{
+		ContentType: "application/xml; charset=utf-8",
+	})
+	return err
+}
+
 // UploadAudio 上传音频附件
 func (s *FileService) UploadAudio(ctx context.Context, submissionID int64, fileName string, content []byte) (string, error) {
 	if len(content) > int(s.cfg.Submission.MaxAudioSize) {

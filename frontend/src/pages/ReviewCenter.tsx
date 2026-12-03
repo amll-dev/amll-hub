@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { fadeUp, staggerContainer } from '@/lib/motion';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatGreeting } from '@/lib/format';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { useSubmissionListSync } from '@/hooks/useSubmissionListSync';
@@ -414,7 +414,13 @@ export function ReviewCenter() {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-4">
               <Link to="/">
-                <img src="/logo.png" alt="AMLL-Hub" className="h-8 w-8 rounded-md object-contain" />
+                <img
+                  src="/logo.png"
+                  alt="AMLL-Hub"
+                  width={32}
+                  height={32}
+                  className="h-8 w-8 rounded-md object-contain"
+                />
               </Link>
               <div className="relative">
                 <span className="text-lg font-bold tracking-tight text-foreground">
@@ -451,6 +457,8 @@ export function ReviewCenter() {
                   <img
                     src={user.avatar}
                     alt={user.displayName || user.name}
+                    width={36}
+                    height={36}
                     className="h-9 w-9 rounded-full object-cover"
                   />
                 ) : (
@@ -458,7 +466,7 @@ export function ReviewCenter() {
                 )}
               </div>
               <span className="hidden text-sm text-ink-2 sm:inline">
-                你好，{user.displayName || user.name}
+                {formatGreeting()}，{user.displayName || user.name}
               </span>
             </div>
           </div>

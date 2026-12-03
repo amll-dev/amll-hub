@@ -69,6 +69,8 @@ export function LatestEntries() {
                 <img
                   src={qmCoverProxy(e.coverUrl, 96)}
                   alt={e.title}
+                  width={48}
+                  height={48}
                   className="h-12 w-12 shrink-0 rounded-md object-cover"
                   loading="lazy"
                   decoding="async"

@@ -40,14 +40,11 @@ func NewCommunitySearchService(repo *repository.CommunitySearchRepo) *CommunityS
 func (s *CommunitySearchService) Search(
 	ctx context.Context, keyword string, limit, offset int,
 ) ([]CommunityHit, int64, error) {
-	if keyword == "" {
+	// 单字符关键词会命中几乎整张表，且 ILIKE '%x%' 无法走索引，直接返回空
+	if len([]rune(keyword)) < 2 {
 		return []CommunityHit{}, 0, nil
 	}
-	rows, err := s.repo.Search(ctx, keyword, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	total, err := s.repo.Count(ctx, keyword)
+	rows, total, err := s.repo.SearchWithTotal(ctx, keyword, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -60,7 +57,7 @@ func (s *CommunitySearchService) Search(
 
 // Count 统计社区内容命中总数
 func (s *CommunitySearchService) Count(ctx context.Context, keyword string) (int64, error) {
-	if keyword == "" {
+	if len([]rune(keyword)) < 2 {
 		return 0, nil
 	}
 	return s.repo.Count(ctx, keyword)

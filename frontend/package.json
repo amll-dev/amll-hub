@@ -10,7 +10,6 @@
     "lint": "eslint src",
     "format": "prettier --write src",
     "lint:fix": "eslint src --fix",
-    "check:keybindings": "node scripts/check-keybindings.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",

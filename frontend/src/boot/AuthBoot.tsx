@@ -56,16 +56,16 @@ export function AuthBoot() {
   return null;
 }
 
-/** 初始化校验 token 中（仅初始化期间为 true；查询与 AuthBoot 共享同一 queryKey 状态） */
+/** 初始化校验 token 中（仅首次加载为 true；窗口聚焦重取 / stale 失效不算 loading） */
 export function useAuthLoading(): boolean {
-  const { isPending, fetchStatus } = useQuery({
+  const { isPending } = useQuery({
     queryKey: queryKeys.profile,
     queryFn: () => api.getProfile(),
     enabled: false,
     staleTime: 5 * 60_000,
     retry: false,
   });
-  // `fetching` 只在请求进行中为真；首帧 query 还没启动时（idle）会误判为「已加载」，
-  // 于是「请先登录」先闪一下再变成正常内容。把 idle 也算进 loading。
-  return !!getToken() && (isPending || fetchStatus === 'fetching');
+  // isPending 只在「还没有任何数据」时为真：首帧 idle 与首次请求都算初始化，
+  // 但已拿到数据后的 refetch（fetchStatus === 'fetching'）不再触发整页 Spinner。
+  return !!getToken() && isPending;
 }

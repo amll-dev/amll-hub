@@ -38,7 +38,7 @@ export function reviewLabel(status: PluginReviewStatus): string {
 }
 
 const reviewClasses: Record<PluginReviewStatus, string> = {
-  pending: 'bg-amber-100 text-amber-700',
+  pending: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
   approved: 'bg-green-100 text-green-700',
   rejected: 'bg-red-100 text-red-700',
 };
@@ -100,6 +100,8 @@ export function PluginIcon({
       <img
         src={resolveApiUrl(iconUrl)}
         alt={name}
+        width={48}
+        height={48}
         className={cn('shrink-0 rounded-lg border border-line bg-card object-cover', className)}
       />
     );

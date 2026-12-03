@@ -420,16 +420,8 @@ function findProblems(lines: LyricLine[]): LineProblem[] {
         message: `第 ${label} 行结束时间早于开始时间`,
       });
     }
-    // 间隔行（`<p begin end></p>`）是合法且常见的：没有文本就没有「逐字时间轴」可缺
-    if (!line.text?.trim()) continue;
-    if (!line.words?.length) {
-      problems.push({
-        lineIndex: i,
-        text: line.text,
-        kind: 'missing-words',
-        message: `第 ${label} 行缺少逐字时间轴`,
-      });
-    }
+    // 间隔行（`<p begin end></p>`）是合法且常见的：没有文本就没有「逐字时间轴」可缺，
+    // 但时间轴本身（重叠 / 倒序）仍然要检查，所以放在空行 continue 之前。
     const next = lines[i + 1];
     if (next && line.endTime > next.startTime + OVERLAP_THRESHOLD_MS) {
       problems.push({
@@ -437,6 +429,15 @@ function findProblems(lines: LyricLine[]): LineProblem[] {
         text: line.text,
         kind: 'overlap',
         message: `第 ${label} 行与下一行时间重叠`,
+      });
+    }
+    if (!line.text?.trim()) continue;
+    if (!line.words?.length) {
+      problems.push({
+        lineIndex: i,
+        text: line.text,
+        kind: 'missing-words',
+        message: `第 ${label} 行缺少逐字时间轴`,
       });
     }
   }

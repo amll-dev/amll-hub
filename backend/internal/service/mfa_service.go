@@ -339,15 +339,25 @@ func (s *AuthService) CompleteMfaSetup(ctx context.Context, userID, challengeID,
 	return &MfaSetupResult{RecoveryCode: ch.RecoveryCode}, nil
 }
 
-// DisableMfa 关闭用户全部 MFA 因子
+// DisableMfa 关闭用户全部 MFA 因子。
+// 关闭属于高危操作：必须先通过身份验证（短信/邮箱验证码），并要求用户自己的
+// Casdoor 会话仍然有效，避免只凭一枚被窃取的 JWT 就能关掉 MFA。
 func (s *AuthService) DisableMfa(ctx context.Context, userID string) error {
+	if _, err := s.RequireIdentity(ctx, userID); err != nil {
+		return err
+	}
 	owner, name, err := splitUserID(userID)
 	if err != nil {
 		return err
 	}
-	if err := s.casdoor.DeleteMfa(ctx, owner, name); err != nil {
+	cookies := s.loadCasdoorSession(ctx, userID)
+	if len(cookies) == 0 {
+		return ErrCasdoorCredentialMissing
+	}
+	if err := s.casdoor.DeleteMfa(ctx, owner, name, cookies); err != nil {
 		return fmt.Errorf("%w: %v", ErrMfaOperationFailed, err)
 	}
+	s.clearIdentity(ctx, userID)
 	return nil
 }
 
@@ -360,7 +370,11 @@ func (s *AuthService) SetPreferredMfa(ctx context.Context, userID, mfaType strin
 	if err != nil {
 		return err
 	}
-	if err := s.casdoor.SetPreferredMfa(ctx, owner, name, mfaType); err != nil {
+	cookies := s.loadCasdoorSession(ctx, userID)
+	if len(cookies) == 0 {
+		return ErrCasdoorCredentialMissing
+	}
+	if err := s.casdoor.SetPreferredMfa(ctx, owner, name, mfaType, cookies); err != nil {
 		return fmt.Errorf("%w: %v", ErrMfaOperationFailed, err)
 	}
 	return nil

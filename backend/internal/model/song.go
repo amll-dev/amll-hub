@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // JSONStringArray 自定义类型，对应 PostgreSQL JSONB 数组
@@ -56,7 +54,6 @@ type Song struct {
 	CommitTimestamp       *int64          `gorm:"column:commit_timestamp;type:bigint" json:"commitTimestamp,omitempty"`
 	CommitTime            *time.Time      `gorm:"column:commit_time;type:timestamptz" json:"commitTime,omitempty"`
 	IsDeleted             bool            `gorm:"not null;default:false" json:"isDeleted"`
-	DeletedAt             gorm.DeletedAt  `gorm:"column:deleted_at" json:"deletedAt,omitempty"`
 	CreatedAt             time.Time       `gorm:"not null;default:CURRENT_TIMESTAMP" json:"createdAt"`
 	UpdatedAt             time.Time       `gorm:"not null;default:CURRENT_TIMESTAMP" json:"updatedAt"`
 

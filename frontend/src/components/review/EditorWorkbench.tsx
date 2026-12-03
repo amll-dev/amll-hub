@@ -53,6 +53,8 @@ function CustomBackgroundLayer() {
       <img
         src={image}
         alt=""
+        width={1600}
+        height={900}
         className="h-full w-full object-cover"
         style={{ opacity, filter: `blur(${blur}px) brightness(${brightness})` }}
       />

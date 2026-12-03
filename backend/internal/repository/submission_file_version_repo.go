@@ -58,10 +58,47 @@ func (r *FileVersionRepo) GetByObjectKey(ctx context.Context, submissionID int64
 	return &v, nil
 }
 
+// DeleteByID 删除单条版本记录（仅用于临时对象转正失败后的补偿回滚）
+func (r *FileVersionRepo) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+	return db.WithContext(ctx).Where("id = ?", id).Delete(&model.SubmissionFileVersion{}).Error
+}
+
+// DeleteBySubmission 删除投稿下的全部版本记录（仅用于新建投稿补偿回滚）
+func (r *FileVersionRepo) DeleteBySubmission(ctx context.Context, tx *gorm.DB, submissionID int64) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+	return db.WithContext(ctx).Where("submission_id = ?", submissionID).Delete(&model.SubmissionFileVersion{}).Error
+}
+
 // NextVersionNo 返回投稿的下一个版本号
 func (r *FileVersionRepo) NextVersionNo(ctx context.Context, submissionID int64) (int, error) {
 	var maxNo int
 	err := r.db.WithContext(ctx).
+		Model(&model.SubmissionFileVersion{}).
+		Where("submission_id = ?", submissionID).
+		Select("COALESCE(MAX(version_no), 0)").
+		Scan(&maxNo).Error
+	return maxNo + 1, err
+}
+
+// NextVersionNoTx 在事务内先锁住 submissions 行，再计算下一个版本号。
+// 并发保存（审核员修订 vs 投稿者编辑器保存）必须走这个方法，
+// 否则两边会读到相同的 MAX+1，后插入的一方撞唯一约束回滚。
+func (r *FileVersionRepo) NextVersionNoTx(ctx context.Context, tx *gorm.DB, submissionID int64) (int, error) {
+	var locked int
+	if err := tx.WithContext(ctx).
+		Raw("SELECT 1 FROM submissions WHERE id = ? FOR UPDATE", submissionID).
+		Scan(&locked).Error; err != nil {
+		return 0, err
+	}
+	var maxNo int
+	err := tx.WithContext(ctx).
 		Model(&model.SubmissionFileVersion{}).
 		Where("submission_id = ?", submissionID).
 		Select("COALESCE(MAX(version_no), 0)").

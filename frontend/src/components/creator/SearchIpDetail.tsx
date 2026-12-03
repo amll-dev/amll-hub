@@ -13,7 +13,10 @@ import type { SearchIpSubmissionDetail } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 
 const statusMeta: Record<string, { label: string; className: string }> = {
-  pending: { label: '待审核', className: 'bg-amber-100 text-amber-700' },
+  pending: {
+    label: '待审核',
+    className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  },
   reviewing: { label: '审核中', className: 'bg-blue-100 text-blue-700' },
   need_revision: { label: '需修改', className: 'bg-orange-100 text-orange-700' },
   missing_audio: { label: '缺音频', className: 'bg-orange-100 text-orange-700' },
@@ -146,6 +149,8 @@ export function SearchIpDetail({
                     <img
                       src={imgUrl(group.pictures)}
                       alt={groupName}
+                      width={96}
+                      height={48}
                       loading="lazy"
                       decoding="async"
                       className="h-12 w-24 rounded bg-surface-2 object-contain"
@@ -182,6 +187,8 @@ export function SearchIpDetail({
                           <img
                             src={imgUrl(member.pictures)}
                             alt={member.authors[0] ?? ''}
+                            width={40}
+                            height={40}
                             loading="lazy"
                             decoding="async"
                             className="h-10 w-10 shrink-0 rounded-full object-contain"

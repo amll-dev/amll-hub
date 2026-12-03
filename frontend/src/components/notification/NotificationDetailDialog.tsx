@@ -39,20 +39,24 @@ export function NotificationDetailDialog() {
     navigate(path);
   };
 
+  const [revokeError, setRevokeError] = useState('');
+
   const handleReject = async () => {
     if (revoking) return;
     setRevoking(true);
+    setRevokeError('');
     try {
-      // 先踢下线再清本地登录态；即使请求失败也要清掉本地 token
+      // 先踢下线再清本地登录态；请求失败时服务端会话仍然有效，不能假装成功
       await api.revokeSessions();
     } catch {
-      // 网络异常时不阻塞退出
-    } finally {
       setRevoking(false);
-      logout();
-      close();
-      navigate('/reset-password');
+      setRevokeError('踢下线失败，请重试；在成功之前建议立即修改密码。');
+      return;
     }
+    setRevoking(false);
+    logout();
+    close();
+    navigate('/reset-password');
   };
 
   return (
@@ -69,6 +73,7 @@ export function NotificationDetailDialog() {
           {message?.content}
         </div>
 
+        {revokeError && <p className="text-sm text-error">{revokeError}</p>}
         <DialogFooter>
           {action && (
             <Button type="button" variant="outline" onClick={() => go(action.path)}>

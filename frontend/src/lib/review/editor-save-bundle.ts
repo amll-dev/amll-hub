@@ -32,9 +32,9 @@ export interface InvalidWordTiming {
 /**
  * 找出 `endTime <= startTime` 的词。
  *
- * 频谱渲染会把这些词过滤掉（0 宽度没法交互），但导出 TTML 用的是原始数据，
- * 于是它们「看不见但还在文件里」——播放到这一句会卡住不亮，用户也没有
- * 任何入口发现。这里只做提示，不阻断保存。
+ * 频谱里这些词会以红色细线标记（0 宽度点不到，所以给了最小宽度），
+ * 但导出 TTML 用的是原始数据，写进文件后播放到该词不会高亮，
+ * 用户也很难发现。这里用于导出前拦截，避免脏数据落盘。
  */
 export function findInvalidWordTimings(lyric: TTMLLyric): InvalidWordTiming[] {
   const result: InvalidWordTiming[] = [];
@@ -55,6 +55,19 @@ export type EditorTtmlResult = { ok: true; ttml: string } | { ok: false; error: 
 
 /** 只导出 TTML（投稿者保存用，不生成审核报告） */
 export function buildEditorTtml(current: TTMLLyric): EditorTtmlResult {
+  // 零时长词在频谱里会以细线标记，但导出后播放到该词不会高亮；
+  // 必须在导出前拦截，避免用户以为保存成功却留下脏数据。
+  const invalid = findInvalidWordTimings(current);
+  if (invalid.length > 0) {
+    const first = invalid[0];
+    const where = first
+      ? `（如第 ${first.lineNumber} 行第 ${first.wordIndex} 个「${first.word}」）`
+      : '';
+    return {
+      ok: false,
+      error: `有 ${invalid.length} 个词时间无效${where}，请先修复后再导出`,
+    };
+  }
   const gen = generateTTMLLyric(current);
   if (!gen.success) {
     return { ok: false, error: gen.error?.message ?? 'TTML 生成失败' };

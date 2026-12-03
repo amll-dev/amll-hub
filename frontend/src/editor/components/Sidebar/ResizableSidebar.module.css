@@ -9,7 +9,8 @@
   position: relative;
   flex-direction: column;
   height: 100%;
-  background-color: var(--color-panel);
+  /* 半透明面板：叠加在工作台同色底上观感不变，设置自定义背景后可透出背景图 */
+  background-color: color-mix(in srgb, var(--color-panel) 60%, transparent);
   overflow: hidden;
   will-change: width, opacity;
 }

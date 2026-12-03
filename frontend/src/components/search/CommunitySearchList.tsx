@@ -28,14 +28,21 @@ function statusBadge(hit: CommunityHit): { label: string; className: string } {
     return statusMeta[hit.status] ?? { label: hit.status, className: badgeSurface };
   }
   if (hit.kind === 'placeholder') {
-    if (hit.status === 'open') return { label: '进行中', className: 'bg-amber-100 text-amber-700' };
+    if (hit.status === 'open')
+      return {
+        label: '进行中',
+        className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+      };
     if (hit.closeReason === 'auto')
       return { label: '已完成', className: 'bg-green-100 text-green-700' };
     return { label: '已关闭', className: badgeSurface };
   }
   return hit.status === 'completed'
     ? { label: '已完成', className: 'bg-green-100 text-green-700' }
-    : { label: '待处理', className: 'bg-amber-100 text-amber-700' };
+    : {
+        label: '待处理',
+        className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+      };
 }
 
 /**

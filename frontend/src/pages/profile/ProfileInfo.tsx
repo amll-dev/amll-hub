@@ -106,6 +106,8 @@ export function ProfileInfo() {
               <img
                 src={user.avatar}
                 alt={user.displayName || user.name}
+                width={80}
+                height={80}
                 decoding="async"
                 className="h-20 w-20 rounded-full object-cover"
               />

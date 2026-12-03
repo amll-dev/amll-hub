@@ -40,7 +40,10 @@ import {
 } from '$/modules/settings/states';
 import { recalculateDuetStates } from '$/modules/ttml-processor';
 import {
+  agentsAtom,
   editingTimeFieldAtom,
+  lineAgentEntriesAtom,
+  lineSongPartsAtom,
   lyricLinesAtom,
   requestFocusAtom,
   selectedLinesAtom,
@@ -580,7 +583,7 @@ const NONE_VALUE = '__none__';
 
 const SongPartField: FC = () => {
   const selectedLines = useAtomValue(selectedLinesAtom);
-  const lyricLines = useAtomValue(lyricLinesAtom);
+  const lineSongParts = useAtomValue(lineSongPartsAtom);
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
   const [customPart, setCustomPart] = useState('');
   const [isAddingCustom, setIsAddingCustom] = useState(false);
@@ -589,7 +592,7 @@ const SongPartField: FC = () => {
   const currentSongPart = useMemo(() => {
     if (selectedLines.size === 0) return undefined;
     const values = new Set<string | undefined>();
-    for (const line of lyricLines.lyricLines) {
+    for (const line of lineSongParts) {
       if (selectedLines.has(line.id)) {
         values.add(line.songPart);
       }
@@ -599,7 +602,7 @@ const SongPartField: FC = () => {
       return value ?? NONE_VALUE;
     }
     return undefined; // 多个值
-  }, [selectedLines, lyricLines]);
+  }, [selectedLines, lineSongParts]);
 
   const handleSongPartChange = useCallback(
     (value: string) => {
@@ -691,7 +694,8 @@ const SongPartField: FC = () => {
 
 const AgentField: FC = () => {
   const selectedLines = useAtomValue(selectedLinesAtom);
-  const lyricLines = useAtomValue(lyricLinesAtom);
+  const lineEntries = useAtomValue(lineAgentEntriesAtom);
+  const agents = useAtomValue(agentsAtom);
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
   const agentLabelId = useId();
 
@@ -701,9 +705,6 @@ const AgentField: FC = () => {
     const group: TTMLAgent[] = [];
     const other: TTMLAgent[] = [];
 
-    // 兼容旧数据：如果 agents 不存在，使用空数组
-    const agents = lyricLines.agents ?? [];
-
     for (const agent of agents) {
       if (agent.type === 'person') person.push(agent);
       else if (agent.type === 'group') group.push(agent);
@@ -711,23 +712,23 @@ const AgentField: FC = () => {
     }
 
     return { person, group, other };
-  }, [lyricLines.agents]);
+  }, [agents]);
 
   // 检查选中的行是否包含背景行
   const hasSelectedBGLine = useMemo(() => {
-    for (const line of lyricLines.lyricLines) {
+    for (const line of lineEntries) {
       if (selectedLines.has(line.id) && line.isBG) {
         return true;
       }
     }
     return false;
-  }, [selectedLines, lyricLines]);
+  }, [selectedLines, lineEntries]);
 
   // 获取当前选中行的 agent 值（只检查非背景行）
   const currentAgent = useMemo(() => {
     if (selectedLines.size === 0) return undefined;
     const values = new Set<string | undefined>();
-    for (const line of lyricLines.lyricLines) {
+    for (const line of lineEntries) {
       if (selectedLines.has(line.id) && !line.isBG) {
         // 从行的 agent 字段获取值（背景行不参与）
         values.add(line.agent);
@@ -738,7 +739,7 @@ const AgentField: FC = () => {
       return value ?? NONE_VALUE;
     }
     return undefined;
-  }, [selectedLines, lyricLines]);
+  }, [selectedLines, lineEntries]);
 
   const handleAgentChange = useCallback(
     (value: string) => {
@@ -822,7 +823,7 @@ const AgentField: FC = () => {
   }, [groupedAgents]);
 
   // 如果没有 agent，显示禁用状态的下拉框
-  const agentsList = lyricLines.agents ?? [];
+  const agentsList = agents;
   const hasAgents = agentsList.length > 0;
 
   const isAgentSelectDisabled = selectedLines.size === 0 || !hasAgents || hasSelectedBGLine;

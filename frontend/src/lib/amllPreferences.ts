@@ -49,9 +49,14 @@ const SIZE_PRESET_MAP: Record<AmllLyricSizePreset, LyricSizePreset> = {
 
 /**
  * PrebuiltLyricPlayer 没有把流动速度暴露成 atom，只能通过包装渲染器类，
- * 在实例化时调用 setFlowSpeed。按「渲染器 + 速度」缓存类，避免重复创建。
+ * 在实例化时调用 setFlowSpeed。
+ *
+ * 类按渲染器 id 缓存（而不是 id+速度）：拖动速度滑块时不再每帧生成新类，
+ * 已存在的实例通过 rendererInstances 直接更新速度。
  */
 const rendererCache = new Map<string, RendererConstructor>();
+const flowSpeedById = new Map<string, number>();
+const rendererInstances = new Map<BaseRenderer, string>();
 
 function resolveRenderer(
   id: AmllBackgroundRendererId,
@@ -60,8 +65,8 @@ function resolveRenderer(
   const resolved = resolveBackgroundRenderer(id);
   if (resolved === 'css-bg') return 'css-bg';
 
-  const cacheKey = `${id}:${flowSpeed.toFixed(2)}`;
-  const cached = rendererCache.get(cacheKey);
+  flowSpeedById.set(id, flowSpeed);
+  const cached = rendererCache.get(id);
   if (cached) return cached;
 
   // BaseRenderer 是抽象类，直接继承会要求实现全部抽象成员；
@@ -70,22 +75,37 @@ function resolveRenderer(
   class FlowSpeedRenderer extends Base {
     constructor(canvas: HTMLCanvasElement) {
       super(canvas);
-      (this as unknown as BaseRenderer).setFlowSpeed(flowSpeed);
+      const instance = this as unknown as BaseRenderer;
+      rendererInstances.set(instance, id);
+      instance.setFlowSpeed(flowSpeedById.get(id) ?? flowSpeed);
     }
   }
-  rendererCache.set(cacheKey, FlowSpeedRenderer as unknown as RendererConstructor);
+  rendererCache.set(id, FlowSpeedRenderer as unknown as RendererConstructor);
   return FlowSpeedRenderer as unknown as RendererConstructor;
+}
+
+/** 把最新流动速度同步到该渲染器已存在的实例（无需重建渲染器类） */
+function updateFlowSpeed(id: AmllBackgroundRendererId, flowSpeed: number): void {
+  flowSpeedById.set(id, flowSpeed);
+  for (const [instance, rendererId] of rendererInstances) {
+    if (rendererId === id) instance.setFlowSpeed(flowSpeed);
+  }
 }
 
 /** 把账号偏好写入 AMLL 全局 atoms，歌词页下次渲染即生效 */
 export function applyAmllPreferences(store: AppStore, prefs: AmllPreferences): void {
   // AMLL 的渲染器 atom 不落 localStorage，这里同步一份，
-  // 让下次启动在接口返回前也能直接用上次的渲染器
+  // 让下次启动在接口返回前也能直接用上次的渲染器（值没变时不重复写）
   try {
-    localStorage.setItem(LYRIC_BACKGROUND_RENDERER_STORAGE_KEY, prefs.renderer);
+    if (localStorage.getItem(LYRIC_BACKGROUND_RENDERER_STORAGE_KEY) !== prefs.renderer) {
+      localStorage.setItem(LYRIC_BACKGROUND_RENDERER_STORAGE_KEY, prefs.renderer);
+    }
   } catch {
     // localStorage 不可用时忽略
   }
+
+  // 速度是数值项：直接更新实例，避免每帧重建渲染器类 / 重设 atom
+  updateFlowSpeed(prefs.renderer, prefs.flowSpeed);
 
   store.set(lyricBackgroundRendererAtom, {
     renderer: resolveRenderer(prefs.renderer, prefs.flowSpeed),

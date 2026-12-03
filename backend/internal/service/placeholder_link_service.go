@@ -67,12 +67,17 @@ func normalizeMatchText(v string) string {
 	return strings.ToLower(strings.Join(strings.Fields(v), " "))
 }
 
-// containsEither 双向包含：任一方向命中即认为匹配（兼容「歌名 (Live)」这类后缀差异）
-func containsEither(a, b string) bool {
-	if a == "" || b == "" {
+// matchName 只允许「相等」或「条目名包含投稿名」。
+// 投稿名过短（<4 字符）时只允许相等，避免把标题改成「歌」「a」就能绑定任意条目。
+// 保留正向包含是为了兼容「歌名 (Live)」这类占位条目带后缀的差异。
+func matchName(entry, submitted string) bool {
+	if entry == "" || submitted == "" {
 		return false
 	}
-	return strings.Contains(a, b) || strings.Contains(b, a)
+	if entry == submitted {
+		return true
+	}
+	return len([]rune(submitted)) >= 4 && strings.Contains(entry, submitted)
 }
 
 // placeholderMatchesSubmission 校验条目与投稿的歌曲信息一致，避免伪造绑定让条目被错误完成
@@ -85,7 +90,7 @@ func placeholderMatchesSubmission(
 	titles := append([]string{sub.Title}, extractStrings(sub.Metadata, "title")...)
 	titleOK := false
 	for _, t := range titles {
-		if containsEither(song, normalizeMatchText(t)) {
+		if matchName(song, normalizeMatchText(t)) {
 			titleOK = true
 			break
 		}
@@ -99,7 +104,7 @@ func placeholderMatchesSubmission(
 		return true
 	}
 	for _, a := range artists {
-		if containsEither(artist, normalizeMatchText(a)) {
+		if matchName(artist, normalizeMatchText(a)) {
 			return true
 		}
 	}

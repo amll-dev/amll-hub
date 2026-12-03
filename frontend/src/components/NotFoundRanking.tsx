@@ -93,6 +93,8 @@ function Cover({ cover }: { cover: string }) {
     <img
       src={cover}
       alt=""
+      width={40}
+      height={40}
       loading="lazy"
       decoding="async"
       onError={() => setFailed(true)}

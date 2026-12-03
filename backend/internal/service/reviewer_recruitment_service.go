@@ -311,25 +311,24 @@ func (s *ReviewerRecruitmentService) planDTO(p *model.ReviewerRecruitment, count
 	return out
 }
 func (s *ReviewerRecruitmentService) Active(ctx context.Context) (*RecruitmentPlan, error) {
-	var out *RecruitmentPlan
-	ended := false
-	err := s.repo.Transaction(ctx, func(tx *gorm.DB) error {
-		p, wasEnded, e := s.activeChanged(tx)
-		ended = wasEnded
-		if e != nil || p == nil {
-			return e
-		}
-		var count int64
-		if e = tx.Model(&model.ReviewerRecruitmentMember{}).Where("recruitment_id = ?", p.ID).Count(&count).Error; e != nil {
-			return e
-		}
-		out = s.planDTO(p, int(count))
-		return nil
-	})
-	if err == nil && ended {
-		s.NotifyChanged(ctx)
+	// 公开接口高频轮询：只做无锁只读，不抢全局招募锁。
+	// 到期收尾交给每分钟的 Tick；写入路径（Enroll / Accept 等）仍会在锁内重新校验。
+	db := s.repo.DB.WithContext(ctx)
+	p, err := s.repo.Active(db)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
 	}
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	if recruitmentEndDue(p) {
+		return nil, nil
+	}
+	var count int64
+	if err = db.Model(&model.ReviewerRecruitmentMember{}).Where("recruitment_id = ?", p.ID).Count(&count).Error; err != nil {
+		return nil, err
+	}
+	return s.planDTO(p, int(count)), nil
 }
 func recruitmentMemberDTO(m *model.ReviewerRecruitmentMember, p recruitmentProgress, c RecruitmentConditions) RecruitmentMember {
 	out := RecruitmentMember{Username: m.Username, UserInfo: m.UserInfo, RequiredSubmissions: c.ValidSubmissions, Status: "active"}
@@ -389,6 +388,22 @@ func (s *ReviewerRecruitmentService) Exit(ctx context.Context, user string) erro
 		if p == nil {
 			return nil
 		}
+		var m model.ReviewerRecruitmentMember
+		err := tx.Where("recruitment_id = ? AND username = ?", p.ID, user).First(&m).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// 已完成的名额退出后要回退计数，否则可反复「完成 → 退出 → 再投稿」刷满目标人数。
+		if decodeRecruitment(&m).Completed {
+			if err = tx.Model(&model.ReviewerRecruitment{}).
+				Where("id = ? AND completed_count > 0", p.ID).
+				UpdateColumn("completed_count", gorm.Expr("completed_count - 1")).Error; err != nil {
+				return err
+			}
+		}
 		return tx.Where("recruitment_id = ? AND username = ?", p.ID, user).Delete(&model.ReviewerRecruitmentMember{}).Error
 	})
 	if err == nil {
@@ -410,6 +425,10 @@ func recruitmentVersion(sub *model.Submission) string {
 // 返回值表示是否新增了报名记录，供事务提交后广播变更。
 func (s *ReviewerRecruitmentService) Enroll(tx *gorm.DB, sub *model.Submission) (bool, error) {
 	if !recruitmentTagged(sub.Tags) {
+		return false, nil
+	}
+	// 草稿不创建参与记录，也不应被招募语言/类型条件拦住存草稿；必须在取锁与校验之前返回。
+	if sub.Status == model.StatusDraft {
 		return false, nil
 	}
 	if err := s.repo.Lock(tx); err != nil {
@@ -435,9 +454,6 @@ func (s *ReviewerRecruitmentService) Enroll(tx *gorm.DB, sub *model.Submission) 
 			return false, invalidInput("投稿语言不符合本期招募条件")
 		}
 	}
-	if sub.Status == model.StatusDraft {
-		return false, nil
-	}
 	var m model.ReviewerRecruitmentMember
 	err = tx.Where("recruitment_id = ? AND username = ?", p.ID, sub.Submitter).First(&m).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -461,6 +477,34 @@ func (s *ReviewerRecruitmentService) Enroll(tx *gorm.DB, sub *model.Submission) 
 		return false, err
 	}
 	return true, nil
+}
+
+// AbortEnroll 回滚 Enroll 写入的参与记录，仅用于新建投稿转正失败后的补偿回滚。
+// 从 progress 里摘掉该投稿；摘完后一条投稿都不剩时整条报名记录删除。
+func (s *ReviewerRecruitmentService) AbortEnroll(tx *gorm.DB, sub *model.Submission) error {
+	var m model.ReviewerRecruitmentMember
+	err := tx.Where("username = ? AND progress @> ?::jsonb", sub.Submitter,
+		fmt.Sprintf(`{"submissions":[{"id":%d}]}`, sub.ID)).First(&m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	progress := decodeRecruitment(&m)
+	kept := progress.Submissions[:0]
+	for _, item := range progress.Submissions {
+		if item.ID == sub.ID {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	progress.Submissions = kept
+	if len(kept) == 0 {
+		return tx.Where("id = ?", m.ID).Delete(&model.ReviewerRecruitmentMember{}).Error
+	}
+	m.Progress = encodeRecruitment(progress)
+	return tx.Save(&m).Error
 }
 
 // locate uses the submission IDs stored with this enrollment, so withdrawn and previous attempts never count again.
@@ -662,19 +706,43 @@ func (s *ReviewerRecruitmentService) Dashboard(ctx context.Context) (*Recruitmen
 		if e = tx.Order("created_at DESC").Limit(100).Find(&plans).Error; e != nil {
 			return e
 		}
-		for i := range plans {
-			p := &plans[i]
-			var members []model.ReviewerRecruitmentMember
-			if e = tx.Where("recruitment_id = ?", p.ID).Find(&members).Error; e != nil {
+		// 一次性聚合所有计划的参与人数，避免在全局锁内对 100 个计划逐个查 member。
+		countByID := make(map[string]int64, len(plans))
+		if len(plans) > 0 {
+			type countRow struct {
+				RecruitmentID string
+				Count         int64
+			}
+			var rows []countRow
+			ids := make([]string, 0, len(plans))
+			for i := range plans {
+				ids = append(ids, plans[i].ID)
+			}
+			if e = tx.Model(&model.ReviewerRecruitmentMember{}).
+				Select("recruitment_id, COUNT(*) AS count").
+				Where("recruitment_id IN ?", ids).
+				Group("recruitment_id").
+				Scan(&rows).Error; e != nil {
 				return e
 			}
-			dto := s.planDTO(p, len(members))
+			for _, row := range rows {
+				countByID[row.RecruitmentID] = row.Count
+			}
+		}
+		for i := range plans {
+			p := &plans[i]
+			dto := s.planDTO(p, int(countByID[p.ID]))
 			if active == nil || p.ID != active.ID {
 				out.History = append(out.History, *dto)
-				continue
 			}
-			out.Active = dto
-			c := recruitmentForm(p).Conditions
+		}
+		if active != nil {
+			out.Active = s.planDTO(active, int(countByID[active.ID]))
+			c := recruitmentForm(active).Conditions
+			var members []model.ReviewerRecruitmentMember
+			if e = tx.Where("recruitment_id = ?", active.ID).Find(&members).Error; e != nil {
+				return e
+			}
 			var pending []recruitmentSubmission
 			for j := range members {
 				m := &members[j]
@@ -682,31 +750,30 @@ func (s *ReviewerRecruitmentService) Dashboard(ctx context.Context) (*Recruitmen
 				out.Members = append(out.Members, recruitmentMemberDTO(m, progress, c))
 				pending = append(pending, progress.Submissions...)
 			}
-			if len(pending) == 0 {
-				continue
-			}
-			ids := make([]int64, 0, len(pending))
-			for _, item := range pending {
-				ids = append(ids, item.ID)
-			}
-			var subs []model.Submission
-			if e = tx.Where("id IN ?", ids).Find(&subs).Error; e != nil {
-				return e
-			}
-			byID := make(map[int64]model.Submission, len(subs))
-			for _, sub := range subs {
-				byID[sub.ID] = sub
-			}
-			for _, item := range pending {
-				sub, ok := byID[item.ID]
-				if !ok {
-					continue
+			if len(pending) > 0 {
+				ids := make([]int64, 0, len(pending))
+				for _, item := range pending {
+					ids = append(ids, item.ID)
 				}
-				approvals := len(item.Approvers)
-				if item.Version != recruitmentVersion(&sub) {
-					approvals = 0
+				var subs []model.Submission
+				if e = tx.Where("id IN ?", ids).Find(&subs).Error; e != nil {
+					return e
 				}
-				out.Submissions = append(out.Submissions, RecruitmentSubmission{ID: sub.ID, Title: sub.Title, Submitter: sub.Submitter, Status: sub.Status, Approvals: approvals, RequiredApprovals: c.ApprovalsPerSubmission, Revisions: item.Revisions})
+				byID := make(map[int64]model.Submission, len(subs))
+				for _, sub := range subs {
+					byID[sub.ID] = sub
+				}
+				for _, item := range pending {
+					sub, ok := byID[item.ID]
+					if !ok {
+						continue
+					}
+					approvals := len(item.Approvers)
+					if item.Version != recruitmentVersion(&sub) {
+						approvals = 0
+					}
+					out.Submissions = append(out.Submissions, RecruitmentSubmission{ID: sub.ID, Title: sub.Title, Submitter: sub.Submitter, Status: sub.Status, Approvals: approvals, RequiredApprovals: c.ApprovalsPerSubmission, Revisions: item.Revisions})
+				}
 			}
 		}
 		return nil

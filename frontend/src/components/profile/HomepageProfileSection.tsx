@@ -273,7 +273,14 @@ function BannerSection({ username, profile }: { username: string; profile: Publi
     >
       <div className="relative aspect-[3/1] w-full overflow-hidden rounded-md border border-line bg-surface-2">
         {bannerUrl ? (
-          <img src={bannerUrl} alt="" decoding="async" className="h-full w-full object-cover" />
+          <img
+            src={bannerUrl}
+            alt=""
+            width={1200}
+            height={400}
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-ink-3">
             还没有设置背景图

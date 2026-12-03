@@ -874,27 +874,28 @@ func (c *CasdoorClient) MfaSetupEnable(ctx context.Context, cookies []*http.Cook
 	return merged, nil
 }
 
-// DeleteMfa 关闭用户全部 MFA 因子
-func (c *CasdoorClient) DeleteMfa(ctx context.Context, owner, name string) error {
+// DeleteMfa 关闭用户全部 MFA 因子。
+// 使用用户自己的 Casdoor 会话 cookie（而非应用级 Basic Auth），让 Casdoor 校验请求者身份。
+func (c *CasdoorClient) DeleteMfa(ctx context.Context, owner, name string, cookies []*http.Cookie) error {
 	form := url.Values{}
 	form.Set("owner", owner)
 	form.Set("name", name)
 
-	cr, err := c.doWithBasicAuth(ctx, "POST", "/api/delete-mfa", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")
+	cr, _, err := c.doWithCookieHeader(ctx, "POST", "/api/delete-mfa", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", cookies)
 	if err != nil {
 		return err
 	}
 	return checkStatus(cr)
 }
 
-// SetPreferredMfa 设置首选 MFA 因子。
-func (c *CasdoorClient) SetPreferredMfa(ctx context.Context, owner, name, mfaType string) error {
+// SetPreferredMfa 设置首选 MFA 因子（使用用户自己的 Casdoor 会话 cookie）。
+func (c *CasdoorClient) SetPreferredMfa(ctx context.Context, owner, name, mfaType string, cookies []*http.Cookie) error {
 	form := url.Values{}
 	form.Set("owner", owner)
 	form.Set("name", name)
 	form.Set("mfaType", mfaType)
 
-	cr, err := c.doWithBasicAuth(ctx, "POST", "/api/set-preferred-mfa", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")
+	cr, _, err := c.doWithCookieHeader(ctx, "POST", "/api/set-preferred-mfa", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", cookies)
 	if err != nil {
 		return err
 	}

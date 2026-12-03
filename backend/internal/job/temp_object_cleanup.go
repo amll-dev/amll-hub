@@ -21,14 +21,16 @@ const (
 // 投稿保存会先写 tg-lyrics/.tmp-* 临时对象，事务成功后再 Move 到正式 key；
 // 事务失败、进程崩溃或删除失败时这些对象无人引用，按 TTL 定期回收。
 type TempObjectCleanupJob struct {
-	files    *service.FileService
-	ttl      time.Duration
-	interval time.Duration
+	files       *service.FileService
+	pluginFiles *service.PluginStoreFileService
+	ttl         time.Duration
+	interval    time.Duration
 }
 
 // NewTempObjectCleanupJob 创建临时对象清理任务
 func NewTempObjectCleanupJob(
 	files *service.FileService,
+	pluginFiles *service.PluginStoreFileService,
 	ttl, interval time.Duration,
 ) *TempObjectCleanupJob {
 	if ttl <= 0 {
@@ -37,7 +39,7 @@ func NewTempObjectCleanupJob(
 	if interval <= 0 {
 		interval = DefaultTempCleanupInterval
 	}
-	return &TempObjectCleanupJob{files: files, ttl: ttl, interval: interval}
+	return &TempObjectCleanupJob{files: files, pluginFiles: pluginFiles, ttl: ttl, interval: interval}
 }
 
 // Run 阻塞执行，每 interval 扫描一次，直到 ctx 取消
@@ -75,12 +77,29 @@ func (j *TempObjectCleanupJob) runOnce(ctx context.Context) {
 		freed += obj.Size
 	}
 
-	if removed == 0 && failed == 0 {
+	if removed > 0 || failed > 0 {
+		logrus.WithFields(logrus.Fields{
+			"removed": removed,
+			"failed":  failed,
+			"bytes":   freed,
+		}).Info("temp-object-cleanup: removed orphan temp objects")
+	}
+
+	// 插件预校验缓存：提交成功后由请求路径主动删除，放弃提交的靠这里按 TTL 回收
+	if j.pluginFiles == nil {
 		return
 	}
-	logrus.WithFields(logrus.Fields{
-		"removed": removed,
-		"failed":  failed,
-		"bytes":   freed,
-	}).Info("temp-object-cleanup: removed orphan temp objects")
+	artifacts, listErr := j.pluginFiles.ListTempArtifacts(ctx)
+	if listErr != nil {
+		logrus.WithError(listErr).Error("temp-object-cleanup: list temp plugin artifacts failed")
+		return
+	}
+	for _, obj := range artifacts {
+		if obj.LastModified.After(cutoff) {
+			continue
+		}
+		if err := j.pluginFiles.DeleteObjectByKey(ctx, obj.Key); err != nil {
+			logrus.WithError(err).WithField("key", obj.Key).Warn("temp-object-cleanup: delete plugin artifact failed")
+		}
+	}
 }

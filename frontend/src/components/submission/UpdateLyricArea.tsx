@@ -53,9 +53,10 @@ export function UpdateLyricArea({ submissionId, onClose, onSuccess }: UpdateLyri
   // 上传文件并挂到投稿
   const uploadMutation = useMutation({
     mutationFn: async (f: File) => {
-      const { fileName } = await api.uploadTtml(f, f.name);
+      const { fileName, tempKey } = await api.uploadTtml(f, f.name);
       await api.updateSubmissionFile(submissionId, {
         fileName,
+        tempKey,
         metadata: {
           title: meta?.title?.[0] ?? f.name.replace(/\.[^.]+$/, ''),
           metadata: (meta ?? {}) as Record<string, unknown>,

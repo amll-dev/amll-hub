@@ -26,6 +26,7 @@ export function SongSearchRow({
   onSelect,
 }: SongSearchRowProps) {
   const dim = dense ? 'h-10 w-10' : 'h-12 w-12';
+  const dimPx = dense ? 40 : 48;
 
   return (
     <button
@@ -40,6 +41,8 @@ export function SongSearchRow({
         <img
           src={thumbSrc}
           alt=""
+          width={dimPx}
+          height={dimPx}
           loading="lazy"
           decoding="async"
           className={`${dim} shrink-0 rounded-md object-cover shadow-sm`}

@@ -341,6 +341,8 @@ export function SearchResults() {
                                   <img
                                     src={api.searchIpImageUrl(team.logoKey)}
                                     alt={team.name}
+                                    width={64}
+                                    height={40}
                                     className="h-full w-full object-contain"
                                     onError={(e) => {
                                       (e.target as HTMLImageElement).style.display = 'none';
@@ -388,6 +390,8 @@ export function SearchResults() {
                                       key={`member-${artistName}`}
                                       src={api.searchIpImageUrl(member.avatarKey)}
                                       alt={artistName}
+                                      width={40}
+                                      height={40}
                                       className="h-10 w-10 rounded-full object-contain"
                                       onError={(e) => {
                                         (e.target as HTMLImageElement).style.display = 'none';

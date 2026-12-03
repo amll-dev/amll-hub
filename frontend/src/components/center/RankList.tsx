@@ -8,6 +8,8 @@ function RankAvatar({ item }: { item: ReviewerRankItem }) {
       <img
         src={item.avatar}
         alt=""
+        width={20}
+        height={20}
         className="h-5 w-5 shrink-0 rounded-full object-cover"
         loading="lazy"
       />

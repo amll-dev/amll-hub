@@ -41,19 +41,25 @@ func (s *OneClickService) Enabled() bool {
 	return s != nil && s.pnvs != nil
 }
 
+// allowScript INCR 与 PEXPIRE 原子执行，避免 key 建立后进程中断导致永不过期
+var allowScript = redis.NewScript(`
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return n
+`)
+
 // Allow 固定窗口限流：同一 key 在 window 内最多 limit 次
 func (s *OneClickService) Allow(ctx context.Context, key string, limit int64, window time.Duration) bool {
 	if s == nil || s.rdb == nil {
 		return true
 	}
-	n, err := s.rdb.Incr(ctx, key).Result()
+	n, err := allowScript.Run(ctx, s.rdb, []string{key}, window.Milliseconds()).Int64()
 	if err != nil {
 		// Redis 异常时不阻断登录入口，仅记录日志
 		logrus.WithError(err).Warn("one-click rate limit check failed")
 		return true
-	}
-	if n == 1 {
-		_ = s.rdb.Expire(ctx, key, window).Err()
 	}
 	return n <= limit
 }

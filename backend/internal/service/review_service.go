@@ -166,8 +166,12 @@ func (s *ReviewService) Review(ctx context.Context, user *SubmissionUser, id int
 		if s.recruitment != nil {
 			// A review conclusion with a non-empty comment is one modification
 			// entry; detailed editor reports add their entries in RevisionService.
+			// 状态迁移已经提交，计数属于副作用：失败只降级告警，不能让审核接口报 500。
 			if err := s.recruitment.RecordCorrections(s.db.WithContext(ctx), sub, 1); err != nil {
-				return err
+				logrus.WithFields(logrus.Fields{
+					"submission_id": sub.ID,
+					"error":         err,
+				}).Warn("record recruitment corrections failed")
 			}
 			// 事务提交后再广播，避免客户端在落库前刷新到旧进度。
 			s.recruitment.NotifyChanged(ctx)

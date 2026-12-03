@@ -31,9 +31,11 @@ type CreateSubmissionInput struct {
 	Title    string         `json:"title"`
 	Metadata map[string]any `json:"metadata"`
 	FileName string         `json:"fileName"`
-	Notes    string         `json:"notes"`
-	Tags     []string       `json:"tags"`
-	Language string         `json:"language"`
+	// TempKey 上传接口返回的临时对象 key；提交成功后才转正，失败由 TTL 任务回收
+	TempKey  string   `json:"tempKey"`
+	Notes    string   `json:"notes"`
+	Tags     []string `json:"tags"`
+	Language string   `json:"language"`
 	// Languages 多选语言（含自定义语言名），Language 仍作为主语言保留
 	Languages []string `json:"languages"`
 	// IsUnrearranged 上传的是未经重排的原始歌词
@@ -262,8 +264,29 @@ func (s *SubmissionService) Create(ctx context.Context, user *SubmissionUser, in
 	if err := ValidateRepoTTMLFileName(in.FileName); err != nil {
 		return 0, err
 	}
+	// 上传接口现在返回临时 key：校验、重排都在临时对象上完成，
+	// 投稿事务成功后才转正，失败由 TempObjectCleanupJob 按 TTL 回收。
+	srcKey := PendingLyricKey(in.FileName)
+	tempKey := ""
+	if in.TempKey != "" {
+		if !IsTempLyricsKey(in.TempKey, in.FileName) {
+			return 0, ErrInvalidInput
+		}
+		srcKey = in.TempKey
+		tempKey = in.TempKey
+		defer func() {
+			if tempKey == "" {
+				return
+			}
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if delErr := s.files.Delete(cleanupCtx, tempKey); delErr != nil {
+				logrus.WithFields(logrus.Fields{"temp_key": tempKey}).Warn("cleanup temp ttml failed")
+			}
+		}()
+	}
 	// 校验对象存储中是否存在该文件
-	exists, err := s.files.Exists(ctx, PendingLyricKey(in.FileName))
+	exists, err := s.files.Exists(ctx, srcKey)
 	if err != nil {
 		return 0, fmt.Errorf("check file exists: %w", err)
 	}
@@ -271,8 +294,15 @@ func (s *SubmissionService) Create(ctx context.Context, user *SubmissionUser, in
 		return 0, ErrFileNotFound
 	}
 	// 服务端强制校验：正常模式保存重排结果，未重排模式仅校验并保留原文件
-	if err := s.preparePendingTTML(ctx, in.FileName, !in.IsUnrearranged); err != nil {
+	prepared, err := s.readAndPrepareTTML(ctx, srcKey, !in.IsUnrearranged)
+	if err != nil {
 		return 0, err
+	}
+	// 兼容旧上传流程（无 tempKey）：仍先写正式 key；新流程在事务提交后转正
+	if tempKey == "" {
+		if err := s.files.PutTTMLAt(ctx, PendingLyricKey(in.FileName), prepared); err != nil {
+			return 0, fmt.Errorf("保存重排歌词失败: %w", err)
+		}
 	}
 
 	// 状态：默认 pending，允许 draft
@@ -377,10 +407,42 @@ func (s *SubmissionService) Create(ctx context.Context, user *SubmissionUser, in
 	if err != nil {
 		return 0, err
 	}
+	// 事务已提交，把临时对象转正；失败时保留 tempKey，由 defer 清理临时对象
+	if tempKey != "" {
+		if err := s.files.PutTTMLAt(ctx, PendingLyricKey(in.FileName), prepared); err != nil {
+			// 转正失败：补偿回滚刚创建的投稿，避免留下指向不存在对象的记录
+			if rbErr := s.rollbackCreatedSubmission(ctx, sub, enrolled); rbErr != nil {
+				logrus.WithError(rbErr).WithField("submission_id", sub.ID).
+					Error("rollback created submission failed, manual fix required")
+			}
+			if enrolled && s.recruitment != nil {
+				s.recruitment.NotifyChanged(ctx)
+			}
+			return 0, fmt.Errorf("保存歌词文件失败: %w", err)
+		}
+		tempKey = ""
+	}
 	if enrolled && s.recruitment != nil {
 		s.recruitment.NotifyChanged(ctx)
 	}
 	return sub.ID, nil
+}
+
+// rollbackCreatedSubmission 删除刚创建的投稿及其版本记录，并回退招募参与进度。
+// 仅在临时对象转正失败时调用；补偿失败的详细信息由调用方记录。
+func (s *SubmissionService) rollbackCreatedSubmission(ctx context.Context, sub *model.Submission, enrolled bool) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.versions.DeleteBySubmission(ctx, tx, sub.ID); err != nil {
+			return err
+		}
+		if err := s.subRepo.DeleteByID(ctx, tx, sub.ID); err != nil {
+			return err
+		}
+		if enrolled && s.recruitment != nil {
+			return s.recruitment.AbortEnroll(tx, sub)
+		}
+		return nil
+	})
 }
 
 // List 列表查询
@@ -473,6 +535,11 @@ func (s *SubmissionService) SetCurrentVersion(ctx context.Context, user *Submiss
 	}
 	if sub.Submitter != user.Name && !isReviewer {
 		return ErrForbidden
+	}
+	// 已通过的投稿禁止切换版本：GitHub 已发布审核通过的那一版，
+	// 切回历史版本会让详情展示与线上内容脱节；要改请新建修正投稿。
+	if sub.Status == model.StatusApproved {
+		return ErrInvalidStatus
 	}
 	// 审核中不允许投稿者切换版本，避免审核员正在核对的版本被替换
 	if !isReviewer && sub.Status == model.StatusReviewing {
@@ -575,41 +642,48 @@ func (s *SubmissionService) Stats(ctx context.Context, user *SubmissionUser, mod
 	}, nil
 }
 
-// preparePendingTTML 读取待审核区文件并做服务端校验。
-// regenerate 为 true 时用重排结果覆盖同一对象；为 false 时仅校验，保留原文件。
-func (s *SubmissionService) preparePendingTTML(ctx context.Context, fileName string, regenerate bool) error {
-	reader, err := s.files.Get(ctx, PendingLyricKey(fileName))
+// readAndPrepareTTML 从指定对象读取 TTML，做服务端校验/重排并返回最终内容。
+// regenerate 为 true 时返回重排结果；为 false 时仅校验，返回原内容。
+func (s *SubmissionService) readAndPrepareTTML(ctx context.Context, srcKey string, regenerate bool) ([]byte, error) {
+	reader, err := s.files.Get(ctx, srcKey)
 	if err != nil {
-		return fmt.Errorf("读取歌词文件失败: %w", err)
+		return nil, fmt.Errorf("读取歌词文件失败: %w", err)
 	}
 	defer func() { _ = reader.Close() }()
 
 	content, err := ReadTTMLLimited(reader, s.files.MaxTTMLSize())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	prepared, err := PrepareTTML(ctx, s.validate, content, regenerate)
-	if err != nil {
-		return err
-	}
-	if !regenerate {
-		return nil
-	}
-	if err := s.files.UploadTTML(ctx, fileName, prepared); err != nil {
-		return fmt.Errorf("保存重排歌词失败: %w", err)
-	}
-	return nil
+	return PrepareTTML(ctx, s.validate, content, regenerate)
 }
 
 // UpdateFile 更新投稿的 TTML 文件
-func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser, id int64, fileName string, metadata *CreateSubmissionInput) error {
+func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser, id int64, fileName, tempKey string, metadata *CreateSubmissionInput) error {
 	if fileName == "" {
 		return ErrMissingFile
 	}
 	if err := ValidateRepoTTMLFileName(fileName); err != nil {
 		return err
 	}
-	exists, err := s.files.Exists(ctx, PendingLyricKey(fileName))
+	srcKey := PendingLyricKey(fileName)
+	if tempKey != "" {
+		if !IsTempLyricsKey(tempKey, fileName) {
+			return ErrInvalidInput
+		}
+		srcKey = tempKey
+		defer func() {
+			if tempKey == "" {
+				return
+			}
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if delErr := s.files.Delete(cleanupCtx, tempKey); delErr != nil {
+				logrus.WithFields(logrus.Fields{"temp_key": tempKey}).Warn("cleanup temp ttml failed")
+			}
+		}()
+	}
+	exists, err := s.files.Exists(ctx, srcKey)
 	if err != nil {
 		return fmt.Errorf("check file exists: %w", err)
 	}
@@ -620,11 +694,22 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 	if metadata != nil && metadata.IsUnrearranged {
 		regenerate = false
 	}
-	if err := s.preparePendingTTML(ctx, fileName, regenerate); err != nil {
+	prepared, err := s.readAndPrepareTTML(ctx, srcKey, regenerate)
+	if err != nil {
 		return err
+	}
+	// 兼容旧上传流程（无 tempKey）：仍先写正式 key；新流程在事务提交后转正
+	if tempKey == "" {
+		if err := s.files.PutTTMLAt(ctx, PendingLyricKey(fileName), prepared); err != nil {
+			return fmt.Errorf("保存重排歌词失败: %w", err)
+		}
 	}
 
 	var sub *model.Submission
+	// 更新前的版本指针与状态：转正失败时用它回滚，避免当前版本指向不存在的对象
+	var prevVersionID *int64
+	var prevFileName, prevStatus string
+	var newVersionID, historyID int64
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		su, err := s.subRepo.GetByIDForUpdate(ctx, tx, id)
 		if err != nil {
@@ -637,6 +722,12 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 		switch su.Status {
 		case model.StatusClosed:
 			return ErrInvalidStatus
+		}
+		prevFileName = su.FileName
+		prevStatus = su.Status
+		if su.CurrentFileVersionID != nil {
+			prev := *su.CurrentFileVersionID
+			prevVersionID = &prev
 		}
 
 		// 仅 need_revision 状态下重置为 pending，其余状态（如 missing_audio）保持不变
@@ -693,37 +784,78 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 			return err
 		}
 		// 新上传的文件追加为一个新版本，并设为当前版本
-		nextNo, err := s.versions.NextVersionNo(ctx, id)
+		nextNo, err := s.versions.NextVersionNoTx(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if _, err := s.versions.Add(ctx, tx, su, nextNo, fileName, PendingLyricKey(fileName),
+		added, err := s.versions.Add(ctx, tx, su, nextNo, fileName, PendingLyricKey(fileName),
 			model.FileVersionKindUpload,
 			model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
 			true,
-		); err != nil {
+		)
+		if err != nil {
 			return err
 		}
+		newVersionID = added.ID
 		// 记录文件更新历史（独立于审核历史），用于时间线展示多次更新
-		if err := s.fileHistoryRepo.Insert(ctx, tx, &model.SubmissionFileHistory{
+		history := &model.SubmissionFileHistory{
 			SubmissionID: id,
 			Uploader:     user.Name,
 			UploaderInfo: model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
 			FileName:     fileName,
 			UploadedAt:   time.Now(),
-		}); err != nil {
+		}
+		if err := s.fileHistoryRepo.Insert(ctx, tx, history); err != nil {
 			return err
 		}
+		historyID = history.ID
 		sub = su
 		return nil
 	})
 	if err != nil {
 		return err
 	}
+	// 事务已提交，把临时对象转正；失败时保留 tempKey，由 defer 清理临时对象
+	if tempKey != "" {
+		if err := s.files.PutTTMLAt(ctx, PendingLyricKey(fileName), prepared); err != nil {
+			// 转正失败：撤销刚追加的版本与文件历史，并把当前版本指针恢复为更新前的值
+			if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus); rbErr != nil {
+				logrus.WithError(rbErr).WithField("submission_id", id).
+					Error("rollback file update failed, manual fix required")
+			}
+			return fmt.Errorf("保存歌词文件失败: %w", err)
+		}
+		tempKey = ""
+	}
 
 	// 删除旧文件对象（如果文件名变更）
 	_ = sub
 	return nil
+}
+
+// rollbackFileUpdate 删除刚追加的版本与文件历史，并把当前版本指针、文件名、状态恢复为更新前的值。
+// 仅在临时对象转正失败时调用。
+func (s *SubmissionService) rollbackFileUpdate(
+	ctx context.Context,
+	submissionID, versionID, historyID int64,
+	prevVersionID *int64,
+	prevFileName, prevStatus string,
+) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.versions.DeleteByID(ctx, tx, versionID); err != nil {
+			return err
+		}
+		if err := s.fileHistoryRepo.DeleteByID(ctx, tx, historyID); err != nil {
+			return err
+		}
+		return tx.WithContext(ctx).Model(&model.Submission{}).
+			Where("id = ?", submissionID).
+			Updates(map[string]any{
+				"current_file_version_id": prevVersionID,
+				"file_name":               prevFileName,
+				"status":                  prevStatus,
+			}).Error
+	})
 }
 
 // SaveSubmitterContentInput 投稿者通过编辑器保存歌词的入参
@@ -768,12 +900,13 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 		return err
 	}
 
-	// 每次保存生成独立版本对象；旧版本文件保留不覆盖
-	nextNo, err := s.versions.NextVersionNo(ctx, id)
-	if err != nil {
-		return err
-	}
-	finalKey := PendingVersionKey(id, nextNo, sub.FileName)
+	// 每次保存生成独立版本对象；旧版本文件保留不覆盖。
+	// 版本号在事务内锁行后分配，避免与审核员修订版并发保存撞唯一约束。
+	var finalKey string
+	// 更新前的版本指针与状态：Move 失败时用它回滚
+	var prevVersionID *int64
+	var prevFileName, prevStatus string
+	var newVersionID, historyID int64
 
 	// 先写临时对象；事务成功后再写入正式版本对象，避免事务失败时留下无效版本
 	tempKey, uploadErr := s.files.UploadTTMLTemp(ctx, sub.FileName, prepared)
@@ -835,33 +968,56 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 		if err := ensureSubmitterEditable(su.Status); err != nil {
 			return err
 		}
+		// 记录更新前的指针与状态：Move 失败时用来回滚
+		prevFileName = su.FileName
+		prevStatus = su.Status
+		if su.CurrentFileVersionID != nil {
+			prev := *su.CurrentFileVersionID
+			prevVersionID = &prev
+		}
 		if err := tx.WithContext(ctx).Model(&model.Submission{}).
 			Where("id = ?", id).
 			Updates(updates).Error; err != nil {
 			return err
 		}
 		// 编辑器保存追加为新版本并设为当前版本
-		if _, err := s.versions.Add(ctx, tx, su, nextNo, su.FileName, finalKey,
+		nextNo, err := s.versions.NextVersionNoTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		finalKey = PendingVersionKey(id, nextNo, su.FileName)
+		added, err := s.versions.Add(ctx, tx, su, nextNo, su.FileName, finalKey,
 			model.FileVersionKindEdit,
 			model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
 			true,
-		); err != nil {
+		)
+		if err != nil {
 			return err
 		}
-		return s.fileHistoryRepo.Insert(ctx, tx, &model.SubmissionFileHistory{
+		newVersionID = added.ID
+		history := &model.SubmissionFileHistory{
 			SubmissionID: id,
 			Uploader:     user.Name,
 			UploaderInfo: model.UserInfo{Username: user.Name, DisplayName: user.DisplayName, Avatar: user.Avatar},
 			FileName:     su.FileName,
 			UploadedAt:   now,
-		})
+		}
+		if err := s.fileHistoryRepo.Insert(ctx, tx, history); err != nil {
+			return err
+		}
+		historyID = history.ID
+		return nil
 	})
 	if err != nil {
 		return err
 	}
 
-	// 事务已提交，再把临时对象写入新版本对象
+	// 事务已提交，再把临时对象写入新版本对象；失败时撤销本次版本并恢复原指针
 	if err := s.files.Move(ctx, tempKey, finalKey); err != nil {
+		if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus); rbErr != nil {
+			logrus.WithError(rbErr).WithField("submission_id", id).
+				Error("rollback editor save failed, manual fix required")
+		}
 		return fmt.Errorf("保存歌词文件失败: %w", err)
 	}
 	tempKey = ""

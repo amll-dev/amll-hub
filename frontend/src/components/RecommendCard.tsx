@@ -306,6 +306,8 @@ export function RecommendCard({
           <img
             src={coverSrc}
             alt="背景"
+            width={640}
+            height={640}
             className={`absolute inset-0 h-full w-full scale-110 rounded-lg object-cover brightness-75 blur-[100px] transition-opacity duration-500 ${coverLoaded ? 'opacity-90' : 'opacity-0'}`}
             style={{ zIndex: 0 }}
             onError={(e) => {
@@ -332,6 +334,8 @@ export function RecommendCard({
             <img
               src={coverSrc || PLACEHOLDER_IMG}
               alt={recommendation.songName}
+              width={640}
+              height={640}
               className={`block h-full w-full object-cover transition-opacity duration-500 ${
                 coverLoaded ? 'opacity-100' : 'opacity-0'
               }`}

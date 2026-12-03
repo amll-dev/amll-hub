@@ -31,7 +31,11 @@ var pluginArtifactFilePattern = regexp.MustCompile(`^([a-f0-9]{64})\.zip$`)
 var (
 	errPluginUploadTooLarge = errors.New("插件包超过大小限制")
 	errPluginFileMissing    = errors.New("缺少插件包文件")
+	errPluginCachedMissing  = errors.New("插件包校验结果已过期，请重新选择文件")
 )
+
+// pluginSHA256Pattern 预校验缓存 key 只接受 64 位小写十六进制
+var pluginSHA256Pattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 // PluginStoreHandler 插件商店 handler
 type PluginStoreHandler struct {
@@ -221,7 +225,22 @@ func (h *PluginStoreHandler) CreateSubmission(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), longTimeout)
 	defer cancel()
 
-	tmpPath, sha, size, err := h.readUpload(c)
+	// 优先复用预校验阶段按 sha256 缓存的包；没有缓存时才重新读取上传文件
+	shaInput := strings.TrimSpace(c.PostForm("sha256"))
+	useCached := shaInput != ""
+	if useCached {
+		if _, fileErr := c.FormFile("file"); fileErr == nil {
+			useCached = false
+		}
+	}
+	var tmpPath, sha string
+	var size int64
+	var err error
+	if useCached {
+		tmpPath, sha, size, err = h.materializeCachedUpload(c.Request.Context(), shaInput)
+	} else {
+		tmpPath, sha, size, err = h.readUpload(c)
+	}
 	if err != nil {
 		writePluginUploadErr(c, err)
 		return
@@ -243,6 +262,10 @@ func (h *PluginStoreHandler) CreateSubmission(c *gin.Context) {
 		writePluginErr(c, err)
 		return
 	}
+	if useCached {
+		// 已经转存为正式 artifact，临时缓存可以立即释放
+		_ = h.files.DeleteTempArtifact(ctx, sha)
+	}
 	// 图标只来自包内 manifest.icon
 	if len(result.Icon) > 0 {
 		if _, err := h.svc.SetIconByKey(ctx, user.Name, created.PluginKey, result.Icon); err != nil {
@@ -260,7 +283,7 @@ func (h *PluginStoreHandler) ValidateSubmission(c *gin.Context) {
 		pkg.Unauthorized(c)
 		return
 	}
-	tmpPath, _, _, err := h.readUpload(c)
+	tmpPath, sha, size, err := h.readUpload(c)
 	if err != nil {
 		writePluginUploadErr(c, err)
 		return
@@ -282,6 +305,18 @@ func (h *PluginStoreHandler) ValidateSubmission(c *gin.Context) {
 		writePluginErr(c, err)
 		return
 	}
+	// 校验通过的包按 sha256 缓存，提交时可直接复用，避免 48MB 再传一遍
+	cacheCtx, cacheCancel := context.WithTimeout(c.Request.Context(), longTimeout)
+	defer cacheCancel()
+	cached := false
+	if f, openErr := os.Open(tmpPath); openErr == nil {
+		if putErr := h.files.PutTempArtifact(cacheCtx, sha, f, size); putErr != nil {
+			logrus.WithError(putErr).WithField("sha256", sha).Warn("cache validated plugin artifact failed")
+		} else {
+			cached = true
+		}
+		_ = f.Close()
+	}
 	resp := gin.H{
 		"ok":           true,
 		"kind":         result.Kind,
@@ -289,6 +324,9 @@ func (h *PluginStoreHandler) ValidateSubmission(c *gin.Context) {
 		"issues":       []service.PluginIssue{},
 		"entry":        result.Entry,
 		"iconDetected": result.IconDetected,
+	}
+	if cached {
+		resp["sha256"] = sha
 	}
 	if result.IconDetected {
 		// 仅供投稿页预览，最长约 65 KB；不落库、不打日志
@@ -676,6 +714,52 @@ func (h *PluginStoreHandler) readUpload(c *gin.Context) (tmpPath, sha string, si
 	return tmpPath, hex.EncodeToString(hasher.Sum(nil)), n, nil
 }
 
+// materializeCachedUpload 把预校验阶段缓存的包下载到本地临时文件，并再次校验 sha256，
+// 防止客户端提交任意 sha 或读取到被篡改的缓存。
+func (h *PluginStoreHandler) materializeCachedUpload(ctx context.Context, sha string) (tmpPath, actualSHA string, size int64, err error) {
+	if !pluginSHA256Pattern.MatchString(sha) {
+		return "", "", 0, errPluginCachedMissing
+	}
+	max := h.cfg.PluginStore.MaxArtifactBytes
+	rc, _, err := h.files.OpenTempArtifact(ctx, sha)
+	if err != nil {
+		return "", "", 0, errPluginCachedMissing
+	}
+	defer func() { _ = rc.Close() }()
+
+	tmp, err := os.CreateTemp("", "plugin-upload-*.zip")
+	if err != nil {
+		return "", "", 0, err
+	}
+	tmpPath = tmp.Name()
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	hasher := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(rc, max+1))
+	if err != nil {
+		_ = tmp.Close()
+		return "", "", 0, err
+	}
+	if n > max {
+		_ = tmp.Close()
+		return "", "", 0, errPluginUploadTooLarge
+	}
+	if err = tmp.Close(); err != nil {
+		return "", "", 0, err
+	}
+	actualSHA = hex.EncodeToString(hasher.Sum(nil))
+	if actualSHA != sha {
+		err = errPluginCachedMissing
+		return "", "", 0, err
+	}
+	return tmpPath, actualSHA, n, nil
+}
+
 func parsePluginSubmissionForm(c *gin.Context) (*service.PluginSubmissionInput, error) {
 	in := &service.PluginSubmissionInput{
 		Summary:         strings.TrimSpace(c.PostForm("summary")),
@@ -743,6 +827,8 @@ func writePluginUploadErr(c *gin.Context, err error) {
 		pkg.Fail(c, http.StatusRequestEntityTooLarge, http.StatusRequestEntityTooLarge, "插件包超过大小限制")
 	case errors.Is(err, errPluginFileMissing):
 		pkg.BadRequest(c, "file 字段必填")
+	case errors.Is(err, errPluginCachedMissing):
+		pkg.BadRequest(c, errPluginCachedMissing.Error())
 	default:
 		logrus.WithError(err).Warn("read plugin upload failed")
 		pkg.BadRequest(c, "读取插件包失败")

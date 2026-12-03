@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 
 	"github.com/amll-dev/amll-hub/backend/internal/model"
 	"gorm.io/gorm"
@@ -37,13 +36,22 @@ func (r *UserPreferenceRepo) Mutate(
 ) (*model.UserPreferences, error) {
 	var result model.UserPreferences
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 先占位再锁行：记录不存在时 SELECT ... FOR UPDATE 锁不到任何行，
+		// 两个入口并发首存会都从默认值起步，后提交的整份覆盖先提交的。
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "username"}},
+			DoNothing: true,
+		}).Create(&model.UserPreference{
+			Username: username,
+			Data:     model.DefaultUserPreferences(),
+		}).Error; err != nil {
+			return err
+		}
+
 		var row model.UserPreference
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("username = ?", username).
-			First(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			row = model.UserPreference{Username: username, Data: model.DefaultUserPreferences()}
-		} else if err != nil {
+			First(&row).Error; err != nil {
 			return err
 		}
 
@@ -51,10 +59,9 @@ func (r *UserPreferenceRepo) Mutate(
 			return err
 		}
 
-		if err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "username"}},
-			DoUpdates: clause.AssignmentColumns([]string{"data"}),
-		}).Create(&model.UserPreference{Username: username, Data: row.Data}).Error; err != nil {
+		if err := tx.Model(&model.UserPreference{}).
+			Where("username = ?", username).
+			Update("data", row.Data).Error; err != nil {
 			return err
 		}
 

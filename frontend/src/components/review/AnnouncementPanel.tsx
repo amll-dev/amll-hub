@@ -295,6 +295,8 @@ export function AnnouncementPanel() {
                   <img
                     src="/logo.png"
                     alt="AMLL Hub"
+                    width={24}
+                    height={24}
                     className="h-6 w-6 rounded-md object-contain"
                   />
                   <span className="text-sm font-bold text-neutral-900">AMLL Hub</span>

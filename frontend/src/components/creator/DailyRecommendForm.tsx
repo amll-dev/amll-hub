@@ -510,6 +510,8 @@ export function DailyRecommendForm({ onSuccess }: { onSuccess?: (date: string) =
                 <img
                   src={cover.url}
                   alt="封面预览"
+                  width={96}
+                  height={96}
                   onLoad={() => setCoverImgLoaded(true)}
                   onError={() => setCoverImgLoaded(true)}
                   className={`h-full w-full object-cover transition-opacity duration-300 ${

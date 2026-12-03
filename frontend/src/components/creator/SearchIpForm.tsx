@@ -602,6 +602,8 @@ export function SearchIpForm() {
                                 <img
                                   src={item.url}
                                   alt={name}
+                                  width={40}
+                                  height={40}
                                   loading="lazy"
                                   decoding="async"
                                   className="h-full w-full object-cover"
@@ -692,6 +694,8 @@ export function SearchIpForm() {
                                   <img
                                     src={uploadedImages[group.picture]?.url}
                                     alt={group.name}
+                                    width={80}
+                                    height={40}
                                     loading="lazy"
                                     decoding="async"
                                     className="h-10 w-20 rounded object-contain"
@@ -733,6 +737,8 @@ export function SearchIpForm() {
                                         <img
                                           src={uploadedImages[member.picture]?.url}
                                           alt={member.name}
+                                          width={80}
+                                          height={40}
                                           loading="lazy"
                                           decoding="async"
                                           className="h-10 w-20 rounded object-contain"
