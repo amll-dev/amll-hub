@@ -38,7 +38,7 @@ import {
   cmdVolumeDown,
   cmdVolumeUp,
 } from '$/modules/keyboard/commands';
-import { locateActionAtom, lyricLinesAtom } from '$/states/main.ts';
+import { locateActionAtom, lyricLineCountAtom } from '$/states/main.ts';
 import { openTabAtom } from '$/states/sidebar.ts';
 import { useKeyBindingAtom } from '$/utils/keybindings.ts';
 import { msToTimestamp } from '@/lib/format';
@@ -149,7 +149,7 @@ export const AudioControls: FC = memo(() => {
   const [audioPlaying, _setAudioPlaying] = useAtom(audioPlayingAtom);
   const [volume, setVolume] = useAtom(volumeAtom);
   const [playbackRate, setPlaybackRate] = useAtom(playbackRateAtom);
-  const { lyricLines } = useAtomValue(lyricLinesAtom);
+  const lyricLineCount = useAtomValue(lyricLineCountAtom);
   const openTab = useSetAtom(openTabAtom);
 
   const setLocateAction = useSetAtom(locateActionAtom);
@@ -288,7 +288,7 @@ export const AudioControls: FC = memo(() => {
               size="icon"
               className="my-2 size-7 shrink-0"
               onClick={handleLocate}
-              disabled={lyricLines.length === 0}
+              disabled={lyricLineCount === 0}
             >
               <LocateFixed className="size-[18px]" />
             </Button>

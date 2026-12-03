@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,6 +29,70 @@ type materialImage struct {
 	Data        []byte
 	FileName    string
 	ContentType string
+}
+
+// safeMediaTransport 在建立连接时校验目标 IP 为公网地址，防止封面 URL 指向内网服务（SSRF）。
+var safeMediaTransport = &http.Transport{
+	Proxy: nil, // 禁止通过环境变量代理绕过校验
+	DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, fmt.Errorf("解析域名失败: %w", err)
+		}
+		var v4, v6 string
+		for _, item := range ips {
+			if !isPublicMaterialIP(item.IP) {
+				return nil, fmt.Errorf("blocked non-public address: %s", host)
+			}
+			if item.IP.To4() != nil && v4 == "" {
+				v4 = net.JoinHostPort(item.IP.String(), port)
+			} else if v6 == "" {
+				v6 = net.JoinHostPort(item.IP.String(), port)
+			}
+		}
+		dialAddr := v4
+		if dialAddr == "" {
+			dialAddr = v6
+		}
+		if dialAddr == "" {
+			return nil, fmt.Errorf("无法解析地址: %s", host)
+		}
+		d := &net.Dialer{Timeout: 10 * time.Second}
+		return d.DialContext(ctx, network, dialAddr)
+	},
+}
+
+// isPublicMaterialIP 判断 IP 是否为公网地址（拒绝回环/私网/链路本地/组播/未指定/CGNAT）
+func isPublicMaterialIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+		return false
+	}
+	return true
+}
+
+// newSafeMediaHTTPClient 封面下载专用客户端：限制协议与重定向，禁止降级到 http。
+func newSafeMediaHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:   imageTimeout,
+		Transport: safeMediaTransport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("不支持的跳转协议: %s", req.URL.Scheme)
+			}
+			if len(via) >= 5 {
+				return fmt.Errorf("封面重定向次数过多")
+			}
+			return nil
+		},
+	}
 }
 
 // markdownReplyWithCovers 把正文和封面合并成一条 Markdown 消息。
@@ -208,8 +273,13 @@ func (b *Bot) fetchMaterialImage(ctx context.Context, imageURL string) (*materia
 	if imageURL == "" {
 		return nil, fmt.Errorf("封面 URL 为空")
 	}
+	// 只允许 http(s)，不做 https → http 降级
+	u, err := url.Parse(imageURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, fmt.Errorf("不支持的封面地址: %s", imageURL)
+	}
 
-	candidates := make([]string, 0, 4)
+	candidates := make([]string, 0, 2)
 	if strings.Contains(imageURL, "music.126.net") && !strings.Contains(imageURL, "?") {
 		// 网易云原图可能是 20MB 级别，优先取 600x600 缩略图
 		candidates = append(candidates, imageURL+"?param=600y600", imageURL)
@@ -218,11 +288,6 @@ func (b *Bot) fetchMaterialImage(ctx context.Context, imageURL string) (*materia
 		if !strings.Contains(imageURL, "?") {
 			candidates = append(candidates, imageURL+"?param=600y600")
 		}
-	}
-	if strings.HasPrefix(imageURL, "https://") {
-		candidates = append(candidates, "http://"+strings.TrimPrefix(imageURL, "https://"))
-	} else if strings.HasPrefix(imageURL, "http://") {
-		candidates = append(candidates, "https://"+strings.TrimPrefix(imageURL, "http://"))
 	}
 
 	var lastErr error
@@ -280,30 +345,31 @@ func buildMaterialImage(data []byte, fileName, contentType string) (*materialIma
 		return nil, fmt.Errorf("图片为空或超过 10MB")
 	}
 
-	contentType = strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
-	if contentType == "" || contentType == "application/octet-stream" {
-		contentType = http.DetectContentType(data)
+	// 以文件魔数为准，不信任上游 Content-Type（服务端可声称 image/png 但内容是任意字节）
+	detectedType, ext := sniffMaterialImageType(data)
+	if detectedType == "" {
+		return nil, fmt.Errorf("不支持的图片内容（Content-Type=%q）", contentType)
 	}
-
-	var ext string
-	switch contentType {
-	case "image/png":
-		ext = ".png"
-	case "image/jpeg", "image/jpg", "image/pjpeg":
-		// 网易云等 CDN 会返回非标准 image/jpg，统一成 image/jpeg
-		contentType = "image/jpeg"
-		ext = ".jpg"
-	case "image/gif":
-		ext = ".gif"
-	case "image/webp":
-		ext = ".webp"
-	default:
-		return nil, fmt.Errorf("不支持的图片类型 %q", contentType)
-	}
+	contentType = detectedType
 	if fileName == "" {
 		fileName = "cover" + ext
 	}
 	return &materialImage{Data: data, FileName: fileName, ContentType: contentType}, nil
+}
+
+// sniffMaterialImageType 识别 png/jpeg/gif/webp 魔数
+func sniffMaterialImageType(data []byte) (string, string) {
+	switch {
+	case len(data) >= 8 && bytes.Equal(data[:8], []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}):
+		return "image/png", ".png"
+	case len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF:
+		return "image/jpeg", ".jpg"
+	case len(data) >= 6 && (string(data[:6]) == "GIF87a" || string(data[:6]) == "GIF89a"):
+		return "image/gif", ".gif"
+	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
+		return "image/webp", ".webp"
+	}
+	return "", ""
 }
 
 func (b *Bot) putBinary(ctx context.Context, presignedURL, contentType string, data []byte) error {

@@ -34,7 +34,7 @@ func (r *LatestSongRepo) ListAll(ctx context.Context) ([]LatestSongRow, error) {
 		Select(`latest_songs.id, latest_songs.song_id, latest_songs.ncm_id,
 			latest_songs.title, latest_songs.artist, latest_songs.cover_url,
 			COALESCE(songs.raw_lyric_file, '') AS raw_lyric_file`).
-		Joins("LEFT JOIN songs ON songs.id = latest_songs.song_id").
+		Joins("LEFT JOIN songs ON songs.id = latest_songs.song_id AND songs.is_deleted = false").
 		Order("latest_songs.sort_order ASC").
 		Scan(&list).Error
 	return list, err

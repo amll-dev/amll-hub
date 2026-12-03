@@ -514,12 +514,26 @@ export function CommentSection({
                 : ACTION_META[key];
             const Icon = meta.icon;
             const label = pluginReview ? (pluginActionLabels[key] ?? meta.label) : meta.label;
+            // 招募稿只接受待审核 / 审核中的新稿；需修改、缺音频等状态下后端会 400，
+            // 这里提前置灰，避免审核员点下去才发现规则不同。
+            const recruitmentBlocked =
+              isRecruitment &&
+              key === 'approve' &&
+              target.kind === 'submission' &&
+              !!detail &&
+              detail.status !== 'pending' &&
+              detail.status !== 'reviewing';
             return (
               <motion.button
                 key={key}
                 type="button"
                 onClick={() => doReview(key)}
-                disabled={reviewing || posting}
+                disabled={reviewing || posting || recruitmentBlocked}
+                title={
+                  recruitmentBlocked
+                    ? '审核招募只接受待审核 / 审核中的新稿，该稿件请走普通审核流程'
+                    : undefined
+                }
                 {...buttonTap}
                 className={`inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${meta.color}`}
               >

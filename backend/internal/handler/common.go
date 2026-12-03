@@ -19,8 +19,10 @@ const defaultTimeout = 10 * time.Second
 // longTimeout 用于流式/外部请求
 const longTimeout = 60 * time.Second
 
-// maxTempImageSize 临时图片上传大小上限
-const maxTempImageSize = 100 << 20
+// maxTempImageSize 临时图片上传大小上限。
+// readLimited 会把整张图读进内存，并发 5 张时 100MB 上限会产生 500MB 峰值；
+// 前端压缩后的图片远小于此值，收敛到 20MB。
+const maxTempImageSize = 20 << 20
 
 // readLimited 最多读取 max 字节，超出则报错。
 // 用于在读取请求体/上传文件前限制大小

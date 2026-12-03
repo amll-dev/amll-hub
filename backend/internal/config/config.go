@@ -465,7 +465,7 @@ func Load() (*Config, error) {
 	v.SetDefault("QQ_BOT_CLIENT_SECRET", "")
 	v.SetDefault("QQ_BOT_SANDBOX", false)
 	v.SetDefault("QQ_BOT_INTENTS", 1<<25) // GROUP_AND_C2C_EVENT
-	v.SetDefault("QQ_BOT_SITE_URL", "https://beta.amllhub.bikonoo.com")
+	v.SetDefault("QQ_BOT_SITE_URL", "")
 	v.SetDefault("QQ_BOT_MARKDOWN", true)
 	v.SetDefault("QQ_BOT_FONT_PATH", "")
 

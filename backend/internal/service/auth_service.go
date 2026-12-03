@@ -441,9 +441,9 @@ func (s *AuthService) getUserByID(ctx context.Context, userID string) (*infrastr
 	return s.casdoor.GetUserProfile(ctx, userID)
 }
 
-// sessionVersionKey 用户会话版本号的 Redis 键
+// sessionVersionKey 用户会话版本号的 Redis 键（与鉴权中间件共用同一构造函数）
 func sessionVersionKey(userID string) string {
-	return "auth:sessionVersion:" + userID
+	return pkg.SessionVersionKey(userID)
 }
 
 // currentSessionVersion 读取用户当前会话版本；Redis 异常时按 0 处理（不阻断登录）
@@ -991,13 +991,15 @@ func toE164(phone string) string {
 // 发送验证码。
 // dest 若是手机号，会被补成 E.164 格式（Casdoor 只认这种）。
 func (s *AuthService) SendVerificationCode(ctx context.Context, checkType, dest, captchaType, captchaToken, method string) error {
-	return s.sendCodeRaw(ctx, checkType, dest, captchaType, captchaToken, method)
+	_, _, err := s.sendCodeRaw(ctx, checkType, dest, captchaType, captchaToken, method)
+	return err
 }
 
-// sendCodeRaw 按给定 dest 发码。
-func (s *AuthService) sendCodeRaw(ctx context.Context, checkType, dest, captchaType, captchaToken, method string) error {
+// sendCodeRaw 按给定 dest 发码，返回实际使用的目标地址与 Casdoor 会话 cookie。
+// 手机号统一规范成 E.164，调用方必须用返回的 dest 作为后续校验/缓存键，避免格式不一致。
+func (s *AuthService) sendCodeRaw(ctx context.Context, checkType, dest, captchaType, captchaToken, method string) (string, []*http.Cookie, error) {
 	if err := s.checkSendCodeCooldown(ctx, dest); err != nil {
-		return err
+		return "", nil, err
 	}
 	if captchaType == "" {
 		data, err := s.casdoor.GetCaptcha(ctx)
@@ -1034,13 +1036,13 @@ func (s *AuthService) sendCodeRaw(ctx context.Context, checkType, dest, captchaT
 		// 先自己按 dest 查一次：能查到说明账号确实存在，是格式不一致导致上游反查失败。
 		if errors.Is(mapped, ErrUserNotFound) && method != "signup" && s.destExists(ctx, checkType, originalDest) {
 			logrus.WithFields(logrus.Fields{"dest": dest, "input_dest": originalDest, "check_type": checkType}).Warn("dest exists in casdoor but send-verification-code could not resolve it")
-			return ErrDestLookupFailed
+			return "", nil, ErrDestLookupFailed
 		}
-		return mapped
+		return "", nil, mapped
 	}
 	s.saveCasdoorCookies(ctx, dest, cookies)
 	s.markSendCodeSent(ctx, dest)
-	return nil
+	return dest, cookies, nil
 }
 
 // destExists 确认目标地址在 Casdoor 里确实对应某个用户

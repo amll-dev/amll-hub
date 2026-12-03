@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
@@ -41,20 +42,22 @@ func loginMeta(c *gin.Context) infrastructure.LoginMeta {
 	}
 }
 
-// loginClientIP 取本次登录的真实客户端 IP
+// loginIPWarnOnce 内网 IP 只告警一次，避免每个登录请求刷屏
+var loginIPWarnOnce sync.Once
+
+// loginClientIP 取本次登录的真实客户端 IP。
+// 只信任 Gin 的 ClientIP（由 TRUSTED_PROXIES 决定是否解析转发头）：
+// 自己再从 X-Forwarded-For 兜底会在反向代理使用覆盖式写法时被客户端伪造，
+// 从而操纵「异地登录」提醒。配置缺失时内网地址会退化为无地点信息，但不影响鉴权。
 func loginClientIP(c *gin.Context) string {
 	ip := normalizeLoginIP(c.ClientIP())
-	if ip == "" || !isInternalIP(ip) {
+	if ip == "" {
 		return ip
 	}
-	// X-Forwarded-For 形如 "客户端, 代理1, 代理2"，从右往左跳过代理地址
-	for _, header := range []string{"X-Forwarded-For", "X-Real-IP"} {
-		values := strings.Split(c.GetHeader(header), ",")
-		for i := len(values) - 1; i >= 0; i-- {
-			if candidate := normalizeLoginIP(values[i]); candidate != "" && !isInternalIP(candidate) {
-				return candidate
-			}
-		}
+	if isInternalIP(ip) {
+		loginIPWarnOnce.Do(func() {
+			logrus.Warn("login client ip is internal; configure TRUSTED_PROXIES so Gin can resolve the real client ip")
+		})
 	}
 	return ip
 }

@@ -93,6 +93,9 @@ export const vocalTagsAtom = atom((get) => get(lyricLinesAtom).vocalTags ?? EMPT
 /** 是否定义了 Agent：行组件只用它判断「该行缺 agent 是否告警」，布尔值天然稳定。 */
 export const hasAgentsAtom = atom((get) => (get(lyricLinesAtom).agents?.length ?? 0) > 0);
 
+/** 歌词行数：供常驻的音频控制条等只需要行数的组件使用，避免整树订阅。 */
+export const lyricLineCountAtom = atom((get) => get(lyricLinesAtom).lyricLines.length);
+
 export interface LineTimelineEntry {
   id: string;
   startTime: number;

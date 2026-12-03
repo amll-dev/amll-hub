@@ -28,7 +28,7 @@ func (r *SongRepo) GetByPlatform(ctx context.Context, folder, filename string) (
 	case "raw-lyrics":
 		var song model.Song
 		if err := r.db.WithContext(ctx).
-			Where("raw_lyric_file = ?", filename).
+			Where("raw_lyric_file = ? AND is_deleted = false", filename).
 			First(&song).Error; err != nil {
 			return nil, err
 		}
@@ -38,7 +38,7 @@ func (r *SongRepo) GetByPlatform(ctx context.Context, folder, filename string) (
 		var song model.Song
 		err := r.db.WithContext(ctx).
 			Joins("JOIN platform_mappings ON platform_mappings.song_id = songs.id").
-			Where("platform_mappings.platform = ? AND platform_mappings.platform_id = ?", platform, filename).
+			Where("platform_mappings.platform = ? AND platform_mappings.platform_id = ? AND songs.is_deleted = false", platform, filename).
 			// 新旧判定唯一标准：commit_timestamp 降序（从文件名解析的提交时间戳）
 			// NULLS LAST 兼容历史数据；无时间戳的旧记录排最后
 			Order("songs.commit_timestamp DESC NULLS LAST").
@@ -54,7 +54,7 @@ func (r *SongRepo) GetByPlatform(ctx context.Context, folder, filename string) (
 // GetByRawLyricFile 通过 raw_lyric_file 查找歌曲
 func (r *SongRepo) GetByRawLyricFile(ctx context.Context, rawFile string) (*model.Song, error) {
 	var song model.Song
-	if err := r.db.WithContext(ctx).Where("raw_lyric_file = ?", rawFile).First(&song).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("raw_lyric_file = ? AND is_deleted = false", rawFile).First(&song).Error; err != nil {
 		return nil, err
 	}
 	return &song, nil
@@ -94,9 +94,10 @@ func (r *SongRepo) FindSongIDsByPlatformPairs(ctx context.Context, pairs []Platf
 		var chunkIDs []int64
 		if err := r.db.WithContext(ctx).
 			Model(&model.PlatformMapping{}).
+			Joins("JOIN songs ON songs.id = platform_mappings.song_id AND songs.is_deleted = false").
 			Where(sb.String(), args...).
 			Distinct().
-			Pluck("song_id", &chunkIDs).Error; err != nil {
+			Pluck("platform_mappings.song_id", &chunkIDs).Error; err != nil {
 			return nil, err
 		}
 		for _, id := range chunkIDs {
@@ -117,7 +118,7 @@ func (r *SongRepo) GetSongsByIDs(ctx context.Context, ids []int64) ([]model.Song
 	if len(ids) == 0 {
 		return songs, nil
 	}
-	if err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&songs).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("id IN ? AND is_deleted = false", ids).Find(&songs).Error; err != nil {
 		return nil, err
 	}
 	return songs, nil
@@ -137,7 +138,7 @@ func (r *SongRepo) BatchGetByPlatform(ctx context.Context, platform string, ids 
 		Table("songs").
 		Select("platform_mappings.platform_id AS platform_id, songs.*").
 		Joins("JOIN platform_mappings ON platform_mappings.song_id = songs.id").
-		Where("platform_mappings.platform = ? AND platform_mappings.platform_id IN ?", platform, ids).
+		Where("platform_mappings.platform = ? AND platform_mappings.platform_id IN ? AND songs.is_deleted = false", platform, ids).
 		// 新旧判定唯一标准：commit_timestamp 降序
 		Order("songs.commit_timestamp DESC NULLS LAST").
 		Scan(&rows).Error
@@ -219,7 +220,7 @@ func (r *SongRepo) GetPlatformMappingsBySongIDs(ctx context.Context, songIDs []i
 // CountSongs 歌曲总数
 func (r *SongRepo) CountSongs(ctx context.Context) (int64, error) {
 	var count int64
-	err := r.db.WithContext(ctx).Model(&model.Song{}).Count(&count).Error
+	err := r.db.WithContext(ctx).Model(&model.Song{}).Where("is_deleted = false").Count(&count).Error
 	return count, err
 }
 
@@ -228,6 +229,7 @@ func (r *SongRepo) SumWords(ctx context.Context) (int64, error) {
 	var sum int64
 	err := r.db.WithContext(ctx).
 		Model(&model.Song{}).
+		Where("is_deleted = false").
 		Select("COALESCE(SUM(word_count), 0)").
 		Scan(&sum).Error
 	return sum, err
@@ -238,6 +240,7 @@ func (r *SongRepo) SumLines(ctx context.Context) (int64, error) {
 	var sum int64
 	err := r.db.WithContext(ctx).
 		Model(&model.Song{}).
+		Where("is_deleted = false").
 		Select("COALESCE(SUM(line_count), 0)").
 		Scan(&sum).Error
 	return sum, err
@@ -247,7 +250,7 @@ func (r *SongRepo) SumLines(ctx context.Context) (int64, error) {
 func (r *SongRepo) CountAlbums(ctx context.Context) (int64, error) {
 	var count int64
 	err := r.db.WithContext(ctx).
-		Raw(`SELECT COUNT(DISTINCT elem) FROM songs, jsonb_array_elements_text(album) AS elem WHERE elem <> ''`).
+		Raw(`SELECT COUNT(DISTINCT elem) FROM songs, jsonb_array_elements_text(album) AS elem WHERE elem <> '' AND songs.is_deleted = false`).
 		Scan(&count).Error
 	return count, err
 }
@@ -261,8 +264,9 @@ func (r *SongRepo) PlatformDistribution(ctx context.Context) (map[string]int64, 
 	var rows []row
 	err := r.db.WithContext(ctx).
 		Table("platform_mappings").
-		Select("platform, COUNT(DISTINCT platform_id) AS count").
-		Group("platform").
+		Joins("JOIN songs ON songs.id = platform_mappings.song_id AND songs.is_deleted = false").
+		Select("platform_mappings.platform, COUNT(DISTINCT platform_mappings.platform_id) AS count").
+		Group("platform_mappings.platform").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

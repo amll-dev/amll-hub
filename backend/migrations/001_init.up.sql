@@ -6,6 +6,9 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- 社区搜索使用 ILIKE '%kw%'，需要 trigram 扩展建立 GIN 索引
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 --  歌曲主表
 CREATE TABLE songs (
     id                       BIGSERIAL PRIMARY KEY,
@@ -20,7 +23,6 @@ CREATE TABLE songs (
     word_count               INT NOT NULL DEFAULT 0,
     line_count               INT NOT NULL DEFAULT 0,
     is_deleted               BOOLEAN NOT NULL DEFAULT FALSE,
-    deleted_at               TIMESTAMPTZ,
     commit_timestamp         BIGINT,
     commit_time              TIMESTAMPTZ,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -148,6 +150,21 @@ CREATE TRIGGER trg_not_found_updated_at
     BEFORE UPDATE ON not_found_requests
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
+
+--  无歌词请求的每日 IP 明细
+--  用于「同一 IP 当天只计一次」与按日聚合，替代 daily_requests JSONB 的写入；
+--  旧 JSONB 列保留只读，每周清零任务会清空本表。
+CREATE TABLE not_found_request_daily (
+    id          BIGSERIAL PRIMARY KEY,
+    platform    VARCHAR(20)  NOT NULL,
+    platform_id VARCHAR(100) NOT NULL,
+    day         DATE         NOT NULL DEFAULT CURRENT_DATE,
+    ip          VARCHAR(50)  NOT NULL,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    UNIQUE (platform, platform_id, day, ip)
+);
+
+CREATE INDEX idx_nfrd_day ON not_found_request_daily(day);
 
 --  纯音乐白名单表
 CREATE TABLE pure_music_whitelist (
@@ -285,6 +302,12 @@ CREATE INDEX idx_submissions_search ON submissions
         coalesce(submitter,'')));
 CREATE INDEX idx_submissions_revision_at ON submissions(revision_at DESC)
     WHERE revision_file_key <> '';
+
+-- 社区搜索 trigram 索引（配合 pg_trgm，避免 ILIKE '%kw%' 全表扫描）
+CREATE INDEX idx_submissions_title_trgm     ON submissions USING GIN (title gin_trgm_ops);
+CREATE INDEX idx_submissions_artist_trgm    ON submissions USING GIN (artist gin_trgm_ops);
+CREATE INDEX idx_submissions_album_trgm     ON submissions USING GIN (album gin_trgm_ops);
+CREATE INDEX idx_submissions_submitter_trgm ON submissions USING GIN (submitter gin_trgm_ops);
 
 CREATE TRIGGER trg_submissions_updated_at
     BEFORE UPDATE ON submissions
@@ -483,6 +506,12 @@ CREATE INDEX idx_lyric_requests_status      ON lyric_requests(status);
 CREATE INDEX idx_lyric_requests_support     ON lyric_requests(support_count DESC, created_at DESC);
 CREATE INDEX idx_lyric_requests_created     ON lyric_requests(created_at DESC);
 CREATE INDEX idx_lyric_requests_requester   ON lyric_requests(requester_name, created_at DESC);
+
+-- 社区搜索 trigram 索引（配合 pg_trgm，避免 ILIKE '%kw%' 全表扫描）
+CREATE INDEX idx_requests_song_trgm      ON lyric_requests USING GIN (song_name gin_trgm_ops);
+CREATE INDEX idx_requests_artist_trgm    ON lyric_requests USING GIN (artist gin_trgm_ops);
+CREATE INDEX idx_requests_album_trgm     ON lyric_requests USING GIN (album gin_trgm_ops);
+CREATE INDEX idx_requests_requester_trgm ON lyric_requests USING GIN (requester_name gin_trgm_ops);
 
 CREATE TRIGGER trg_lyric_requests_updated_at
     BEFORE UPDATE ON lyric_requests

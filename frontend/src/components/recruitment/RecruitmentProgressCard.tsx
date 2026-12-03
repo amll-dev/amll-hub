@@ -28,7 +28,11 @@ export function RecruitmentProgress({
           审核招募进度
         </h3>
         <span
-          className={`rounded-full px-3 py-1 text-xs ${plan.status === 'ending' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}
+          className={`rounded-full px-3 py-1 text-xs ${
+            plan.status === 'ending'
+              ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
+          }`}
         >
           {plan.status === 'ending' ? '快结束' : '进行中'}
         </span>

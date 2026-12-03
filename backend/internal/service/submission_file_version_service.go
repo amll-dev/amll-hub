@@ -47,6 +47,11 @@ func (s *FileVersionService) NextVersionNo(ctx context.Context, submissionID int
 	return s.repo.NextVersionNo(ctx, submissionID)
 }
 
+// NextVersionNoTx 在事务内锁行后计算下一个版本号（并发保存必须使用）
+func (s *FileVersionService) NextVersionNoTx(ctx context.Context, tx *gorm.DB, submissionID int64) (int, error) {
+	return s.repo.NextVersionNoTx(ctx, tx, submissionID)
+}
+
 // List 列出投稿的全部版本（版本号升序）及当前选中版本 id
 func (s *FileVersionService) List(ctx context.Context, sub *model.Submission) (*FileVersionListResult, error) {
 	rows, err := s.repo.ListBySubmission(ctx, sub.ID)
@@ -204,11 +209,21 @@ func (s *FileVersionService) EnsureRevisionVersion(
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	nextNo, err := s.repo.NextVersionNo(ctx, sub.ID)
+	nextNo := 0
+	var created *model.SubmissionFileVersion
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		nextNo, err = s.repo.NextVersionNoTx(ctx, tx, sub.ID)
+		if err != nil {
+			return err
+		}
+		created, err = s.Add(ctx, tx, sub, nextNo, fileName, objectKey, model.FileVersionKindRevision, uploader, true)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	return s.Add(ctx, nil, sub, nextNo, fileName, objectKey, model.FileVersionKindRevision, uploader, true)
+	return created, nil
 }
 
 func convertFileVersion(v model.SubmissionFileVersion) FileVersion {

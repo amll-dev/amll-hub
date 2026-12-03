@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { fadeUp, staggerContainer } from '@/lib/motion';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatGreeting } from '@/lib/format';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { useSubmissionListSync } from '@/hooks/useSubmissionListSync';
@@ -458,7 +458,7 @@ export function ReviewCenter() {
                 )}
               </div>
               <span className="hidden text-sm text-ink-2 sm:inline">
-                你好，{user.displayName || user.name}
+                {formatGreeting()}，{user.displayName || user.name}
               </span>
             </div>
           </div>

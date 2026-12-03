@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
 import { Check, Copy, KeyRound, Loader2, Mail, MessageSquare, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
@@ -13,15 +14,13 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
-  AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { SectionCard } from './SectionCard';
+import { IdentityVerifyPanel } from './IdentityVerifyPanel';
 import { useCaptcha } from './captchaContext';
 
 const MFA_META = [
@@ -60,6 +59,7 @@ export function MfaSection() {
   const [msg, setMsg] = useState<Msg | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [disableError, setDisableError] = useState('');
 
   const statusQuery = useQuery({
     queryKey: queryKeys.mfaStatus,
@@ -193,11 +193,14 @@ export function MfaSection() {
 
   const disableMutation = useMutation({
     mutationFn: () => api.disableMfa(),
+    onMutate: () => setDisableError(''),
     onSuccess: () => {
       setConfirmDisable(false);
+      setDisableError('');
       patchStatus((list) => list.map((m) => ({ ...m, enabled: false, isPreferred: false })));
       void syncStatus();
     },
+    onError: (e: Error) => setDisableError(e.message || '关闭失败，请稍后重试'),
   });
 
   const closeSetup = () => {
@@ -452,28 +455,42 @@ export function MfaSection() {
         </DialogContent>
       </Dialog>
 
-      {/* 关闭全部 MFA 确认 */}
-      <AlertDialog open={confirmDisable} onOpenChange={setConfirmDisable}>
+      {/* 关闭全部 MFA：打开后直接选择身份验证方式 */}
+      <AlertDialog
+        open={confirmDisable}
+        onOpenChange={(next) => {
+          if (disableMutation.isPending) return;
+          setConfirmDisable(next);
+          if (!next) setDisableError('');
+        }}
+      >
         <AlertDialogContent className="rounded-xl border-line bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>关闭多因素认证？</AlertDialogTitle>
+            <AlertDialogTitle>关闭多因素认证</AlertDialogTitle>
             <AlertDialogDescription>
-              将同时关闭身份验证器、邮箱验证码和短信验证码，之后登录只需要密码。
+              将同时关闭身份验证器、邮箱验证码和短信验证码
+              <br/>
+              为确认是本人操作，请先完成身份验证
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={disableMutation.isPending}
-              onClick={(e) => {
-                // 关闭动作是异步的，先别让 Radix 立刻收起弹窗
-                e.preventDefault();
-                disableMutation.mutate();
-              }}
-            >
-              {disableMutation.isPending ? '关闭中…' : '确认关闭'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+          >
+            <IdentityVerifyPanel
+              className="border-0 bg-transparent p-0 py-0 shadow-none"
+              onVerified={() => disableMutation.mutate()}
+              onCancel={() => setConfirmDisable(false)}
+            />
+          </motion.div>
+          {disableMutation.isPending && (
+            <p className="flex items-center gap-2 text-sm text-ink-3">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在关闭多因素认证…
+            </p>
+          )}
+          {disableError && <p className="text-sm text-error">{disableError}</p>}
         </AlertDialogContent>
       </AlertDialog>
     </SectionCard>

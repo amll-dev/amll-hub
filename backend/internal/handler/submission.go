@@ -228,6 +228,19 @@ func (h *SubmissionHandler) StatsTrend(c *gin.Context) {
 		pkg.BadRequest(c, "无效的 mode")
 		return
 	}
+	// reviewer 模式会读到全团队审核数据，必须校验审核员身份
+	if mode == "reviewer" {
+		ok, err := h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+		if err != nil {
+			logrus.WithError(err).Error("query reviewer list failed")
+			pkg.InternalError(c, "查询审核员名单失败")
+			return
+		}
+		if !ok {
+			pkg.Fail(c, http.StatusForbidden, http.StatusForbidden, "需要审核员权限")
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
@@ -279,6 +292,19 @@ func (h *SubmissionHandler) StatsQuality(c *gin.Context) {
 		pkg.BadRequest(c, "无效的 mode")
 		return
 	}
+	// reviewer 模式会读到全团队审核质量数据，必须校验审核员身份
+	if mode == "reviewer" {
+		ok, err := h.reviewerCache.IsReviewer(c.Request.Context(), user.Name)
+		if err != nil {
+			logrus.WithError(err).Error("query reviewer list failed")
+			pkg.InternalError(c, "查询审核员名单失败")
+			return
+		}
+		if !ok {
+			pkg.Fail(c, http.StatusForbidden, http.StatusForbidden, "需要审核员权限")
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
@@ -307,6 +333,7 @@ func (h *SubmissionHandler) UpdateFile(c *gin.Context) {
 
 	var req struct {
 		FileName string                         `json:"fileName" binding:"required"`
+		TempKey  string                         `json:"tempKey"`
 		Metadata *service.CreateSubmissionInput `json:"metadata,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -317,7 +344,7 @@ func (h *SubmissionHandler) UpdateFile(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), longTimeout)
 	defer cancel()
 
-	if err := h.svc.UpdateFile(ctx, user, id, req.FileName, req.Metadata); err != nil {
+	if err := h.svc.UpdateFile(ctx, user, id, req.FileName, req.TempKey, req.Metadata); err != nil {
 		writeSubmissionErr(c, err)
 		return
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 	"github.com/amll-dev/amll-hub/backend/internal/service"
 	"github.com/gorilla/websocket"
+	"github.com/redis/go-redis/v9"
 	logrus "github.com/sirupsen/logrus"
 )
 
@@ -54,6 +55,8 @@ type Bot struct {
 	dailyCache   *ttlCache[*model.DailyRecommendation]
 	latestCache  *ttlCache[[]service.LatestSongItem]
 	rankingCache *ttlCache[rankingSnapshot]
+	// rdb 用于事件去重（网关重连后 QQ 可能重投未确认事件）
+	rdb *redis.Client
 }
 
 func New(
@@ -62,6 +65,7 @@ func New(
 	daily *service.DailyRecommendationService,
 	latest *service.LatestSongService,
 	notFound *service.NotFoundService,
+	rdb *redis.Client,
 ) *Bot {
 	if cfg.Intents == 0 {
 		cfg.Intents = defaultIntents
@@ -72,8 +76,9 @@ func New(
 		daily:        daily,
 		latest:       latest,
 		notFound:     notFound,
+		rdb:          rdb,
 		http:         &http.Client{Timeout: qqHTTPTimeout},
-		mediaHTTP:    &http.Client{Timeout: imageTimeout},
+		mediaHTTP:    newSafeMediaHTTPClient(),
 		tokens:       &tokenManager{appID: cfg.AppID, secret: cfg.ClientSecret, http: &http.Client{Timeout: qqHTTPTimeout}},
 		searchCache:  newTTLCache[*service.SearchResult](),
 		dailyCache:   newTTLCache[*model.DailyRecommendation](),
@@ -258,6 +263,16 @@ func (b *Bot) dispatch(ctx context.Context, eventType string, data json.RawMessa
 	if event.ID == "" || event.GroupOpenID == "" {
 		return
 	}
+	// 网关重连后平台可能重投同一事件：SETNX 去重，同一事件 10 分钟内只处理一次
+	if b.rdb != nil {
+		ok, err := b.rdb.SetNX(ctx, "qqbot:event:"+event.ID, 1, 10*time.Minute).Result()
+		if err != nil {
+			logrus.WithError(err).Warn("[qqbot] 事件去重失败，继续处理")
+		} else if !ok {
+			logrus.WithField("event", mask(event.ID)).Debug("[qqbot] 忽略重复事件")
+			return
+		}
+	}
 
 	pkg.GoSafe("qqbot-message", func() {
 		msgCtx, cancel := context.WithTimeout(ctx, messageTimeout)
@@ -273,9 +288,11 @@ func (b *Bot) handleGroupMessage(ctx context.Context, event groupMessageEvent) {
 	}
 
 	// 优先把正文和封面合并成一条 Markdown 消息
+	attemptedMarkdown := false
 	if b.cfg.Markdown && !b.markdownBroken.Load() {
 		content, imageIDs, ok := b.markdownReplyWithCovers(ctx, rep)
 		if ok {
+			attemptedMarkdown = true
 			err := b.sendGroupMarkdown(ctx, event.GroupOpenID, event.ID, 1, content)
 			b.scheduleMarkdownImageDeletion(imageIDs)
 			if err == nil {
@@ -299,7 +316,13 @@ func (b *Bot) handleGroupMessage(ctx context.Context, event groupMessageEvent) {
 	if text == "" {
 		return
 	}
-	if err := b.sendGroupPlain(ctx, event.GroupOpenID, event.ID, 1, plainFromMarkdown(text)); err != nil {
+	// Markdown 已用 msg_seq=1 发送过（即使失败也可能已被平台接收），
+	// 回退消息必须用不同的 seq，否则会被平台按 (msg_id, msg_seq) 幂等去重。
+	fallbackSeq := 1
+	if attemptedMarkdown {
+		fallbackSeq = 2
+	}
+	if err := b.sendGroupPlain(ctx, event.GroupOpenID, event.ID, fallbackSeq, plainFromMarkdown(text)); err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{
 			"group": mask(event.GroupOpenID),
 			"event": mask(event.ID),

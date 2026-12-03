@@ -68,3 +68,22 @@ func (r *FileVersionRepo) NextVersionNo(ctx context.Context, submissionID int64)
 		Scan(&maxNo).Error
 	return maxNo + 1, err
 }
+
+// NextVersionNoTx 在事务内先锁住 submissions 行，再计算下一个版本号。
+// 并发保存（审核员修订 vs 投稿者编辑器保存）必须走这个方法，
+// 否则两边会读到相同的 MAX+1，后插入的一方撞唯一约束回滚。
+func (r *FileVersionRepo) NextVersionNoTx(ctx context.Context, tx *gorm.DB, submissionID int64) (int, error) {
+	var locked int
+	if err := tx.WithContext(ctx).
+		Raw("SELECT 1 FROM submissions WHERE id = ? FOR UPDATE", submissionID).
+		Scan(&locked).Error; err != nil {
+		return 0, err
+	}
+	var maxNo int
+	err := tx.WithContext(ctx).
+		Model(&model.SubmissionFileVersion{}).
+		Where("submission_id = ?", submissionID).
+		Select("COALESCE(MAX(version_no), 0)").
+		Scan(&maxNo).Error
+	return maxNo + 1, err
+}

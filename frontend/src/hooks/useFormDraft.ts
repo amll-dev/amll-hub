@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getStoredUser } from '@/lib/auth';
 
 /**
  * 表单草稿自动保存（localStorage）。
@@ -13,7 +14,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * // 提交成功后 clearDraft()
  */
 export function useFormDraft<T>(key: string, debounceMs = 500) {
-  const storageKey = `amll_hub_draft_${key}`;
+  // 草稿按账号隔离：同一浏览器切换账号时不能看到上一个账号的草稿
+  const username = getStoredUser()?.name ?? 'anon';
+  const storageKey = `amll_hub_draft_${key}:${username}`;
 
   // 初始化时一次性读出已保存的草稿
   const [restored] = useState<T | null>(() => {

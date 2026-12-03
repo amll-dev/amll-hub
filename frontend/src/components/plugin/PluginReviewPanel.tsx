@@ -95,8 +95,15 @@ export function PluginReviewPanel() {
             if (e.key === 'Enter') setQ(qInput.trim());
           }}
           placeholder="搜索插件名称或 ID"
-          className="h-10 w-full rounded-md border border-input bg-surface-2 pr-4 pl-9 text-sm outline-none focus:border-primary"
+          className="h-10 w-full rounded-md border border-input bg-surface-2 pr-20 pl-9 text-sm outline-none focus:border-primary"
         />
+        <button
+          type="button"
+          onClick={() => setQ(qInput.trim())}
+          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+        >
+          搜索
+        </button>
       </motion.div>
 
       <motion.div variants={fadeUp}>

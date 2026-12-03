@@ -117,7 +117,7 @@ func (h *DocumentHandler) ListPublic(c *gin.Context) {
 	}
 
 	if c.Query("page") == "" && total > int64(len(items)) {
-		items, err = h.collectPublicRest(ctx, group, q, items, total)
+		items, err = h.collectPublicRest(ctx, group, q, items, page, pageSize, total)
 		if err != nil {
 			writeDocErr(c, err, "list documents failed")
 			return
@@ -126,14 +126,14 @@ func (h *DocumentHandler) ListPublic(c *gin.Context) {
 	pkg.OK(c, gin.H{"items": items, "total": total, "page": page, "pageSize": pageSize})
 }
 
-// collectPublicRest 从第 2 页起继续拉取公开文档，直到取满 total 或达到 maxPublicDocs 上限。
+// collectPublicRest 从首屏的下一页起继续拉取公开文档，直到取满 total 或达到 maxPublicDocs 上限。
+// 必须沿用首屏的 pageSize 与页码，否则像 ?pageSize=10 这样的请求会从 offset=50 续拉，静默漏掉 10-49 条。
 func (h *DocumentHandler) collectPublicRest(
-	ctx context.Context, group, q string, first []repository.DocumentListRow, total int64,
+	ctx context.Context, group, q string, first []repository.DocumentListRow, firstPage, pageSize int, total int64,
 ) ([]repository.DocumentListRow, error) {
 	items := first
-	// repo 每页最多 50 条，固定按 50 翻页即可
-	for page := 2; int64(len(items)) < total && len(items) < maxPublicDocs; page++ {
-		rows, _, err := h.svc.ListPublic(ctx, group, q, page, 50)
+	for page := firstPage + 1; int64(len(items)) < total && len(items) < maxPublicDocs; page++ {
+		rows, _, err := h.svc.ListPublic(ctx, group, q, page, pageSize)
 		if err != nil {
 			return nil, err
 		}

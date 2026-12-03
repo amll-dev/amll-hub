@@ -13,7 +13,10 @@ import type { SearchIpSubmissionDetail } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 
 const statusMeta: Record<string, { label: string; className: string }> = {
-  pending: { label: '待审核', className: 'bg-amber-100 text-amber-700' },
+  pending: {
+    label: '待审核',
+    className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  },
   reviewing: { label: '审核中', className: 'bg-blue-100 text-blue-700' },
   need_revision: { label: '需修改', className: 'bg-orange-100 text-orange-700' },
   missing_audio: { label: '缺音频', className: 'bg-orange-100 text-orange-700' },

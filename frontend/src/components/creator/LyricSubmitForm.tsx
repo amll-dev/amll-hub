@@ -138,10 +138,9 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
     null
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // 缓存「已上传成功但投稿创建失败」的 TTML。重试时直接复用同一个 fileName，
-  // 不再上传第二份，避免每次重试都在 MinIO 里新增一个无引用对象（孤儿越积越多）。
-  // 单个孤儿的最终回收需要后端 tempKey + TTL 清理任务配合，前端无法删除对象。
-  const uploadedTtmlRef = useRef<{ file: File; fileName: string } | null>(null);
+  // 缓存「已上传成功但投稿创建失败」的 TTML。重试时直接复用同一个 tempKey/fileName，
+  // 不再上传第二份；最终由创建成功时转正，失败时由后端 TTL 任务回收。
+  const uploadedTtmlRef = useRef<{ file: File; fileName: string; tempKey: string } | null>(null);
 
   // 已自动识别的语言（仅用于提示文案）；用户手动调整后清空
   const [autoLangs, setAutoLangs] = useState<string[]>([]);
@@ -344,13 +343,15 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
         throw new Error('本期审核招募已结束，请取消参与审核招募后提交');
       }
       let fileName: string;
+      let tempKey: string;
       const cached = uploadedTtmlRef.current;
       if (cached && cached.file === params.file) {
-        // 上次上传成功但 createSubmission 失败，复用已上传的对象，不重复上传
+        // 上次上传成功但 createSubmission 失败，复用已上传的临时对象，不重复上传
         fileName = cached.fileName;
+        tempKey = cached.tempKey;
       } else {
-        ({ fileName } = await api.uploadTtml(params.file, params.file.name));
-        uploadedTtmlRef.current = { file: params.file, fileName };
+        ({ fileName, tempKey } = await api.uploadTtml(params.file, params.file.name));
+        uploadedTtmlRef.current = { file: params.file, fileName, tempKey };
       }
       // 元数据两种模式都从 /validate 的结果取；解析不到才退回文件名
       const title = validation?.metadata?.title?.[0] ?? params.file.name.replace(/\.[^.]+$/, '');
@@ -369,6 +370,7 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
         title,
         metadata: (validation?.metadata ?? {}) as Record<string, unknown>,
         fileName,
+        tempKey,
         notes: notes.trim() || undefined,
         // 主语言仍传第一个，兼容后端老的单值筛选
         language: allLangs[0],
@@ -1079,74 +1081,48 @@ export function LyricSubmitForm({ onSuccess }: { onSuccess?: () => void }) {
         </motion.div>
       )}
 
-      {/* 关联歌词制作占位 */}
-      {formReady && !!placeholderSongName && (
+      {/* 关联歌词制作占位（仅识别到可绑定条目时显示） */}
+      {formReady && matchedPlaceholderItems.length > 0 && (
         <motion.div variants={fadeUp} className="rounded-md border border-line bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">关联歌词占位</h3>
             <span className="text-xs text-ink-3">
-              {placeholderMatchQuery.isPending
-                ? '正在匹配可绑定条目…'
-                : placeholderMatchQuery.isError
-                  ? '匹配失败'
-                  : matchedPlaceholderItems.length > 0
-                    ? `识别到 ${matchedPlaceholderItems.length} 个可绑定条目`
-                    : '未匹配到可绑定条目'}
+              识别到 {matchedPlaceholderItems.length} 个可绑定条目
             </span>
           </div>
           <p className="mt-1 text-xs text-ink-3">
             绑定后，审核通过时对应条目会自动完成；占位内全部条目完成后会自动关闭。
           </p>
-          {placeholderMatchQuery.isError ? (
-            <p className="mt-3 text-xs text-error">
-              占位匹配请求失败，请稍后重试；不影响正常投稿。
-            </p>
-          ) : placeholderMatchQuery.isPending ? (
-            <p className="mt-3 text-xs text-ink-3">正在匹配可绑定条目…</p>
-          ) : matchedPlaceholderItems.length === 0 ? (
-            <p className="mt-3 text-xs text-ink-3">
-              当前歌曲没有匹配到开放中的占位条目，可直接继续投稿；
-              <Link
-                to="/creator/placeholders"
-                target="_blank"
-                rel="noreferrer"
-                className="text-primary hover:underline"
-              >
-                查看歌词占位
-              </Link>
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {matchedPlaceholderItems.map((item) => {
-                const checked = selectedPlaceholderItemIds.includes(item.itemId);
-                return (
-                  <li key={item.itemId}>
-                    <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line bg-background px-3 py-2 transition-colors hover:bg-surface-2">
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={() =>
-                          setDeselectedPlaceholderItems((prev) =>
-                            prev.includes(item.itemId)
-                              ? prev.filter((x) => x !== item.itemId)
-                              : [...prev, item.itemId]
-                          )
-                        }
-                        className="mt-0.5"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm text-foreground">
-                          {item.songName}
-                        </span>
-                        <span className="block truncate text-xs text-ink-3">
-                          {item.artist} · 占位《{item.placeholderTitle}》
-                        </span>
+          <ul className="mt-3 space-y-2">
+            {matchedPlaceholderItems.map((item) => {
+              const checked = selectedPlaceholderItemIds.includes(item.itemId);
+              return (
+                <li key={item.itemId}>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line bg-background px-3 py-2 transition-colors hover:bg-surface-2">
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={() =>
+                        setDeselectedPlaceholderItems((prev) =>
+                          prev.includes(item.itemId)
+                            ? prev.filter((x) => x !== item.itemId)
+                            : [...prev, item.itemId]
+                        )
+                      }
+                      className="mt-0.5"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-foreground">
+                        {item.songName}
                       </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                      <span className="block truncate text-xs text-ink-3">
+                        {item.artist} · 占位《{item.placeholderTitle}》
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
         </motion.div>
       )}
 

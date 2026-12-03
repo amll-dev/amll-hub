@@ -41,6 +41,16 @@ export function formatDateTime(input: Date | number | string | null | undefined)
   return dateTimeFormatter.format(d).replace(/\//g, '-');
 }
 
+/** 按当前时间段返回问候语：0-4 凌晨好、5-10 早上好、11-12 中午好、13-17 下午好、18-23 晚上好 */
+export function formatGreeting(input: Date = new Date()): string {
+  const hour = input.getHours();
+  if (hour < 5) return '凌晨好';
+  if (hour < 11) return '早上好';
+  if (hour < 13) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
+}
+
 /** `2026-08-30`（非法值返回 '-'） */
 export function formatDate(input: Date | number | string | null | undefined): string {
   const d = toDate(input);

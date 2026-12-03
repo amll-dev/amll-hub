@@ -55,8 +55,8 @@ const heroSlides: {
   background: string;
 }[] = [
   {
-    title: '欢迎光临 AMLL TTML Tool TEST 插件广场',
-    tagline: '使用适用于 AMLL TTML Tool TEST 的插件和主题让编辑器如虎添翼',
+    title: '欢迎光临 AMLL TTML Tool 插件广场',
+    tagline: '使用适用于 AMLL TTML Tool 的插件和主题让编辑器如虎添翼',
     icon: Puzzle,
     background: 'linear-gradient(120deg, #b31f2e 0%, #e0303f 46%, #f27452 100%)',
   },

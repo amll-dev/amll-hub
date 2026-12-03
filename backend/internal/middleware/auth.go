@@ -23,8 +23,6 @@ const (
 	UserDisplayNameKey = "user_display_name"
 	// UserAvatarKey context 中存储头像 URL 的 key
 	UserAvatarKey = "user_avatar"
-	// SessionVersionKeyPrefix 用户会话版本号在 Redis 中的键前缀
-	SessionVersionKeyPrefix = "auth:sessionVersion:"
 )
 
 // Auth JWT 校验中间件。
@@ -59,7 +57,7 @@ func sessionVersionValid(rdb *redis.Client, userID string, ver int64) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	current, err := rdb.Get(ctx, SessionVersionKeyPrefix+userID).Int64()
+	current, err := rdb.Get(ctx, pkg.SessionVersionKey(userID)).Int64()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			current = 0

@@ -101,3 +101,10 @@ COMMENT ON TABLE lyric_activity_events IS '歌词请愿 / 占位时间线操作�
 
 CREATE INDEX idx_lyric_activity_target
     ON lyric_activity_events(target_type, target_id, created_at);
+
+-- 社区搜索 trigram 索引：占位表在本迁移创建，索引必须放在这里
+-- （pg_trgm 扩展已在 001_init.up.sql 中创建）
+CREATE INDEX idx_placeholders_title_trgm       ON lyric_placeholders USING GIN (title gin_trgm_ops);
+CREATE INDEX idx_placeholders_note_trgm        ON lyric_placeholders USING GIN (note gin_trgm_ops);
+CREATE INDEX idx_placeholder_items_song_trgm   ON lyric_placeholder_items USING GIN (song_name gin_trgm_ops);
+CREATE INDEX idx_placeholder_items_artist_trgm ON lyric_placeholder_items USING GIN (artist gin_trgm_ops);

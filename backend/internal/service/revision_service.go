@@ -192,8 +192,14 @@ func (s *RevisionService) saveWithRevision(
 			}); err != nil {
 				return err
 			}
-			// 修订版作为独立版本记录（标注修订版），待投稿者确认后才切换为当前版本
-			if _, err := s.versions.Add(ctx, tx, sub, nextNo, sub.FileName, key,
+			// 修订版作为独立版本记录（标注修订版），待投稿者确认后才切换为当前版本。
+			// 版本号在事务内锁行后分配：上传时用的 nextNo 只参与对象命名，
+			// 并发保存下可能与实际版本号不同，不能直接写库。
+			versionNo, err := s.versions.NextVersionNoTx(ctx, tx, sub.ID)
+			if err != nil {
+				return err
+			}
+			if _, err := s.versions.Add(ctx, tx, sub, versionNo, sub.FileName, key,
 				model.FileVersionKindRevision, reviewerInfo, false); err != nil {
 				return err
 			}
@@ -429,7 +435,11 @@ func (s *RevisionService) AdoptRevision(ctx context.Context, user *SubmissionUse
 		logrus.WithFields(logrus.Fields{
 			"submission_id": sub.ID,
 			"error":         err,
-		}).Warn("switch current version to adopted revision failed")
+		}).Error("switch current version to adopted revision failed, rolling back")
+		// GitHub 已上传新内容但本地版本切换失败：回滚采纳状态并返回错误，
+		// 避免界面显示「已采纳」而详情仍是旧版本。
+		s.revertAdopt(ctx, sub, revSnapshot)
+		return fmt.Errorf("切换歌词版本失败: %w", err)
 	}
 
 	// 采纳记录进审核历史：操作者是投稿者本人

@@ -24,6 +24,7 @@ type CommunitySearchHit struct {
 	SupportCount *int             `gorm:"column:support_count"`
 	RequestCount *int             `gorm:"column:request_count"`
 	CreatedAt    time.Time        `gorm:"column:created_at"`
+	Total        int64            `gorm:"column:total"`
 }
 
 // CommunitySearchRepo 社区内容搜索数据访问
@@ -84,6 +85,26 @@ func (r *CommunitySearchRepo) Search(
 		args...,
 	).Scan(&hits).Error
 	return hits, err
+}
+
+// SearchWithTotal 与 Search 相同，但用窗口函数同时返回总命中数，避免同一关键词跑两遍 UNION。
+func (r *CommunitySearchRepo) SearchWithTotal(
+	ctx context.Context, keyword string, limit, offset int,
+) ([]CommunitySearchHit, int64, error) {
+	var hits []CommunitySearchHit
+	args := append(communitySearchArgs(keyword), limit, offset)
+	err := r.db.WithContext(ctx).Raw(
+		"SELECT c.*, COUNT(*) OVER() AS total FROM ("+communitySearchUnion+") AS c "+
+			"ORDER BY c.created_at DESC, c.kind ASC, c.id DESC LIMIT ? OFFSET ?",
+		args...,
+	).Scan(&hits).Error
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(hits) == 0 {
+		return hits, 0, nil
+	}
+	return hits, hits[0].Total, nil
 }
 
 // Count 统计社区内容命中总数（与 Search 口径一致）

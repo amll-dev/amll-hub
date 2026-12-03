@@ -26,7 +26,7 @@ pub fn compute_diff(remote: Vec<IndexEntry>, local: HashSet<String>) -> Diff {
         }
     }
 
-    // to_delete 预留：本地有但远程无
+    // to_delete：本地有但远程已删除，同步任务会据此清理本地数据
     let to_delete: Vec<String> = local
         .iter()
         .filter(|k| !remote_seen.contains(*k))

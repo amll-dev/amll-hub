@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
@@ -28,7 +29,13 @@ const (
 	ChannelViewers      = "submission:viewers"
 	ChannelChanged      = "submission:changed"
 	ChannelNotification = "user:notification"
+	// 插件与招募各自独立频道，避免与观众列表共用语义
+	ChannelPluginChanged      = "plugin:changed"
+	ChannelRecruitmentChanged = "recruitment:changed"
 )
+
+// maxDroppedMessages 慢客户端连续丢弃多少条消息后主动断开，让客户端重连拉全量状态
+const maxDroppedMessages = 64
 
 // 连接模式
 const (
@@ -62,8 +69,37 @@ type Client struct {
 	// 为真的两种情况：审核员，或该投稿的投稿者本人。
 	canViewInternal bool
 	send            chan []byte
-	hub             *Hub
-	onClose         func() // 连接断开后回调（用于通知观众列表更新）
+	// done 关闭即代表连接结束；send 不再被 close，避免「向已关闭 channel 发送」的 panic。
+	done      chan struct{}
+	closeOnce sync.Once
+	dropped   atomic.Int32
+	hub       *Hub
+	onClose   func() // 连接断开后回调（用于通知观众列表更新）
+}
+
+// closeSend 标记连接结束（幂等）。关闭 done 而不是 send，读写循环各自退出。
+func (c *Client) closeSend() {
+	c.closeOnce.Do(func() { close(c.done) })
+}
+
+// safeSend 非阻塞发送：连接已结束时直接丢弃；连续丢弃超过阈值则断开连接，
+// 让客户端重连后拉取全量状态（避免「观众列表偶尔不更新」需要手动刷新）。
+func (c *Client) safeSend(payload []byte) {
+	select {
+	case <-c.done:
+		return
+	default:
+	}
+	select {
+	case c.send <- payload:
+		c.dropped.Store(0)
+	case <-c.done:
+	default:
+		if c.dropped.Add(1) >= maxDroppedMessages {
+			c.closeSend()
+			_ = c.conn.Close()
+		}
+	}
 }
 
 // Viewer 观众信息
@@ -132,7 +168,7 @@ func (h *Hub) Register(c *Client) {
 			"submission_id": c.submissionID,
 			"username":      c.username,
 		}).Warn("ws hub register channel full, closing client")
-		safeClose(c.send)
+		c.closeSend()
 	}
 }
 
@@ -153,7 +189,7 @@ func (h *Hub) Unregister(c *Client) {
 // Run 启动 Hub 主循环：处理本地注册/注销 + 订阅 Redis Pub/Sub
 func (h *Hub) Run(ctx context.Context) {
 	// 1. 订阅 Redis 频道
-	sub := h.rdb.Subscribe(ctx, ChannelViewers, ChannelChanged, ChannelNotification)
+	sub := h.rdb.Subscribe(ctx, ChannelViewers, ChannelChanged, ChannelNotification, ChannelPluginChanged, ChannelRecruitmentChanged)
 	defer func() { _ = sub.Close() }()
 
 	msgCh := sub.Channel()
@@ -231,7 +267,7 @@ func (h *Hub) unregisterClient(c *Client) {
 			delete(h.listClients, c)
 		}
 	}
-	safeClose(c.send)
+	c.closeSend()
 	room := c.room
 	h.mu.Unlock()
 	// 注销后触发观众列表广播（异步 + 去抖，与注册路径一致）
@@ -284,7 +320,14 @@ func (h *Hub) broadcastLocal(channel string, payload []byte) {
 		}
 		if set, ok := h.clientsByRoom[room]; ok {
 			for c := range set {
-				safeSend(c.send, payload)
+				c.safeSend(payload)
+			}
+		}
+	case ChannelPluginChanged, ChannelRecruitmentChanged:
+		// 插件 / 招募各自的房间推送，不再借用 ChannelViewers
+		if set, ok := h.clientsByRoom[msg.Room]; ok {
+			for c := range set {
+				c.safeSend(payload)
 			}
 		}
 	case ChannelChanged:
@@ -300,10 +343,10 @@ func (h *Hub) broadcastLocal(channel string, payload []byte) {
 		}
 		sendChanged := func(c *Client) {
 			if c.canViewInternal {
-				safeSend(c.send, staffPayload)
+				c.safeSend(staffPayload)
 				return
 			}
-			safeSend(c.send, payload)
+			c.safeSend(payload)
 		}
 		// 推给所有列表页客户端
 		for c := range h.listClients {
@@ -322,7 +365,7 @@ func (h *Hub) broadcastLocal(channel string, payload []byte) {
 		if msg.Username != "" {
 			if set, ok := h.clientsByUser[msg.Username]; ok {
 				for c := range set {
-					safeSend(c.send, payload)
+					c.safeSend(payload)
 				}
 			}
 		}
@@ -349,22 +392,6 @@ func mergeStaffData(msg *Message) ([]byte, error) {
 	out.Data = merged
 	out.StaffData = nil
 	return json.Marshal(out)
-}
-
-// safeSend 非阻塞发送，recover 防止向已关闭 channel 发送时 panic 导致 Hub 崩溃
-func safeSend(ch chan []byte, payload []byte) {
-	defer func() { _ = recover() }()
-	select {
-	case ch <- payload:
-	default:
-		// 客户端慢，丢弃
-	}
-}
-
-// safeClose 安全关闭 channel，recover 防止重复 close 导致 panic
-func safeClose(ch chan []byte) {
-	defer func() { _ = recover() }()
-	close(ch)
 }
 
 // PublishViewers 发布观众列表变更到 Redis（其他实例收到后广播本地）
@@ -448,7 +475,7 @@ func (h *Hub) PublishPluginChanged(ctx context.Context, pluginKey string, data a
 	if err != nil {
 		return err
 	}
-	return h.rdb.Publish(ctx, ChannelViewers, dataBytes).Err()
+	return h.rdb.Publish(ctx, ChannelPluginChanged, dataBytes).Err()
 }
 
 // PublishRecruitmentChanged 发布审核招募变更到招募房间（只做失效通知，不带业务数据）
@@ -461,7 +488,7 @@ func (h *Hub) PublishRecruitmentChanged(ctx context.Context, data any) error {
 	if err != nil {
 		return err
 	}
-	return h.rdb.Publish(ctx, ChannelViewers, dataBytes).Err()
+	return h.rdb.Publish(ctx, ChannelRecruitmentChanged, dataBytes).Err()
 }
 
 // SubmissionRoom 投稿房间键
@@ -502,6 +529,7 @@ func newClient(conn *websocket.Conn, hub *Hub, mode, room string, submissionID i
 		avatar:          avatar,
 		canViewInternal: canViewInternal,
 		send:            make(chan []byte, 32),
+		done:            make(chan struct{}),
 		hub:             hub,
 		onClose:         onClose,
 	}
@@ -544,12 +572,12 @@ func (c *Client) WritePump() {
 	}()
 	for {
 		select {
-		case msg, ok := <-c.send:
+		case <-c.done:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if !ok {
-				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
-				return
-			}
+			_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+			return
+		case msg := <-c.send:
+			_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 				logrus.WithFields(logrus.Fields{
 					"submission_id": c.submissionID,

@@ -26,7 +26,10 @@ function LineDiffRow({ diff }: { diff: LineDiff }) {
   const kindMeta = {
     added: { label: '新增', cls: 'bg-green-100 text-green-700' },
     removed: { label: '删除', cls: 'bg-red-100 text-red-700' },
-    modified: { label: '修改', cls: 'bg-amber-100 text-amber-700' },
+    modified: {
+      label: '修改',
+      cls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+    },
     unchanged: { label: '未改', cls: 'bg-surface-2 text-ink-3' },
   }[diff.kind];
 

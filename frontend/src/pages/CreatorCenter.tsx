@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { buttonTap, fadeUp, staggerContainer } from '@/lib/motion';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatGreeting } from '@/lib/format';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { parseMarkupText } from '@/lib/markup';
@@ -641,7 +641,7 @@ export function CreatorCenter() {
                   )}
                 </div>
                 <span className="hidden text-sm text-ink-2 sm:inline">
-                  你好，{user.displayName || user.name}
+                  {formatGreeting()}，{user.displayName || user.name}
                 </span>
               </div>
             ) : (

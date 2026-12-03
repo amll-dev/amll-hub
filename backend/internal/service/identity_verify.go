@@ -64,6 +64,45 @@ func identityFailKey(userID string) string {
 	return "casdoor:idverifyfail:" + userID
 }
 
+// identitySendState 发码时实际使用的目标地址与 Casdoor 会话 cookie。
+// 校验时必须复用同一份：GetUser 与 GetUserByPhone 返回的手机号格式可能不同，
+// 用「当前资料里的 phone」重新拼 cookie key 会取不到发码时的会话，表现为「验证码已失效」。
+type identitySendState struct {
+	Dest    string         `json:"dest"`
+	Cookies []*http.Cookie `json:"cookies"`
+}
+
+func identitySendKey(userID string) string {
+	return "casdoor:idverify:send:" + userID
+}
+
+func (s *AuthService) saveIdentitySendState(ctx context.Context, userID, dest string, cookies []*http.Cookie) {
+	data, err := json.Marshal(identitySendState{Dest: dest, Cookies: cookies})
+	if err != nil {
+		logrus.WithFields(logrus.Fields{"user_id": userID, "error": err}).Warn("marshal identity send state failed")
+		return
+	}
+	if err := s.rdb.Set(ctx, identitySendKey(userID), data, cookieCacheTTL).Err(); err != nil {
+		logrus.WithFields(logrus.Fields{"user_id": userID, "error": err}).Warn("save identity send state failed")
+	}
+}
+
+func (s *AuthService) loadIdentitySendState(ctx context.Context, userID string) (*identitySendState, error) {
+	data, err := s.rdb.Get(ctx, identitySendKey(userID)).Bytes()
+	if err != nil {
+		return nil, err
+	}
+	var state identitySendState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return nil, err
+	}
+	return &state, nil
+}
+
+func (s *AuthService) clearIdentitySendState(ctx context.Context, userID string) {
+	_ = s.rdb.Del(ctx, identitySendKey(userID)).Err()
+}
+
 // isUsablePhone 判断 Casdoor 的 phone 字段是否真的可用于短信验证。
 func isUsablePhone(phone string) bool {
 	phone = strings.TrimSpace(phone)
@@ -117,7 +156,13 @@ func (s *AuthService) SendIdentityCode(ctx context.Context, userID, method, capt
 		return ErrIdentityMethodUnavailable
 	}
 	// method 传 login：目标是已注册账号的登录验证
-	return s.sendCodeRaw(ctx, method, dest, captchaType, captchaToken, "login")
+	finalDest, cookies, err := s.sendCodeRaw(ctx, method, dest, captchaType, captchaToken, "login")
+	if err != nil {
+		return err
+	}
+	// 记录发码实际使用的 dest 与会话 cookie，校验时原样复用
+	s.saveIdentitySendState(ctx, userID, finalDest, cookies)
+	return nil
 }
 
 // GetIdentityStatus 查询当前账号可用的验证方式与验证状态
@@ -253,14 +298,32 @@ func (s *AuthService) VerifyIdentity(ctx context.Context, userID string, req Ver
 		return 0, ErrIdentityMethodUnavailable
 	}
 
-	cookies, err := s.loadCasdoorCookies(ctx, dest)
-	if err != nil {
-		s.recordIdentityFail(ctx, userID)
-		return 0, ErrCodeExpired
+	// 优先复用发码时保存的目标地址：手机号可能存在 +86 / 裸号两种格式。
+	// Casdoor 的发码接口走 Basic Auth，通常不会下发 session cookie，
+	// 因此这里不能把「没有 cookie」当成验证码失效；verify-code 同样用 Basic Auth 校验。
+	var cookies []*http.Cookie
+	if state, stateErr := s.loadIdentitySendState(ctx, userID); stateErr == nil && state.Dest != "" {
+		dest = state.Dest
+		cookies = state.Cookies
+	} else {
+		if req.Method == IdentityMethodPhone {
+			dest = toE164(dest)
+		}
+		if loaded, loadErr := s.loadCasdoorCookies(ctx, dest); loadErr == nil {
+			cookies = loaded
+		} else {
+			logrus.WithFields(logrus.Fields{"user_id": userID, "dest": dest}).Debug("identity verify: no cached casdoor cookies, verify with basic auth")
+		}
 	}
 	verifiedCookies, err := s.casdoor.VerifyCode(ctx, req.Method, dest, name, req.Code, cookies)
 	if err != nil {
 		s.recordIdentityFail(ctx, userID)
+		logrus.WithFields(logrus.Fields{
+			"user_id": userID,
+			"method":  req.Method,
+			"dest":    dest,
+			"error":   err,
+		}).Warn("identity verify failed")
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "already been used") || strings.Contains(errMsg, "expired") || strings.Contains(errMsg, "已失效") {
 			return 0, ErrCodeExpired
@@ -285,5 +348,6 @@ func (s *AuthService) VerifyIdentity(ctx context.Context, userID string, req Ver
 		return 0, fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
 	}
 	s.clearIdentityFail(ctx, userID)
+	s.clearIdentitySendState(ctx, userID)
 	return identityVerifyTTLSeconds, nil
 }

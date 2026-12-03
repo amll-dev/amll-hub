@@ -88,7 +88,7 @@ export function ReviewerRecruitmentPanel() {
 
               <motion.section
                 variants={fadeUp}
-                className="rounded-lg border border-line bg-card p-5 sm:p-6"
+                className="rounded-md bg-surface-2/50 p-4"
                 aria-labelledby="recruitment-team-title"
               >
                 <h3
@@ -129,7 +129,7 @@ export function ReviewerRecruitmentPanel() {
 
               <motion.section
                 variants={fadeUp}
-                className="rounded-lg border border-line bg-card p-5 sm:p-6"
+                className="rounded-md bg-surface-2/50 p-4"
                 aria-labelledby="recruitment-history-title"
               >
                 <h3
