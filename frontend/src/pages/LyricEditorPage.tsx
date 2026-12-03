@@ -45,7 +45,6 @@ import { useRecruitmentSync } from '@/hooks/useRecruitmentSync';
 import { useSubmissionRecruitmentProgress } from '@/hooks/useRecruitment';
 import { buildEditorAudioSources } from '@/lib/review/audio-sources';
 import { buildEditorSaveBundle } from '@/lib/review/editor-save-bundle';
-import type { TTMLLyric } from '@/editor/types/ttml';
 import type { EditorContext, ReviewAction } from '@/lib/types';
 
 export type LyricEditorMode = 'review' | 'creator';
