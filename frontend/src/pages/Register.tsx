@@ -45,7 +45,13 @@ const registerSchema = z
   .object({
     username: z.string().trim().min(1, '请输入用户名'),
     displayName: z.string().trim().min(1, '请输入昵称'),
-    password: z.string().min(6, '密码长度至少 6 位'),
+    password: z
+      .string()
+      .min(8, '密码长度必须至少为 8 个字符')
+      .refine(
+        (v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v),
+        '密码必须包含至少一个大写字母、一个小写字母和一个数字'
+      ),
     confirmPassword: z.string().min(1, '请再次输入密码'),
     phone: z.string().trim().min(1, '请输入手机号'),
     phoneCode: z.string().trim().min(1, '请输入手机验证码'),
@@ -486,7 +492,7 @@ export function Register() {
                 control={form.control}
                 name="password"
                 label="密码"
-                placeholder="至少 6 位"
+                placeholder="至少 8 位，含大小写字母和数字"
                 fieldClass={fieldClass}
               />
               <FormFieldPassword

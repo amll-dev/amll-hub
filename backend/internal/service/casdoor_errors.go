@@ -9,7 +9,7 @@ import (
 // 认证服务新增的业务错误与错误归一化哨兵集中放在本文件，
 // 不动其它模块共享的 errors.go。
 
-// ErrWeakPassword 密码不满足本地强度规则（长度 8~128、至少含字母和数字）
+// ErrWeakPassword 密码不满足本地强度规则（长度 8~128、至少含一个大写字母、一个小写字母和一个数字）
 var ErrWeakPassword = errors.New("weak password")
 
 // ErrMfaMethodEnabled 该 MFA 因子已启用，不允许重走 setup 静默换绑

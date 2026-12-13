@@ -38,7 +38,13 @@ function formatCountdown(seconds: number): string {
 
 const passwordSchema = z
   .object({
-    newPassword: z.string().min(6, '密码长度至少 6 位'),
+    newPassword: z
+      .string()
+      .min(8, '密码长度必须至少为 8 个字符')
+      .refine(
+        (v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v),
+        '密码必须包含至少一个大写字母、一个小写字母和一个数字'
+      ),
     confirmPassword: z.string().min(1, '请确认新密码'),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
@@ -407,7 +413,7 @@ function ProfileSecurityContent() {
                     <FormControl>
                       <Input
                         type="password"
-                        placeholder="新密码，至少 6 位"
+                        placeholder="新密码，至少 8 位，含大小写字母和数字"
                         autoComplete="new-password"
                         className={fieldClass}
                         {...field}

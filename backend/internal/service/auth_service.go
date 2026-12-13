@@ -885,21 +885,23 @@ type RegisterRequest struct {
 	DisplayName string `json:"displayName"`
 }
 
-// validatePassword 本地密码强度校验（保守规则）：长度 8~128，且至少含一个字母和一个数字。
+// validatePassword 本地密码强度校验：长度 8~128，且至少含一个大写字母、一个小写字母和一个数字。
 // 只用于注册 / 改密 / 重置密码，登录路径不校验，避免影响使用旧密码的存量账号。
 func validatePassword(password string) error {
 	n := 0
-	hasLetter, hasDigit := false, false
+	hasUpper, hasLower, hasDigit := false, false, false
 	for _, r := range password {
 		n++
 		switch {
-		case unicode.IsLetter(r):
-			hasLetter = true
+		case unicode.IsUpper(r):
+			hasUpper = true
+		case unicode.IsLower(r):
+			hasLower = true
 		case unicode.IsDigit(r):
 			hasDigit = true
 		}
 	}
-	if n < 8 || n > 128 || !hasLetter || !hasDigit {
+	if n < 8 || n > 128 || !hasUpper || !hasLower || !hasDigit {
 		return ErrWeakPassword
 	}
 	return nil

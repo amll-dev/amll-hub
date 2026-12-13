@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,13 @@ fun LoginScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
+
+    // 预取号成功即拉起运营商授权页：用户只需在授权页点一次「一键登录」
+    LaunchedEffect(state.mode, activity) {
+        if (state.mode == LoginMode.ONE_CLICK && activity != null && !state.oneClickLoading) {
+            viewModel.loginOneClick(activity) { result -> onLoggedIn(result.user) }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Amll.colors.canvas)) {
         Column(
@@ -232,7 +240,8 @@ private fun OneClickContent(
 
     Spacer(Modifier.height(48.dp))
     Text(
-        "本机号码认证服务由运营商提供",
+        carrierDisplayName(state.oneClickVendor)?.let { "${it}提供本机号码认证服务" }
+            ?: "本机号码认证服务由运营商提供",
         style = Font.micro,
         color = Amll.colors.ink3,
         textAlign = TextAlign.Center,
@@ -241,11 +250,21 @@ private fun OneClickContent(
 
 @Composable
 private fun BrandMark() {
-    Image(
-        painter = painterResource(R.drawable.ic_launcher_logo),
-        contentDescription = null,
-        modifier = Modifier.size(68.dp).clip(RoundedCornerShape(16.dp)),
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_logo),
+            contentDescription = null,
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
+        )
+        Text(
+            "AMLL Hub",
+            style = Font.pageTitle.copy(fontSize = 22.sp),
+            color = Amll.colors.ink,
+        )
+    }
 }
 
 @Composable

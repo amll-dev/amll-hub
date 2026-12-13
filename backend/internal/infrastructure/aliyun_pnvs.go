@@ -56,7 +56,8 @@ func (c *AliyunPnvsClient) GetAuthToken(ctx context.Context, origin string) (*On
 
 	response, err := c.core.GetAuthToken(request)
 	if err != nil {
-		return nil, err
+		// 保留 SDK 原始错误（含 ErrorCode / RequestId），便于在日志里定位凭据或场景码问题
+		return nil, fmt.Errorf("PNVS GetAuthToken request failed: %w", err)
 	}
 	if response.Code != "OK" {
 		if response.Message != "" {

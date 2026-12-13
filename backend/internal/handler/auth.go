@@ -638,7 +638,7 @@ func writeAuthErr(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrInvalidInput):
 		pkg.BadRequest(c, "请求参数非法")
 	case errors.Is(err, service.ErrWeakPassword):
-		pkg.BadRequest(c, "密码需为 8~128 位，且至少包含字母和数字")
+		pkg.BadRequest(c, "密码长度必须至少为 8 个字符，且必须包含至少一个大写字母、一个小写字母和一个数字")
 	case errors.Is(err, service.ErrAvatarTooLarge):
 		pkg.BadRequest(c, "头像不能超过 5MB")
 	case errors.Is(err, service.ErrAvatarFormatUnsupported):

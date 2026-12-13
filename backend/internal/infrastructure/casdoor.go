@@ -50,8 +50,10 @@ func NewCasdoorClient(cfg config.CasdoorConfig) *CasdoorClient {
 
 // CasdoorUser Casdoor 用户对象
 type CasdoorUser struct {
-	Owner       string `json:"owner"`
-	Name        string `json:"name"`
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+	// Sub 仅 /api/userinfo 会返回，值为「组织/用户名」
+	Sub         string `json:"sub"`
 	CreatedTime string `json:"createdTime"`
 	DisplayName string `json:"displayName"`
 	Avatar      string `json:"avatar"`
@@ -1638,9 +1640,31 @@ func (c *CasdoorClient) GetUserInfo(ctx context.Context, accessToken string) (*C
 		return nil, fmt.Errorf("casdoor userinfo failed, status_code: %d", resp.StatusCode)
 	}
 
-	var user CasdoorUser
-	if err := json.Unmarshal(raw, &user); err != nil {
+	// 该 Casdoor 的 /api/userinfo 返回的是带 status/msg 的信封，用户字段既可能
+	// 在顶层（sub/name），也可能整体放在 data 里，这里两种都兼容。
+	var payload struct {
+		Status string          `json:"status"`
+		Msg    string          `json:"msg"`
+		Data   json.RawMessage `json:"data"`
+		CasdoorUser
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
 		return nil, fmt.Errorf("decode casdoor userinfo: %w, body_len: %d", err, len(raw))
+	}
+	if payload.Status == "error" {
+		msg := strings.TrimSpace(payload.Msg)
+		if msg == "" {
+			msg = "unknown error"
+		}
+		return nil, fmt.Errorf("casdoor userinfo failed: %s", msg)
+	}
+
+	user := payload.CasdoorUser
+	if user.Name == "" && len(payload.Data) > 0 && string(payload.Data) != "null" {
+		var inner CasdoorUser
+		if err := json.Unmarshal(payload.Data, &inner); err == nil && inner.Name != "" {
+			user = inner
+		}
 	}
 	if user.Name == "" {
 		return nil, fmt.Errorf("casdoor userinfo returned empty name")

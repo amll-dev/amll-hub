@@ -42,6 +42,8 @@ data class LoginUiState(
     val oneClickChecking: Boolean = false,
     /** 预取号成功，可一键登录 */
     val oneClickAvailable: Boolean = false,
+    /** 预取号识别到的运营商 vendor（CM/CU/CT），用于底部归属文案 */
+    val oneClickVendor: String = "",
     /** 正在拉起授权页 / 用运营商 token 换登录态 */
     val oneClickLoading: Boolean = false,
     /** check-user 与拉取人机验证配置的短暂过程 */
@@ -84,11 +86,12 @@ class LoginViewModel @Inject constructor(
     init {
         if (pnvs.enabled) {
             _uiState.update { it.copy(mode = LoginMode.CHECKING, oneClickChecking = true) }
-            pnvs.prefetch { available ->
+            pnvs.prefetch { available, vendor ->
                 _uiState.update {
                     it.copy(
                         oneClickChecking = false,
                         oneClickAvailable = available,
+                        oneClickVendor = vendor,
                         mode = if (available) LoginMode.ONE_CLICK else LoginMode.FORM,
                     )
                 }

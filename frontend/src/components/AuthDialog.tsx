@@ -273,6 +273,7 @@ export function AuthDialog() {
     setMfaCode('');
     setMfaUseRecovery(false);
     mfaCountdown.reset();
+    setOneClickPageOpen(false);
   }, [
     passwordForm,
     codeForm,
@@ -426,12 +427,25 @@ export function AuthDialog() {
   });
   const oneClickEnabled = oneClickEnabledQuery.data?.enabled === true;
 
+  // 运营商授权页是否正在展示。展示期间需要临时关闭 Dialog 的模态限制，
+  // 否则 Radix 会把焦点锁回弹窗、并让 body 失去点击能力，授权页输入和按钮都用不了。
+  const [oneClickPageOpen, setOneClickPageOpen] = useState(false);
+  // 本次一键登录是否已经成功拉起过授权页（用于区分「环境不支持」和「用户操作后失败」）
+  const oneClickPageSeen = useRef(false);
+
   // 本机号码一键登录：取临时凭据 → 检测本机号码 → 拉起运营商授权页 → spToken 换本地 JWT
   const oneClickMutation = useMutation({
     mutationFn: async (options: { silent?: boolean } = {}) => {
       void options;
+      oneClickPageSeen.current = false;
       const { accessToken, jwtToken } = await api.getOneClickAuthToken();
-      const spToken = await requestSpToken(accessToken, jwtToken);
+      const spToken = await requestSpToken(accessToken, jwtToken, {
+        onPageShow: () => {
+          oneClickPageSeen.current = true;
+          setOneClickPageOpen(true);
+        },
+        onPageHide: () => setOneClickPageOpen(false),
+      });
       // 用户取消授权 / 关闭授权页 / 切换其他方式，不提示错误
       if (!spToken) return null;
       return api.loginOneClick(spToken);
@@ -445,8 +459,8 @@ export function AuthDialog() {
       handleLoginSuccess(result);
     },
     onError: (e: Error, options) => {
-      // 自动检测失败时静默回退到密码/验证码表单，只打日志便于排查
-      if (options?.silent) {
+      // 授权页都没拉起来（桌面环境 / 未开移动数据）时静默回退到表单，只打日志便于排查
+      if (options?.silent && !oneClickPageSeen.current) {
         console.warn('[oneclick] 本机号码检测失败，回退登录表单：', e.message);
         return;
       }
@@ -603,8 +617,19 @@ export function AuthDialog() {
 
   return (
     <>
-      <Dialog open={loginOpen} onOpenChange={(open) => !open && handleClose()}>
-        <DialogContent className="flex h-auto max-w-[720px] gap-0 overflow-hidden rounded-xl border-line bg-card p-0 shadow-2xl md:h-[450px] md:max-h-[calc(100dvh-3rem)]">
+      <Dialog
+        open={loginOpen}
+        onOpenChange={(open) => !open && handleClose()}
+        // 一键登录授权页展示期间放开模态限制，否则焦点和点击会被弹窗劫持
+        modal={!oneClickPageOpen}
+      >
+        <DialogContent
+          className="flex h-auto max-w-[720px] gap-0 overflow-hidden rounded-xl border-line bg-card p-0 shadow-2xl md:h-[450px] md:max-h-[calc(100dvh-3rem)]"
+          onInteractOutside={(e) => {
+            // 授权页在弹窗之外渲染，点它不能被当成「点击弹窗外部」而关掉登录弹窗
+            if (oneClickPageOpen) e.preventDefault();
+          }}
+        >
           {/* 左侧：二维码登录 */}
           <div className="hidden w-[280px] flex-col items-center justify-center gap-4 border-r border-line bg-surface-2 p-6 md:flex">
             <h4 className="text-base font-semibold text-foreground">扫描二维码登录</h4>

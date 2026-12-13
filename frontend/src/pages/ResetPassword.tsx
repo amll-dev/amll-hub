@@ -41,7 +41,14 @@ const fieldClass = 'h-11 bg-card px-4';
 /** 重置密码表单 schema（step 2） */
 const resetSchema = z
   .object({
-    newPassword: z.string().min(1, '请输入新密码').min(6, '密码长度至少 6 位'),
+    newPassword: z
+      .string()
+      .min(1, '请输入新密码')
+      .min(8, '密码长度必须至少为 8 个字符')
+      .refine(
+        (v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v),
+        '密码必须包含至少一个大写字母、一个小写字母和一个数字'
+      ),
     confirmPassword: z.string().min(1, '请再次输入新密码'),
     code: z.string().trim().min(1, '请输入验证码'),
   })
@@ -335,7 +342,7 @@ export function ResetPassword() {
                           <PasswordInput
                             value={field.value}
                             onChange={field.onChange}
-                            placeholder="请输入新密码"
+                            placeholder="至少 8 位，含大小写字母和数字"
                             autoComplete="new-password"
                             fieldClass={fieldClass}
                           />

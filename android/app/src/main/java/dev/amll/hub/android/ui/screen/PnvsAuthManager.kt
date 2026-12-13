@@ -3,6 +3,15 @@ package dev.amll.hub.android.ui.screen
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.util.TypedValue
 import com.mobile.auth.gatewayauth.AuthUIConfig
 import com.mobile.auth.gatewayauth.AuthUIControlClickListener
 import com.mobile.auth.gatewayauth.PhoneNumberAuthHelper
@@ -12,8 +21,17 @@ import com.mobile.auth.gatewayauth.TokenResultListener
 import com.mobile.auth.gatewayauth.model.TokenRet
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.amll.hub.android.BuildConfig
+import dev.amll.hub.android.R
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** 运营商 vendor（CM/CU/CT）→ 展示名 */
+fun carrierDisplayName(vendor: String): String? = when (vendor.trim().uppercase()) {
+    "CM" -> "中国移动"
+    "CU" -> "中国联通"
+    "CT" -> "中国电信"
+    else -> null
+}
 
 /**
  * 阿里云号码认证 Android SDK 的薄封装。
@@ -31,6 +49,9 @@ class PnvsAuthManager @Inject constructor(
     private var helper: PhoneNumberAuthHelper? = null
     private var configured = false
     private var settled = false
+
+    /** 预取号时拿到的运营商（CM/CU/CT），用于授权页口号与站内归属文案 */
+    private var detectedVendor: String = ""
 
     private fun helper(): PhoneNumberAuthHelper? {
         if (!enabled) return null
@@ -53,21 +74,27 @@ class PnvsAuthManager @Inject constructor(
     }
 
     /** 预取号：成功说明当前网络能识别本机号码，才展示一键登录页 */
-    fun prefetch(onResult: (Boolean) -> Unit) {
+    fun prefetch(onResult: (available: Boolean, vendor: String) -> Unit) {
         val h = helper()
         if (h == null) {
-            onResult(false)
+            onResult(false, "")
             return
         }
         runCatching {
             h.accelerateLoginPage(
                 3000,
                 object : PreLoginResultListener {
-                    override fun onTokenSuccess(vendor: String) = onResult(true)
-                    override fun onTokenFailed(vendor: String, errorMsg: String) = onResult(false)
+                    override fun onTokenSuccess(vendor: String) {
+                        detectedVendor = vendor
+                        onResult(true, vendor)
+                    }
+
+                    override fun onTokenFailed(vendor: String, errorMsg: String) {
+                        onResult(false, "")
+                    }
                 },
             )
-        }.onFailure { onResult(false) }
+        }.onFailure { onResult(false, "") }
     }
 
     /** 拉起授权页；成功回调运营商 token，取消/切换则回调 onSwitch */
@@ -145,34 +172,87 @@ class PnvsAuthManager @Inject constructor(
         h.getLoginToken(activity, 5000)
     }
 
-    /** 授权页样式对齐网页端参考图：品牌 Logo、协议、一键登录按钮、其他登录方式 */
-    private fun buildUiConfig(): AuthUIConfig =
-        AuthUIConfig.Builder()
+    /** 授权页样式对齐网页端：圆角 Logo + AMLL Hub 品牌图、品牌色按钮、运营商口号 */
+    private fun buildUiConfig(): AuthUIConfig {
+        val brand = context.getColor(R.color.brand_primary)
+        val builder = AuthUIConfig.Builder()
             .setPrivacyBefore("我已阅读并同意")
             .setAppPrivacyOne("《用户协议》", "$BRAND_BASE/terms")
             .setAppPrivacyTwo("《隐私政策》", "$BRAND_BASE/privacy")
             .setPrivacyOperatorIndex(2)
             .setPrivacyState(false)
-            .setPrivacyTextSize(10)
+            .setPrivacyTextSize(13)
+            // 协议链接跟随品牌色，与网页端一致
+            .setPrivacyOneColor(brand)
+            .setPrivacyTwoColor(brand)
+            .setPrivacyOperatorColor(brand)
             .setNavHidden(false)
             .setNavReturnHidden(false)
             .setLogoHidden(false)
-            .setLogoImgPath("ic_launcher_logo")
-            .setLogoWidth(72)
-            .setLogoHeight(72)
-            .setNumberSizeDp(22)
+            .setNumberSizeDp(26)
             .setLogBtnText("一键登录")
             .setLogBtnTextSizeDp(16)
             .setLogBtnHeight(48)
             .setLogBtnMarginLeftAndRight(24)
             .setLogBtnBackgroundPath("pnvs_login_btn_bg")
             .setSwitchAccHidden(false)
-            .setSloganText(" ")
+            .setSwitchAccText("其他登录方式")
             .setDialogBottom(false)
             .setScreenOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
-            .create()
+
+        brandLogo()?.let {
+            builder.setLogoImgDrawable(it.drawable)
+            builder.setLogoWidth(it.widthDp)
+            builder.setLogoHeight(it.heightDp)
+        }
+
+        // SDK 默认口号是「xx提供认证服务」，这里按网页端文案补齐「本机号码」
+        carrierDisplayName(detectedVendor)?.let {
+            builder.setSloganText("${it}提供本机号码认证服务")
+        }
+
+        return builder.create()
+    }
+
+    private data class BrandLogo(val drawable: Drawable, val widthDp: Int, val heightDp: Int)
+
+    /**
+     * 运营商授权页只支持一张 Logo 图，这里把「圆角 Logo + AMLL Hub」画成一张位图，
+     * 视觉效果与站内登录页、网页授权页保持一致。
+     */
+    private fun brandLogo(): BrandLogo? {
+        val logo = BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_logo) ?: return null
+        val dm = context.resources.displayMetrics
+        val logoPx = (BRAND_LOGO_DP * dm.density).toInt().coerceAtLeast(1)
+        val gapPx = (10 * dm.density).toInt()
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1D1D1F")
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 20f, dm)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val text = "AMLL Hub"
+        val widthPx = logoPx + gapPx + paint.measureText(text).toInt() + 2
+        val heightPx = logoPx
+
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val scaledLogo = Bitmap.createScaledBitmap(logo, logoPx, logoPx, true)
+        canvas.drawBitmap(scaledLogo, 0f, 0f, null)
+        val metrics = paint.fontMetrics
+        val baseline = heightPx / 2f - (metrics.ascent + metrics.descent) / 2f
+        canvas.drawText(text, (logoPx + gapPx).toFloat(), baseline, paint)
+        bitmap.density = dm.densityDpi
+
+        return BrandLogo(
+            drawable = BitmapDrawable(context.resources, bitmap),
+            widthDp = (widthPx / dm.density).toInt(),
+            heightDp = (heightPx / dm.density).toInt(),
+        )
+    }
 
     companion object {
         private const val BRAND_BASE = "https://beta.amllhub.bikonoo.com"
+        private const val BRAND_LOGO_DP = 48
     }
 }
