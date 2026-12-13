@@ -26,7 +26,7 @@ export const RibbonBar = memo(
     return (
       <div
         ref={ref}
-        className="mx-2 mt-2 min-h-fit shrink-0 overflow-hidden rounded-lg border border-line bg-card"
+        className="mx-2 mt-2 min-h-fit shrink-0 overflow-hidden rounded-lg border border-line bg-card/60 shadow-lg backdrop-blur-md"
       >
         <div className="h-[130px] overflow-y-clip">
           <AnimatePresence mode="wait">

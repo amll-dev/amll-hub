@@ -174,7 +174,7 @@ func writeQMMusicErr(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrInvalidInput):
 		pkg.BadRequest(c, "请求参数非法")
 	case errors.Is(err, service.ErrNotFound):
-		pkg.NotFound(c, "未找到该歌曲")
+		pkg.NotFound(c, "未找到该歌曲或歌单")
 	case errors.Is(err, service.ErrNoPlayableURL):
 		pkg.Fail(c, http.StatusNotFound, http.StatusNotFound, "无可用播放链接")
 	case errors.Is(err, service.ErrQMCredentialExpired):

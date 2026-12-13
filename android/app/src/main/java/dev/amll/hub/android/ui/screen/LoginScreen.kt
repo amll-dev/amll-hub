@@ -55,6 +55,7 @@ import dev.amll.hub.android.ui.component.SegmentedTabs
 import dev.amll.hub.android.ui.theme.Amll
 import dev.amll.hub.android.ui.theme.Font
 import dev.amll.hub.android.ui.theme.Radius
+import kotlinx.coroutines.delay
 
 /**
  * 登录页：与 App 其余页面共用同一套颜色/字号/圆角 token，
@@ -68,9 +69,11 @@ fun LoginScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
 
-    // 预取号成功即拉起运营商授权页：用户只需在授权页点一次「一键登录」
+    // 预取号成功即拉起运营商授权页：用户只需在授权页点一次「一键登录」。
+    // 稍等片刻再拉起，避免登录页还没进入前台就启动授权页 Activity 被系统忽略。
     LaunchedEffect(state.mode, activity) {
         if (state.mode == LoginMode.ONE_CLICK && activity != null && !state.oneClickLoading) {
+            delay(400)
             viewModel.loginOneClick(activity) { result -> onLoggedIn(result.user) }
         }
     }

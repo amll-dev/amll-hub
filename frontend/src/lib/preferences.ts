@@ -5,6 +5,7 @@ import type {
   AmllSpringParams,
   UserPreferences,
 } from './types';
+import { TRANSLATION_LANGUAGE_AUTO, TRANSLATION_LANGUAGE_PRESETS } from './lyricTranslation';
 
 /** AMLL 背景渲染器选项（与 react-full 的 BACKGROUND_RENDERERS 对齐） */
 export const AMLL_RENDERER_OPTIONS: {
@@ -48,6 +49,13 @@ export const AMLL_PALETTE_ALGORITHM_OPTIONS: { value: AmllPaletteAlgorithm; labe
   { value: 'octtree', label: '八叉树量化' },
 ];
 
+/** 歌词翻译语言选项：未设置 / 跟随系统 / 常见语言 */
+export const AMLL_TRANSLATION_LANGUAGE_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: '未设置（默认显示第一个翻译）' },
+  { value: TRANSLATION_LANGUAGE_AUTO, label: '跟随系统语言' },
+  ...TRANSLATION_LANGUAGE_PRESETS.map((item) => ({ value: item.code, label: item.label })),
+];
+
 /** 常用字号预设之外的默认值都与 AMLL / 编辑器现有默认保持一致 */
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   amll: {
@@ -84,6 +92,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
     showTranslation: true,
     showRoman: true,
     swapTransRoman: false,
+    translationLanguage: '',
+    translationAskDisabled: false,
   },
   editor: {
     backgroundKey: '',

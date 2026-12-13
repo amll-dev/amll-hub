@@ -50,6 +50,16 @@ function resolveCoepMode(raw) {
   return 'credentialless';
 }
 
+/** 从 VITE_API_BASE 取出 API 源站，用于在 index.html 里提前建连 */
+function originOf(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
 function coepHeaders(mode) {
   if (mode === 'off') return {};
   return {
@@ -61,10 +71,29 @@ function coepHeaders(mode) {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const coepMode = resolveCoepMode(env.COEP_MODE);
+  const apiOrigin = originOf(env.VITE_API_BASE);
 
   return {
     publicDir: 'public',
-    plugins: [react(), tailwindcss(), wasm()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      wasm(),
+      // API 独立域名时提前建连（DNS + TCP + TLS），首屏接口请求能少一轮握手
+      {
+        name: 'amll-api-preconnect',
+        transformIndexHtml() {
+          if (!apiOrigin) return [];
+          return [
+            {
+              tag: 'link',
+              attrs: { rel: 'preconnect', href: apiOrigin, crossorigin: '' },
+              injectTo: 'head',
+            },
+          ];
+        },
+      },
+    ],
     worker: {
       format: 'es',
     },

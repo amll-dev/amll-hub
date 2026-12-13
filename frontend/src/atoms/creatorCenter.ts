@@ -15,6 +15,7 @@ export type View =
   | 'placeholders'
   | 'placeholder-edit'
   | 'plugins'
+  | 'gallery'
   | 'submit';
 
 /** 投稿 Tab */

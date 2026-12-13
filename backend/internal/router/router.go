@@ -24,6 +24,8 @@ type RouterDeps struct {
 	Index        *handler.IndexHandler
 	NotFound     *handler.NotFoundHandler
 	OnlineSearch *handler.OnlineSearchHandler
+	// AMLLAPI AMLL TTML API 兼容接口（/v1/lyrics/*、/v1/lrclib/*）
+	AMLLAPI      *handler.AMLLAPIHandler
 	CloudMusic   *handler.CloudMusicHandler
 	QMMusic      *handler.QMMusicHandler
 	Auth         *handler.AuthHandler
@@ -49,6 +51,7 @@ type RouterDeps struct {
 	Announcement    *handler.AnnouncementHandler
 	UserActivity    *handler.UserActivityHandler
 	UserProfile     *handler.UserProfileHandler
+	UserHighlight   *handler.UserHighlightHandler
 	UserPreference  *handler.UserPreferenceHandler
 	UserSearch      *handler.UserSearchHandler
 	PluginStore     *handler.PluginStoreHandler
@@ -75,6 +78,7 @@ func New(deps RouterDeps) *gin.Engine {
 	indexH := deps.Index
 	nfH := deps.NotFound
 	onlineSearchH := deps.OnlineSearch
+	amllAPIH := deps.AMLLAPI
 	cloudMusicH := deps.CloudMusic
 	qmMusicH := deps.QMMusic
 	authH := deps.Auth
@@ -99,6 +103,7 @@ func New(deps RouterDeps) *gin.Engine {
 	announcementH := deps.Announcement
 	userActivityH := deps.UserActivity
 	userProfileH := deps.UserProfile
+	userHighlightH := deps.UserHighlight
 	userPreferenceH := deps.UserPreference
 	userSearchH := deps.UserSearch
 	pluginStoreH := deps.PluginStore
@@ -181,6 +186,18 @@ func New(deps RouterDeps) *gin.Engine {
 	// ws
 	r.GET("/ws/viewers", wsH.Viewers)
 	r.GET("/ws/notifications", wsH.Notifications)
+
+	// AMLL TTML API 兼容接口：路径与官方 api.amll.dev 保持一致，
+	// 客户端只需把 Base URL 换成本站即可直接使用。
+	amllV1 := r.Group("/v1")
+	{
+		amllV1.GET("/lyrics/search", amllAPIH.SearchLyrics)
+		amllV1.GET("/lyrics/get", amllAPIH.GetLyric)
+		amllV1.GET("/lrclib/search", amllAPIH.LrcLibSearch)
+		// 静态段必须先于参数段注册，否则 gin 构建路由树时会 panic
+		amllV1.GET("/lrclib/get", amllAPIH.LrcLibGet)
+		amllV1.GET("/lrclib/get/:id", amllAPIH.LrcLibGetByID)
+	}
 
 	api := r.Group("/api/v1")
 	{
@@ -372,9 +389,8 @@ func New(deps RouterDeps) *gin.Engine {
 			recruit.POST("/exit", recruitmentH.Exit)
 			recruit.GET("/:id/progress", recruitmentH.Progress)
 			sub.GET("/submissions/:id/recruitment", recruitmentH.Progress)
-			// 投稿 CRUD
+			// 投稿 CRUD（读取接口在公开组注册）
 			sub.POST("/submissions", submissionH.Create)
-			sub.GET("/submissions", submissionH.List)
 			sub.GET("/submissions/stats", submissionH.Stats)
 			// 看板聚合：趋势 / 今日处理榜 / 质量指标
 			sub.GET("/submissions/stats/trend", submissionH.StatsTrend)
@@ -558,14 +574,20 @@ func New(deps RouterDeps) *gin.Engine {
 			sub.DELETE("/lyric-placeholders/:id", placeholderH.Delete)
 			sub.POST("/lyric-placeholders/:id/close", placeholderH.Close)
 			sub.POST("/lyric-placeholders/:id/comments", placeholderH.CreateComment)
-			// 投稿详情及其附属数据仅登录可见（不再匿名公开）
-			sub.GET("/submissions/:id", submissionH.GetDetail)
-			sub.GET("/submissions/:id/ttml", submissionH.GetTtml)
-			sub.GET("/submissions/:id/versions", submissionH.ListVersions)
-			sub.GET("/submissions/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
-			sub.GET("/submissions/:id/comments", commentH.List)
-			sub.GET("/submissions/:id/petitions", petitionLinkH.List)
-			sub.GET("/submissions/:id/placeholders", placeholderLinkH.List)
+		}
+
+		// 投稿广场与详情：匿名可浏览（非草稿投稿），登录后可评论
+		subPub := api.Group("/submissions")
+		subPub.Use(middleware.OptionalAuth(jwtSecret, deps.Redis))
+		{
+			subPub.GET("", submissionH.List)
+			subPub.GET("/:id", submissionH.GetDetail)
+			subPub.GET("/:id/ttml", submissionH.GetTtml)
+			subPub.GET("/:id/versions", submissionH.ListVersions)
+			subPub.GET("/:id/versions/:versionId/ttml", submissionH.GetVersionTtml)
+			subPub.GET("/:id/comments", commentH.List)
+			subPub.GET("/:id/petitions", petitionLinkH.List)
+			subPub.GET("/:id/placeholders", placeholderLinkH.List)
 		}
 
 		// 搜索IP显示
@@ -619,6 +641,8 @@ func New(deps RouterDeps) *gin.Engine {
 			users.GET("/search", userSearchH.Search)
 			users.GET("/:name", userProfileH.Get)
 			users.GET("/:name/submissions", userProfileH.ListSubmissions)
+			users.GET("/:name/feed", userHighlightH.ListFeed)
+			users.GET("/:name/highlights", userHighlightH.ListPublic)
 			users.GET("/:name/activity", userActivityH.GetPublic)
 		}
 	}

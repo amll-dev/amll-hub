@@ -529,16 +529,16 @@ func (s *AuthService) notifySecurityNotices(ctx context.Context, userID string, 
 			hasLocation = true
 		}
 	}
-	title := "检测到新设备登录"
+	title := "检测到您的账号在新设备登录"
 	switch {
 	case hasDevice && hasLocation:
-		title = "检测到新设备异地登录"
+		title = "检测到您的账号在新设备异地登录"
 	case hasLocation:
-		title = "检测到异地登录"
+		title = "检测到您的账号在新地点登录"
 	}
 
 	first := notices[0]
-	lines := []string{"你的账号刚刚在新设备或新地点登录："}
+	lines := []string{"您的账号刚刚在新设备和新地区登录："}
 	if first.Device != "" {
 		lines = append(lines, "设备："+first.Device)
 	}

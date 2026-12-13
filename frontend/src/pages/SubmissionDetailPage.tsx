@@ -42,6 +42,11 @@ import {
 import { formatDateTime } from '@/lib/format';
 import { usernameOf } from '@/lib/username';
 import { MetaItem } from '@/components/submission/MetaItem';
+import {
+  IpMatchInfoBlock,
+  splitArtistNames,
+  useIpMatch,
+} from '@/components/submission/IpMatchImages';
 import { FirstSubmissionBadge } from '@/components/submission/FirstSubmissionBadge';
 import { RecruitmentBadge } from '@/components/submission/RecruitmentBadge';
 import { RevisionBadge } from '@/components/submission/RevisionBadge';
@@ -109,7 +114,15 @@ function SubmissionDetailContent({
   // 详情与 TTML 由 Query 接管：按 id 缓存，loadDetail = refetch
   const detailQuery = useQuery({
     queryKey: queryKeys.submission(id),
-    queryFn: () => api.getSubmissionDetail(id),
+    queryFn: async () => {
+      const data = await api.getSubmissionDetail(id);
+      // 占用成功（claimedRef=true）后，仍可能收到占用请求发出前读取的详情快照：
+      // 首次 GET 与占用请求并发，晚到的响应会把状态覆盖回 pending，
+      // 页面就会一直显示「待审核」直到下次心跳。此时以占用结果为准。
+      return claimedRef.current && data.status === 'pending'
+        ? { ...data, status: 'reviewing' as SubmissionDetail['status'] }
+        : data;
+    },
     staleTime: 15_000,
   });
   const ttmlQuery = useQuery({
@@ -322,6 +335,10 @@ function SubmissionDetailContent({
   // 活动时间线条目
   const activityEntries = useMemo(() => (detail ? buildActivityEntries(detail) : []), [detail]);
 
+  // 标题区右侧 IP 显示：按歌手名匹配团队 / 成员
+  const ipArtists = useMemo(() => splitArtistNames(detail?.artist), [detail?.artist]);
+  const { data: ipMatch } = useIpMatch(ipArtists);
+
   if (loading) {
     return <LyricDetailSkeleton />;
   }
@@ -350,12 +367,14 @@ function SubmissionDetailContent({
   const canReview =
     isReviewer &&
     ['pending', 'reviewing', 'revised', 'need_revision', 'missing_audio'].includes(detail.status);
-  const canUpdateLyric = detail.status !== 'closed';
-  const canUploadAudio = detail.status !== 'closed';
-  const canClose = !['closed', 'approved', 'rejected'].includes(detail.status);
+  const isSubmitter = !!user && detail.submitter === user.name;
+  // 更新 / 上传 / 关闭仅投稿者本人与审核员可见，游客浏览时只读
+  const canManage = isSubmitter || isReviewer;
+  const canUpdateLyric = canManage && detail.status !== 'closed';
+  const canUploadAudio = canManage && detail.status !== 'closed';
+  const canClose = canManage && !['closed', 'approved', 'rejected'].includes(detail.status);
   const audios: SubmissionAudio[] = detail.audios ?? (detail.audio ? [detail.audio] : []);
   const hasAudioSource = audios.length > 0 || ncmSongIds.length > 0 || qmSongIds.length > 0;
-  const isSubmitter = !!user && detail.submitter === user.name;
   const canEditAsSubmitter =
     isSubmitter &&
     ['pending', 'reviewing', 'need_revision', 'missing_audio'].includes(detail.status);
@@ -759,16 +778,20 @@ function SubmissionDetailContent({
                     submitter={detail.submitter}
                   />
                 ))}
-                {/* 网易云歌曲信息自动解析 */}
+                {/* 网易云歌曲信息自动解析（解析接口需登录，游客跳过） */}
                 {ncmSongIds.map((sid) => (
-                  <NcmSongCard key={`ncm-${sid}`} songId={sid} ttml={ttml} />
+                  <NcmSongCard key={`ncm-${sid}`} songId={sid} ttml={ttml} enabled={!!user} />
                 ))}
                 {/* QQ 音乐歌曲信息自动解析 */}
                 {qmSongIds.map((sid) => (
-                  <QmSongCard key={`qq-${sid}`} songId={sid} ttml={ttml} />
+                  <QmSongCard key={`qq-${sid}`} songId={sid} ttml={ttml} enabled={!!user} />
                 ))}
                 {/* 无音频也无平台 ID */}
                 {!hasAudioSource && <p className="text-sm text-ink-3">暂无歌曲信息</p>}
+                {/* 平台解析接口需要登录，游客给出提示避免空白 */}
+                {!user && (ncmSongIds.length > 0 || qmSongIds.length > 0) && (
+                  <p className="text-sm text-ink-3">平台歌曲信息需登录后查看</p>
+                )}
               </div>
             </div>
           )}
@@ -915,6 +938,8 @@ function SubmissionDetailContent({
                   </div>
                 </div>
               )}
+              {/* IP 显示：匹配到的团队 logo + 成员头像 */}
+              <IpMatchInfoBlock match={ipMatch} artists={ipArtists} />
               {/* 审核状态 */}
               <div className="border-t border-line pt-2">
                 <div className="flex flex-wrap items-center gap-2">

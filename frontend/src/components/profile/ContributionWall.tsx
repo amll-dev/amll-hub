@@ -101,7 +101,7 @@ export interface ContributionWallProps {
   username: string;
   /**
    * me：本人视角，走 /users/me/activity（含审核行为）
-   * user：访客视角，走 /users/:name/activity（只统计已通过投稿）
+   * user：访客视角，走 /users/:name/activity（统计全部投稿）
    */
   scope?: 'me' | 'user';
 }

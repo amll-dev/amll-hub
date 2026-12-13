@@ -13,6 +13,7 @@ export function TagInput({
   autoTags = [],
   maxTags,
   hint,
+  placeholder = '输入标签后按回车添加',
 }: {
   tags: string[];
   onAdd: (tag: string) => void;
@@ -23,6 +24,8 @@ export function TagInput({
   maxTags?: number;
   /** 输入框下方的补充说明 */
   hint?: string;
+  /** 输入框占位文案，默认按标签场景展示 */
+  placeholder?: string;
 }) {
   const [input, setInput] = useState('');
 
@@ -71,7 +74,7 @@ export function TagInput({
             add();
           }
         }}
-        placeholder="输入标签后按回车添加"
+        placeholder={placeholder}
         className="h-10 w-full rounded-md border border-input bg-surface-2 px-4 text-sm outline-none focus:border-primary"
       />
       {tags.length > 0 && (

@@ -105,6 +105,18 @@ export const router = createBrowserRouter([
       { path: '/bind-account', element: <BindAccount /> },
       { path: '/messages', element: <MessagesPage /> },
       { path: '/creator', element: guard('auth', <CreatorCenter />) },
+      // 投稿广场与详情公开可读（支持游客浏览），登录后可评论
+      { path: '/creator/gallery', element: <CreatorCenter /> },
+      {
+        path: '/creator/gallery/detail',
+        element: (
+          <SubmissionDetailPage
+            isReviewer={false}
+            backPath="/creator/gallery"
+            backLabel="返回投稿广场"
+          />
+        ),
+      },
       { path: '/creator/plugins', element: guard('auth', <CreatorCenter />) },
       { path: '/creator/plugins/detail', element: guard('auth', <PluginManageDetailPage />) },
       { path: '/plugins', element: <PluginStore /> },

@@ -35,12 +35,14 @@ function useViewerSocket(
   useEffect(() => {
     if (!value) return;
     const token = getToken();
+    // 观看者 WS 需要登录（后端强制鉴权），游客直接跳过连接避免反复重试
+    if (!token) return;
     // token 走 Sec-WebSocket-Protocol，不进 URL：URL 会落进访问日志 / 网关日志 / 浏览器历史
     const url = wsUrl(`/ws/viewers?${param}=${encodeURIComponent(String(value))}`);
 
     return connectWithRetry({
       url,
-      protocols: token ? [token] : undefined,
+      protocols: [token],
       onMessage: (event) => {
         try {
           const data = JSON.parse(event.data) as WsMessage;
@@ -76,10 +78,15 @@ function useStableCallback(callback?: (data: WsMessage) => void) {
 }
 
 /**
- * 歌词投稿 / 请愿的观看者 hook
+ * 歌词投稿 / 请愿 / 占位的观看者 hook
  */
-export function useViewers(id: number, kind: 'submission' | 'request' = 'submission') {
-  return useViewerSocket(kind === 'request' ? 'requestId' : 'submissionId', id, (data) => {
+export function useViewers(
+  id: number,
+  kind: 'submission' | 'request' | 'placeholder' = 'submission'
+) {
+  const param =
+    kind === 'request' ? 'requestId' : kind === 'placeholder' ? 'placeholderId' : 'submissionId';
+  return useViewerSocket(param, id, (data) => {
     // 状态变更：{ type: "submission_changed", submissionId, data: { status, ... } }
     if (data.type === 'submission_changed') {
       const payload = (data.data ?? {}) as { status?: string };

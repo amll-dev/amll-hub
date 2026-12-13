@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Check,
   ListMusic,
   Loader2,
   Mic2,
@@ -17,6 +18,7 @@ import {
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { lazy } from 'react';
 import { PlaylistPanel } from '@/components/PlaylistPanel';
+import { Checkbox } from '@/components/ui/checkbox';
 import { formatDuration } from '@/lib/format';
 import { QM_QUALITY_LABEL, QM_QUALITY_ORDER, type QmQuality } from '@/lib/types';
 import { useAtomValue } from 'jotai';
@@ -31,6 +33,7 @@ import {
   loadingAtom,
   errorAtom,
   selectRequestAtom,
+  translationSelectRequestAtom,
   shuffleAtom,
   repeatModeAtom,
   volumeAtom,
@@ -43,6 +46,12 @@ import {
   type RepeatMode,
 } from '@/atoms/player';
 import { isQualityDowngraded } from '@/lib/quality';
+import {
+  formatTranslationLanguage,
+  resolveTranslationLanguage,
+  TRANSLATION_LANGUAGE_AUTO,
+  TRANSLATION_LANGUAGE_UND,
+} from '@/lib/lyricTranslation';
 
 const LyricsPage = lazy(() =>
   import('@/components/LyricsPage').then((m) => ({ default: m.LyricsPage }))
@@ -145,6 +154,147 @@ export function SongIdSelectDialog() {
                 className="rounded-md px-3 py-1.5 text-sm text-ink-2 transition-colors hover:bg-surface-2"
               >
                 取消
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** 多语言翻译歌词的翻译版本选择弹窗 */
+export function TranslationLanguageSelectDialog() {
+  const request = useAtomValue(translationSelectRequestAtom);
+  const { resolveTranslation } = playerActions;
+  const [selectedCode, setSelectedCode] = useState('');
+  const [dontAskAgain, setDontAskAgain] = useState(false);
+
+  // 每次新请求都重置为当前生效语言
+  useEffect(() => {
+    if (!request) return;
+    setSelectedCode(request.defaultCode);
+    setDontAskAgain(false);
+  }, [request]);
+
+  // 「跟随系统语言」实际会落到的语言，提前展示给用户
+  const systemMatch = request
+    ? resolveTranslationLanguage(
+        TRANSLATION_LANGUAGE_AUTO,
+        request.languages.map((item) => item.code)
+      )
+    : null;
+
+  const itemClass = (active: boolean) =>
+    `flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors ${
+      active
+        ? 'border-primary bg-primary-tint text-primary'
+        : 'border-input bg-surface-2 hover:border-primary hover:bg-primary-tint hover:text-primary'
+    }`;
+
+  const submit = () => {
+    if (!selectedCode) return;
+    resolveTranslation({ language: selectedCode, dontAskAgain });
+  };
+
+  return (
+    <AnimatePresence>
+      {request && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 px-4"
+          onClick={() => resolveTranslation(null)}
+        >
+          <motion.div
+            initial={{ scale: 0.96, y: 8 }}
+            animate={{ scale: 1, y: 0 }}
+            exit={{ scale: 0.96, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+            className="w-full max-w-md rounded-lg border border-line bg-card p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-foreground">选择歌词翻译版本</h3>
+            <p className="mt-1 text-sm text-ink-2">
+              该歌词包含多种语言的翻译，请选择要显示的一种：
+            </p>
+            {/* 语言过多时限制高度内部滚动 */}
+            <ul className="mt-3 max-h-[50vh] space-y-1.5 overflow-y-auto pr-1">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCode(TRANSLATION_LANGUAGE_AUTO)}
+                  className={itemClass(selectedCode === TRANSLATION_LANGUAGE_AUTO)}
+                >
+                  <span className="shrink-0 rounded border border-line bg-card px-1.5 py-0.5 text-[11px] text-ink-3">
+                    自动
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">跟随系统语言</span>
+                    <span className="mt-0.5 block truncate text-xs text-ink-3">
+                      {systemMatch
+                        ? `当前匹配：${formatTranslationLanguage(systemMatch)}`
+                        : '未匹配到歌词里的语言时显示第一个翻译'}
+                    </span>
+                  </span>
+                  {selectedCode === TRANSLATION_LANGUAGE_AUTO && (
+                    <Check className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+              </li>
+              {request.languages.map((language) => (
+                <li key={language.code}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCode(language.code)}
+                    className={itemClass(selectedCode === language.code)}
+                  >
+                    <span className="shrink-0 rounded border border-line bg-card px-1.5 py-0.5 text-[11px] text-ink-3">
+                      {language.code === TRANSLATION_LANGUAGE_UND ? '未标注' : language.code}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{language.label}</span>
+                      {language.sample && (
+                        <span className="mt-0.5 block truncate text-xs text-ink-3">
+                          {language.sample}
+                        </span>
+                      )}
+                    </span>
+                    {selectedCode === language.code && <Check className="h-4 w-4 shrink-0" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-ink-2">
+              <Checkbox
+                checked={dontAskAgain}
+                onCheckedChange={setDontAskAgain}
+                className="mt-0.5"
+              />
+              <span>
+                不再询问
+                <span className="mt-0.5 block text-xs text-ink-3">
+                  保存所选语言，之后播放多语言歌词时直接使用，可在个性化设置中恢复询问
+                </span>
+              </span>
+            </label>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => resolveTranslation(null)}
+                className="shrink-0 rounded-md px-3 py-1.5 text-sm text-ink-2 transition-colors hover:bg-surface-2"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={submit}
+                disabled={!selectedCode}
+                className="shrink-0 rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                确定
               </button>
             </div>
           </motion.div>
@@ -601,14 +751,20 @@ export function PlayerBar() {
 
 /** 播放器套件：底栏 + 选择弹窗 + 歌词页 + 播放列表 */
 export function Player() {
+  // 歌词页依赖 AMLL 整包：有曲目（开始播放）时就挂载预加载，点开歌词页无需再等 chunk；
+  // 无曲目时不加载，避免拖慢首屏
+  const track = useAtomValue(trackAtom);
   return (
     <>
       <PlayerBar />
       <SongIdSelectDialog />
+      <TranslationLanguageSelectDialog />
       <PlaylistPanel />
-      <Suspense fallback={null}>
-        <LyricsPage />
-      </Suspense>
+      {track && (
+        <Suspense fallback={null}>
+          <LyricsPage />
+        </Suspense>
+      )}
     </>
   );
 }

@@ -31,6 +31,7 @@ import { ActivityTimelineItem } from '@/components/submission/ActivityTimelineIt
 import { CommentItem } from '@/components/submission/CommentItem';
 import type { CommentBase, ReviewAction, SubmissionDetail } from '@/lib/types';
 import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
 
 /** 审核动作 */
 type PluginReviewAction = 'approve' | 'reject';
@@ -147,7 +148,7 @@ export function CommentSection({
   const [mode, setMode] = useState<'write' | 'preview'>('write');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, openLogin } = useAuth();
   const isRecruitment = target.kind === 'submission' && hasRecruitmentTag(detail?.tags);
 
   // 评论列表
@@ -413,150 +414,168 @@ export function CommentSection({
           </button>
         )}
 
-      {/* 快捷模板 */}
-      {templates && (
-        <div className="mb-2 flex flex-wrap gap-2">
-          {templates.map((t) => (
-            <button
-              key={t.label}
-              type="button"
-              onClick={() => {
-                setText(t.value);
-                setMode('write');
-              }}
-              className="rounded bg-surface-2 px-2 py-1 text-xs text-ink-2 hover:text-foreground"
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* 未登录：仅浏览评论，登录后可发言 */}
+      {!user && (
+        <div className="rounded-md border border-dashed border-line bg-surface-2 px-4 py-6 text-center">
+          <p className="text-sm text-ink-3">登录后即可参与评论</p>
+          <Button className="mt-3" size="sm" onClick={() => openLogin()}>
+            去登录
+          </Button>
         </div>
       )}
 
-      {/* 编写/预览切换 + Markdown 工具栏 */}
-      <div className="rounded-md border border-input bg-surface-2">
-        {/* 标签栏 */}
-        <div className="flex items-center justify-between border-b border-line px-3 py-2">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setMode('write')}
-              className={`flex items-center gap-1 px-2 py-0.5 text-sm transition-colors ${
-                mode === 'write'
-                  ? 'border-b-2 border-primary font-medium text-foreground'
-                  : 'text-ink-3 hover:text-foreground'
-              }`}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              编写
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('preview')}
-              className={`flex items-center gap-1 px-2 py-0.5 text-sm transition-colors ${
-                mode === 'preview'
-                  ? 'border-b-2 border-primary font-medium text-foreground'
-                  : 'text-ink-3 hover:text-foreground'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              预览
-            </button>
-          </div>
-          {/* Markdown 工具栏 */}
-          {mode === 'write' && (
-            <div className="flex items-center gap-1">
-              {MD_TOOLS.map((tool) => (
+      {user && (
+        <>
+          {/* 快捷模板 */}
+          {templates && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {templates.map((t) => (
                 <button
-                  key={tool.title}
+                  key={t.label}
                   type="button"
-                  title={tool.title}
-                  onClick={() => insertMd(tool.action)}
-                  className="rounded p-1 text-ink-3 transition-colors hover:bg-surface-2 hover:text-foreground"
+                  onClick={() => {
+                    setText(t.value);
+                    setMode('write');
+                  }}
+                  className="rounded bg-surface-2 px-2 py-1 text-xs text-ink-2 hover:text-foreground"
                 >
-                  <tool.icon className="h-3.5 w-3.5" />
+                  {t.label}
                 </button>
               ))}
             </div>
           )}
-        </div>
 
-        {/* 编写区 */}
-        {mode === 'write' ? (
-          <Textarea
-            ref={textareaRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={4}
-            placeholder="在此添加您的评论...（支持 Markdown 格式）"
-            className="w-full resize-y rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0"
-          />
-        ) : (
-          <div
-            className="comment-markdown min-h-[100px] px-4 py-3 text-sm leading-relaxed text-foreground"
-            dangerouslySetInnerHTML={{
-              __html: previewHtml || "<p class='text-ink-3'>没有内容可预览</p>",
-            }}
-          />
-        )}
-      </div>
+          {/* 编写/预览切换 + Markdown 工具栏 */}
+          <div className="rounded-md border border-input bg-surface-2">
+            {/* 标签栏 */}
+            <div className="flex items-center justify-between border-b border-line px-3 py-2">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode('write')}
+                  className={`flex items-center gap-1 px-2 py-0.5 text-sm transition-colors ${
+                    mode === 'write'
+                      ? 'border-b-2 border-primary font-medium text-foreground'
+                      : 'text-ink-3 hover:text-foreground'
+                  }`}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  编写
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('preview')}
+                  className={`flex items-center gap-1 px-2 py-0.5 text-sm transition-colors ${
+                    mode === 'preview'
+                      ? 'border-b-2 border-primary font-medium text-foreground'
+                      : 'text-ink-3 hover:text-foreground'
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  预览
+                </button>
+              </div>
+              {/* Markdown 工具栏 */}
+              {mode === 'write' && (
+                <div className="flex items-center gap-1">
+                  {MD_TOOLS.map((tool) => (
+                    <button
+                      key={tool.title}
+                      type="button"
+                      title={tool.title}
+                      onClick={() => insertMd(tool.action)}
+                      className="rounded p-1 text-ink-3 transition-colors hover:bg-surface-2 hover:text-foreground"
+                    >
+                      <tool.icon className="h-3.5 w-3.5" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
-      {/* 操作按钮 */}
-      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-        {(pluginReview || canReview) &&
-          (pluginReview ? pluginActionKeys : submissionActionKeys).map((key) => {
-            const meta =
-              isRecruitment && key === 'approve'
-                ? {
-                    ...ACTION_META[key],
-                    label: '接受',
-                    color: 'bg-blue-600 hover:bg-blue-700 text-white',
-                  }
-                : ACTION_META[key];
-            const Icon = meta.icon;
-            const label = pluginReview ? (pluginActionLabels[key] ?? meta.label) : meta.label;
-            // 招募稿只接受待审核 / 审核中的新稿；需修改、缺音频等状态下后端会 400，
-            // 这里提前置灰，避免审核员点下去才发现规则不同。
-            const recruitmentBlocked =
-              isRecruitment &&
-              key === 'approve' &&
-              target.kind === 'submission' &&
-              !!detail &&
-              detail.status !== 'pending' &&
-              detail.status !== 'reviewing';
-            return (
-              <motion.button
-                key={key}
-                type="button"
-                onClick={() => doReview(key)}
-                disabled={reviewing || posting || recruitmentBlocked}
-                title={
-                  recruitmentBlocked
-                    ? '审核招募只接受待审核 / 审核中的新稿，该稿件请走普通审核流程'
-                    : undefined
-                }
-                {...buttonTap}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${meta.color}`}
-              >
-                {reviewing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Icon className="h-4 w-4" />
-                )}
-                {label}
-              </motion.button>
-            );
-          })}
-        <motion.button
-          type="button"
-          onClick={post}
-          disabled={posting || reviewing || !text.trim()}
-          {...buttonTap}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50"
-        >
-          {posting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          评论
-        </motion.button>
-      </div>
+            {/* 编写区 */}
+            {mode === 'write' ? (
+              <Textarea
+                ref={textareaRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={4}
+                placeholder="在此添加您的评论...（支持 Markdown 格式）"
+                className="w-full resize-y rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0"
+              />
+            ) : (
+              <div
+                className="comment-markdown min-h-[100px] px-4 py-3 text-sm leading-relaxed text-foreground"
+                dangerouslySetInnerHTML={{
+                  __html: previewHtml || "<p class='text-ink-3'>没有内容可预览</p>",
+                }}
+              />
+            )}
+          </div>
+
+          {/* 操作按钮 */}
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+            {(pluginReview || canReview) &&
+              (pluginReview ? pluginActionKeys : submissionActionKeys).map((key) => {
+                const meta =
+                  isRecruitment && key === 'approve'
+                    ? {
+                        ...ACTION_META[key],
+                        label: '接受',
+                        color: 'bg-blue-600 hover:bg-blue-700 text-white',
+                      }
+                    : ACTION_META[key];
+                const Icon = meta.icon;
+                const label = pluginReview ? (pluginActionLabels[key] ?? meta.label) : meta.label;
+                // 招募稿只接受待审核 / 审核中的新稿；需修改、缺音频等状态下后端会 400，
+                // 这里提前置灰，避免审核员点下去才发现规则不同。
+                const recruitmentBlocked =
+                  isRecruitment &&
+                  key === 'approve' &&
+                  target.kind === 'submission' &&
+                  !!detail &&
+                  detail.status !== 'pending' &&
+                  detail.status !== 'reviewing';
+                return (
+                  <motion.button
+                    key={key}
+                    type="button"
+                    onClick={() => doReview(key)}
+                    disabled={reviewing || posting || recruitmentBlocked}
+                    title={
+                      recruitmentBlocked
+                        ? '审核招募只接受待审核 / 审核中的新稿，该稿件请走普通审核流程'
+                        : undefined
+                    }
+                    {...buttonTap}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${meta.color}`}
+                  >
+                    {reviewing ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Icon className="h-4 w-4" />
+                    )}
+                    {label}
+                  </motion.button>
+                );
+              })}
+            <motion.button
+              type="button"
+              onClick={post}
+              disabled={posting || reviewing || !text.trim()}
+              {...buttonTap}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50"
+            >
+              {posting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              评论
+            </motion.button>
+          </div>
+        </>
+      )}
 
       {/* 审核消息提示 */}
       {reviewMsg && (

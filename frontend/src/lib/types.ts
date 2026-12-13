@@ -1198,6 +1198,47 @@ export interface PublicSubmissionList {
   items: PublicSubmissionItem[];
 }
 
+/** 公开主页「各类投稿」的类型 */
+export type PublicHighlightType =
+  'lyric' | 'daily' | 'search_ip' | 'request' | 'placeholder' | 'plugin';
+
+/** 各类投稿列表项（后端只返回已通过 / 已公开内容） */
+export interface PublicHighlightItem {
+  id: number;
+  title: string;
+  subtitle: string;
+  /** 仅插件：plugin_key，用于详情页链接 */
+  slug?: string;
+  createdAt: string;
+}
+
+export interface PublicHighlightGroup {
+  type: PublicHighlightType;
+  total: number;
+  items: PublicHighlightItem[];
+}
+
+export interface PublicHighlights {
+  groups: PublicHighlightGroup[];
+}
+
+/** 主页「投稿」页的统一列表项（各类型共用） */
+export interface PublicFeedItem {
+  type: PublicHighlightType;
+  id: number;
+  title: string;
+  subtitle: string;
+  /** 仅插件：plugin_key */
+  slug?: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface PublicFeedList {
+  total: number;
+  items: PublicFeedItem[];
+}
+
 export type UserSubmissionSort = 'newest' | 'oldest' | 'updated';
 
 /** PUT /api/v1/users/me/profile 的入参与回执 */
@@ -1306,6 +1347,13 @@ export interface AmllPreferences {
   showRoman: boolean;
   /** 交换音译行与翻译行的位置 */
   swapTransRoman: boolean;
+  /**
+   * 歌词翻译语言：空串未设置（播放时默认显示第一个翻译）、
+   * `auto` 跟随系统语言、其他为 BCP-47 标签
+   */
+  translationLanguage: string;
+  /** 播放多语言翻译歌词时不再弹窗询问（默认 false，即每次都问） */
+  translationAskDisabled: boolean;
 }
 
 /** 歌词编辑器背景偏好 */

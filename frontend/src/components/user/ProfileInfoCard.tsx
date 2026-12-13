@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Cake, CalendarDays, ShieldQuestion, UserRound } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
@@ -47,11 +48,19 @@ export function ProfileInfoCard({
   ];
 
   return (
-    <Card className={cn('gap-0 p-5', className)}>
-      <CardHeader className="px-0">
-        <CardTitle className="text-base">个人资料</CardTitle>
+    <Card className={cn('gap-0 p-4', className)}>
+      <CardHeader className="flex-row items-center justify-between gap-2 px-0">
+        <CardTitle className="text-sm">个人资料</CardTitle>
+        {profile.isSelf && (
+          <Link
+            to="/profile/info"
+            className="text-xs text-ink-3 transition-colors hover:text-primary"
+          >
+            编辑资料
+          </Link>
+        )}
       </CardHeader>
-      <CardContent className="px-0 pt-3">
+      <CardContent className="px-0 pt-2.5">
         <dl className="divide-y divide-line">
           {rows.map((row) => {
             const empty = !row.value;
@@ -60,14 +69,14 @@ export function ProfileInfoCard({
             if (empty && (!profile.isSelf || row.hideWhenEmpty)) return null;
             const Icon = row.icon;
             return (
-              <div key={row.key} className="flex items-center justify-between gap-4 py-2.5">
-                <dt className="flex shrink-0 items-center gap-1.5 text-sm text-ink-3">
+              <div key={row.key} className="flex items-center justify-between gap-4 py-2">
+                <dt className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3">
                   <Icon className="h-3.5 w-3.5" />
                   {row.label}
                 </dt>
                 <dd
                   className={cn(
-                    'min-w-0 truncate text-sm',
+                    'min-w-0 truncate text-xs',
                     empty ? 'text-ink-3' : 'font-medium text-foreground'
                   )}
                 >

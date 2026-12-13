@@ -4,9 +4,18 @@ import { useSongPreview } from '@/hooks/useSongPreview';
 import { SongPreviewCard, SongPreviewStatus } from '@/components/submission/SongPreviewCard';
 
 /** 网易云歌曲信息卡片 */
-export function NcmSongCard({ songId, ttml }: { songId: string; ttml?: string }) {
+export function NcmSongCard({
+  songId,
+  ttml,
+  enabled = true,
+}: {
+  songId: string;
+  ttml?: string;
+  /** 游客浏览时解析接口不可用，跳过请求 */
+  enabled?: boolean;
+}) {
   const { playNcmSong, openLyricsPage, loading: playerLoading } = usePlayer();
-  const { info, loading, error } = useSongPreview(songId, api.parseNcmMusic);
+  const { info, loading, error } = useSongPreview(songId, api.parseNcmMusic, enabled);
 
   // 播放
   const handlePlay = async () => {

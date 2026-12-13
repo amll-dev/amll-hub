@@ -1,114 +1,108 @@
-import type { Ref } from 'react';
-import { Link } from 'react-router-dom';
-import { Cake, Pencil, UserRound } from 'lucide-react';
+import type { ReactNode, Ref } from 'react';
+import { Pencil } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
-import { formatDate } from '@/lib/format';
-import { GENDER_LABEL } from '@/lib/profile';
+import { cn } from '@/lib/utils';
 import type { PublicUserProfile } from '@/lib/types';
 
 /**
- * 主页头部：头像 / 昵称 / 签名，整体叠在 banner 底部。
+ * 主页头部：头像 / 昵称 / 签名，整体压在 banner 底部，头像完全位于背景图内。
  * overlayText 为 true（有自定义背景图）时文字改用白色 + 投影，直接压在图片上。
  */
 export function UserHeader({
   profile,
   anchorRef,
   overlayText = false,
+  readOnly = false,
+  actions,
+  onEditBio,
 }: {
   profile: PublicUserProfile;
   /** 头像行，供页面判断「是否已滚过头像」 */
   anchorRef?: Ref<HTMLDivElement>;
   /** 背景图上的文字用白色 */
   overlayText?: boolean;
+  /** 本人预览访客视角时隐藏「去写一句」等本人入口 */
+  readOnly?: boolean;
+  /** 横幅右下角操作区（视角切换 / 装扮） */
+  actions?: ReactNode;
+  /** 本人点击「编辑签名」：页内弹窗编辑，不跳转 */
+  onEditBio?: () => void;
 }) {
   const initial = (profile.displayName || profile.name || '?').charAt(0).toUpperCase();
-
-  const meta: { key: string; icon: typeof Cake; text: string }[] = [
-    {
-      key: 'birthday',
-      icon: Cake,
-      text: profile.birthday ? formatDate(profile.birthday) : '',
-    },
-    {
-      key: 'gender',
-      icon: UserRound,
-      text: profile.gender === 'unknown' ? '' : GENDER_LABEL[profile.gender],
-    },
-  ].filter((m) => m.text !== '');
+  const canEditBio = profile.isSelf && !readOnly && !!onEditBio;
 
   const nameClass = overlayText ? 'text-white' : 'text-foreground';
-  const subClass = overlayText ? 'text-white/80' : 'text-ink-3';
+  const subClass = overlayText ? 'text-white/75' : 'text-ink-3';
   const bioClass = overlayText ? 'text-white/90' : 'text-ink-2';
   // 图片内容不可控，白色文字加投影保证可读
   const shadowClass = overlayText ? 'drop-shadow-[0_1px_3px_rgba(0,0,0,0.55)]' : '';
 
   return (
-    <div className="relative">
-      <div ref={anchorRef} className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex min-w-0 items-end gap-4">
-          <Avatar
-            className={`h-24 w-24 shrink-0 ring-4 sm:h-28 sm:w-28 ${
-              overlayText ? 'ring-white/70' : 'ring-background'
-            }`}
-          >
-            {profile.avatar && <AvatarImage src={profile.avatar} alt="" />}
-            <AvatarFallback className="text-3xl">{initial}</AvatarFallback>
-          </Avatar>
-          <div className={`min-w-0 pb-1 ${shadowClass}`}>
-            <h1 className={`truncate text-2xl font-bold tracking-tight ${nameClass}`}>
-              {profile.displayName || profile.name}
-            </h1>
-            <p className={`mt-0.5 truncate text-sm ${subClass}`}>@{profile.name}</p>
-            {profile.bio ? (
+    <div ref={anchorRef} className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex min-w-0 items-end gap-4">
+        <Avatar
+          className={cn(
+            'h-16 w-16 shrink-0 ring-4 sm:h-20 sm:w-20',
+            overlayText ? 'ring-white/80' : 'ring-background'
+          )}
+        >
+          {profile.avatar && <AvatarImage src={profile.avatar} alt="" />}
+          <AvatarFallback className="text-xl">{initial}</AvatarFallback>
+        </Avatar>
+
+        <div className={cn('min-w-0', shadowClass)}>
+          <h1 className={cn('truncate text-lg font-bold tracking-tight', nameClass)}>
+            {profile.displayName || profile.name}
+          </h1>
+          <p className={cn('mt-0.5 truncate text-xs', subClass)}>@{profile.name}</p>
+          {profile.bio ? (
+            <div className="mt-1 flex min-w-0 items-start gap-1.5">
               <p
-                className={`mt-1.5 max-w-2xl whitespace-pre-line text-sm leading-relaxed ${bioClass}`}
+                className={cn(
+                  'line-clamp-1 max-w-2xl whitespace-pre-line text-sm leading-relaxed sm:line-clamp-2',
+                  bioClass
+                )}
               >
                 {profile.bio}
               </p>
-            ) : (
-              profile.isSelf && (
-                <p className={`mt-1.5 text-sm ${subClass}`}>
-                  还没有个性签名，
-                  <Link
-                    to="/profile/info"
-                    className={overlayText ? 'underline' : 'text-primary hover:underline'}
-                  >
-                    去写一句
-                  </Link>
-                </p>
-              )
-            )}
-          </div>
+              {canEditBio && (
+                <button
+                  type="button"
+                  onClick={() => onEditBio?.()}
+                  aria-label="编辑个性签名"
+                  title="编辑个性签名"
+                  className={cn(
+                    'mt-0.5 shrink-0 rounded p-0.5 transition-colors',
+                    overlayText
+                      ? 'text-white/70 hover:bg-white/20 hover:text-white'
+                      : 'text-ink-3 hover:bg-surface-2 hover:text-primary'
+                  )}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            canEditBio && (
+              <p className={cn('mt-1 text-xs', subClass)}>
+                还没有个性签名，
+                <button
+                  type="button"
+                  onClick={() => onEditBio?.()}
+                  className={cn(
+                    'font-medium',
+                    overlayText ? 'underline' : 'text-primary hover:underline'
+                  )}
+                >
+                  去写一句
+                </button>
+              </p>
+            )
+          )}
         </div>
-
-        {profile.isSelf && (
-          <div className="pb-1">
-            <Button asChild variant="secondary" size="sm">
-              <Link to="/profile/info">
-                <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                编辑资料
-              </Link>
-            </Button>
-          </div>
-        )}
       </div>
 
-      {meta.length > 0 && (
-        <div
-          className={`mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs ${subClass} ${shadowClass}`}
-        >
-          {meta.map((m) => {
-            const Icon = m.icon;
-            return (
-              <span key={m.key} className="inline-flex items-center gap-1">
-                <Icon className="h-3.5 w-3.5" />
-                {m.text}
-              </span>
-            );
-          })}
-        </div>
-      )}
+      {actions && <div className="shrink-0">{actions}</div>}
     </div>
   );
 }

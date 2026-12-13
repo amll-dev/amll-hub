@@ -45,7 +45,7 @@ func (h *UserActivityHandler) Get(c *gin.Context) {
 }
 
 // GetPublic GET /api/v1/users/:name/activity?year=2026
-// 访客视角：只统计已通过投稿，不含审核行为。
+// 访客视角：统计全部投稿（不限审核状态），不含审核行为。
 func (h *UserActivityHandler) GetPublic(c *gin.Context) {
 	name := strings.TrimSpace(c.Param("name"))
 	if !validProfileName(name) {

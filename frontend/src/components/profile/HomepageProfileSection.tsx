@@ -10,7 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
-import { compressBanner } from '@/lib/image';
+import { compressBannerArea, type CropArea } from '@/lib/image';
 import { buttonTap } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/DatePicker';
@@ -25,7 +25,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { SectionCard } from '@/components/profile/SectionCard';
-import { AvatarUploadDialog } from '@/components/profile/AvatarUploadDialog';
+import { ImageCropDialog } from '@/components/shared/ImageCropDialog';
 import type { Gender, PublicUserProfile } from '@/lib/types';
 
 const GENDER_OPTIONS: { value: Gender; label: string }[] = [
@@ -239,9 +239,9 @@ function BannerSection({ username, profile }: { username: string; profile: Publi
   const [bannerFile, setBannerFile] = useState<File | null>(null);
 
   const mutation = useMutation({
-    // 本地先按 3:1 居中裁切并压缩
-    mutationFn: async (vars: { file: File; zoom: number }) => {
-      const compressed = await compressBanner(vars.file, vars.zoom);
+    // 本地按选区裁成 8:1 并压缩
+    mutationFn: async (vars: { file: File; crop: CropArea }) => {
+      const compressed = await compressBannerArea(vars.file, vars.crop);
       return api.uploadBanner(compressed);
     },
     onMutate: () => setMsg(null),
@@ -269,15 +269,15 @@ function BannerSection({ username, profile }: { username: string; profile: Publi
     <SectionCard
       icon={<ImageIcon />}
       title="主页背景图"
-      description="建议横图（3:1），上传前可调整裁切范围，保存时自动压缩为 WebP"
+      description="建议宽幅横图（8:1），上传前可调整裁切范围，保存时自动压缩为 WebP"
     >
-      <div className="relative aspect-[3/1] w-full overflow-hidden rounded-md border border-line bg-surface-2">
+      <div className="relative aspect-[8/1] w-full overflow-hidden rounded-md border border-line bg-surface-2">
         {bannerUrl ? (
           <img
             src={bannerUrl}
             alt=""
-            width={1200}
-            height={400}
+            width={1600}
+            height={200}
             decoding="async"
             className="h-full w-full object-cover"
           />
@@ -322,17 +322,18 @@ function BannerSection({ username, profile }: { username: string; profile: Publi
         {msg && <p className={`text-sm ${msg.ok ? 'text-success' : 'text-error'}`}>{msg.text}</p>}
       </div>
 
-      <AvatarUploadDialog
+      <ImageCropDialog
         open={bannerFile !== null}
         file={bannerFile}
         pending={mutation.isPending}
         onCancel={closeBannerDialog}
-        onConfirm={(zoom) => {
+        onConfirm={({ crop }) => {
           if (!bannerFile) return;
-          mutation.mutate({ file: bannerFile, zoom }, { onSettled: closeBannerDialog });
+          mutation.mutate({ file: bannerFile, crop }, { onSettled: closeBannerDialog });
         }}
         title="上传背景图"
-        shape="wide"
+        hint="拖动选区调整构图，比例固定 8:1"
+        aspect={8}
       />
     </SectionCard>
   );

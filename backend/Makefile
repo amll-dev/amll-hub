@@ -3,13 +3,16 @@ PKG := github.com/amll-dev/amll-hub/backend
 MIGRATE_DSN ?= "postgres://$${DB_USER:-ttml}:$${DB_PASSWORD:-ttml}@localhost:5432/$${DB_NAME:-ttml_db}?sslmode=disable"
 MIGRATE_BIN ?= $(shell command -v migrate 2>/dev/null || printf '%s/.dev/bin/migrate' "$(CURDIR)/..")
 
-.PHONY: tidy run build test lint migrate-up migrate-down docker-build docker-help
+.PHONY: tidy run dev build test lint migrate-up migrate-down docker-build docker-help
 
 tidy:
 	go mod tidy
 
 run:
 	go run ./cmd/server
+
+dev:
+	air
 
 build:
 	go build -v -o $(APP) ./cmd/server

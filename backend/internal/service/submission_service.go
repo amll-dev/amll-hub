@@ -455,8 +455,11 @@ func (s *SubmissionService) List(ctx context.Context, user *SubmissionUser, q Su
 		Page:     q.Page,
 		Limit:    q.Limit,
 	}
-	// creator 模式必须指定 submitter
+	// creator 模式必须指定 submitter；游客在 creator 模式下返回空列表
 	if rq.Mode == "creator" || rq.Mode == "" {
+		if user == nil {
+			return &SubmissionListResult{Items: []Submission{}}, nil
+		}
 		rq.Submitter = user.Name
 	}
 	res, err := s.subRepo.List(ctx, rq)
@@ -1240,7 +1243,7 @@ func (s *SubmissionService) Close(ctx context.Context, user *SubmissionUser, id 
 }
 
 // AddComment 新增评论。
-// 可见范围与 ListComments 一致：仅投稿者本人与审核员/管理员可评论；
+// 所有登录用户均可评论非草稿投稿；草稿仅投稿者本人与审核员/管理员可评论，
 // 越权返回 ErrSubmissionNotFound（对外 404），不泄露投稿是否存在。
 func (s *SubmissionService) AddComment(
 	ctx context.Context, user *SubmissionUser, id int64, content string, isReviewer bool,
@@ -1259,7 +1262,7 @@ func (s *SubmissionService) AddComment(
 		}
 		return err
 	}
-	if sub.Submitter != user.Name && !isReviewer {
+	if !canViewSubmission(sub, user.Name, isReviewer) {
 		return ErrSubmissionNotFound
 	}
 	c := &model.Comment{

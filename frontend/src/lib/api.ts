@@ -69,6 +69,8 @@ import type {
   TtmlValidationResult,
   MyProfileFields,
   PublicSubmissionList,
+  PublicHighlights,
+  PublicFeedList,
   PublicUserProfile,
   UpdateMyProfilePayload,
   UpdateUserPreferencesPayload,
@@ -813,6 +815,24 @@ export const api = {
     return request<SubmissionListResult>(`/api/v1/submissions?${sp.toString()}`);
   },
 
+  /** 投稿广场列表（公开，仅返回非草稿投稿） GET /api/v1/submissions?mode=square */
+  listSquareSubmissions(params: {
+    status?: string;
+    search?: string;
+    language?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<SubmissionListResult> {
+    const sp = new URLSearchParams();
+    sp.set('mode', 'square');
+    sp.set('status', params.status ?? 'all');
+    if (params.search) sp.set('search', params.search);
+    if (params.language) sp.set('language', params.language);
+    if (params.page) sp.set('page', String(params.page));
+    if (params.limit) sp.set('limit', String(params.limit));
+    return request<SubmissionListResult>(`/api/v1/submissions?${sp.toString()}`);
+  },
+
   /** 全部投稿列表 (审核中心用) GET /api/v1/submissions?mode=review */
   listAllSubmissions(params: {
     status?: string;
@@ -909,6 +929,34 @@ export const api = {
     return request<PublicSubmissionList>(
       `/api/v1/users/${encodeURIComponent(name)}/submissions${qs}`
     );
+  },
+
+  /** 公开主页各类投稿聚合 GET /api/v1/users/:name/highlights（仅已通过内容） */
+  getUserHighlights(name: string): Promise<PublicHighlights> {
+    return request<PublicHighlights>(`/api/v1/users/${encodeURIComponent(name)}/highlights`);
+  },
+
+  /** 公开主页投稿页：统一返回各类型投稿 GET /api/v1/users/:name/feed */
+  getUserFeed(
+    name: string,
+    params: {
+      type?: string;
+      status?: string;
+      language?: string;
+      sort?: UserSubmissionSort;
+      page?: number;
+      limit?: number;
+    } = {}
+  ): Promise<PublicFeedList> {
+    const qs = buildQuery({
+      type: params.type,
+      status: params.status,
+      language: params.language,
+      sort: params.sort,
+      page: params.page,
+      limit: params.limit,
+    });
+    return request<PublicFeedList>(`/api/v1/users/${encodeURIComponent(name)}/feed${qs}`);
   },
 
   /** 公开贡献墙 GET /api/v1/users/:name/activity?year=（仅 approved） */

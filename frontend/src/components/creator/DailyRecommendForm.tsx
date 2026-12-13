@@ -8,9 +8,11 @@ import { formatDateKey } from '@/lib/date';
 import { queryKeys } from '@/lib/query';
 import { insertMarkup, MARKUP_BUTTONS, parseMarkupText } from '@/lib/markup';
 import { formatBytes } from '@/lib/format';
+import { compressImageAreaTo } from '@/lib/image';
 import { buttonTap, fadeUp, staggerContainer } from '@/lib/motion';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { MusicSearchPanel, type PickedSong } from '@/components/shared/MusicSearchPanel';
+import { ImageCropDialog, type ImageCropResult } from '@/components/shared/ImageCropDialog';
 import { qmCoverAbsolute, qmCoverProxy } from '@/lib/qm';
 import type { MusicPlatform } from '@/lib/types';
 import { Textarea } from '@/components/ui/textarea';
@@ -68,6 +70,9 @@ export function DailyRecommendForm({ onSuccess }: { onSuccess?: (date: string) =
     []
   );
   const [coverDragOver, setCoverDragOver] = useState(false);
+  // 待裁切的封面原图
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropProcessing, setCropProcessing] = useState(false);
   // 封面预览图加载状态
   const [coverImgLoaded, setCoverImgLoaded] = useState(false);
   useEffect(() => {
@@ -302,7 +307,36 @@ export function DailyRecommendForm({ onSuccess }: { onSuccess?: (date: string) =
   const handleCoverInputChange = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
-    uploadCover(file);
+    if (!file.type.startsWith('image/')) {
+      setSubmitMsg({ type: 'error', text: '请上传图片文件' });
+      return;
+    }
+    // GIF 裁切会丢帧，不裁直接上传
+    if (file.type === 'image/gif') {
+      uploadCover(file);
+      return;
+    }
+    setCropFile(file);
+  };
+
+  /** 封面固定 1:1：裁切后再上传 */
+  const handleCropConfirm = async ({ crop }: ImageCropResult) => {
+    if (!cropFile || cropProcessing) return;
+    setCropProcessing(true);
+    try {
+      const prepared = await compressImageAreaTo(cropFile, crop, {
+        width: 1000,
+        height: 1000,
+        maxSizeMB: 0.8,
+        initialQuality: 0.9,
+      });
+      setCropFile(null);
+      uploadCover(prepared);
+    } catch (err) {
+      setSubmitMsg({ type: 'error', text: err instanceof Error ? err.message : '图片处理失败' });
+    } finally {
+      setCropProcessing(false);
+    }
   };
 
   const removeCover = () => {
@@ -476,7 +510,22 @@ export function DailyRecommendForm({ onSuccess }: { onSuccess?: (date: string) =
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={(e) => handleCoverInputChange(e.target.files)}
+          onChange={(e) => {
+            handleCoverInputChange(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <ImageCropDialog
+          open={cropFile !== null}
+          file={cropFile}
+          pending={cropProcessing}
+          onCancel={() => {
+            if (!cropProcessing) setCropFile(null);
+          }}
+          onConfirm={(result) => void handleCropConfirm(result)}
+          title="裁切封面"
+          hint="拖动选区调整构图，比例固定 1:1"
+          aspect={1}
         />
         {!cover ? (
           <div

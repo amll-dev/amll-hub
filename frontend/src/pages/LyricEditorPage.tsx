@@ -32,7 +32,11 @@ import {
 
 import { ReviewReportDialog } from '@/editor/modules/review/modals/ReviewReportDialog';
 import { AudioSourcePicker } from '@/components/review/AudioSourcePicker';
-import { EditorTheme, EditorWorkbench } from '@/components/review/EditorWorkbench';
+import {
+  EditorTheme,
+  EditorWorkbench,
+  CustomBackgroundLayer,
+} from '@/components/review/EditorWorkbench';
 import { LyricEditorHeader } from '@/components/review/LyricEditorHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -579,7 +583,8 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
 
   return (
     <EditorTheme>
-      <div className="flex h-screen flex-col overflow-hidden">
+      <div className="relative isolate flex h-screen flex-col overflow-hidden bg-background">
+        <CustomBackgroundLayer />
         <LyricEditorHeader
           title={title}
           subtitle={`${lyricLines.lyricLines.length} 行 · ${isDirty ? '有未保存改动' : '未改动'}${

@@ -13,7 +13,7 @@ import { forceInvokeKeyBindingAtom } from '$/utils/keybindings.ts';
 export const TouchSyncPanel: FC = () => {
   const store = useStore();
   return (
-    <div className="mx-2 mb-2 shrink-0 rounded-lg border border-line bg-card p-2">
+    <div className="mx-2 mb-2 shrink-0 rounded-lg border border-line bg-card/70 p-2 shadow-lg backdrop-blur-md">
       <div className="grid grid-cols-6 grid-rows-2 gap-2">
         <Button
           variant="secondary"

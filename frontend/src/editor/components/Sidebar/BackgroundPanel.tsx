@@ -5,11 +5,13 @@ import { type FC, useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useDebouncedPreferenceSave } from '@/hooks/useUserPreferences';
 import { api } from '@/lib/api';
+import { compressImageAreaTo } from '@/lib/image';
 import { normalizeUserPreferences } from '@/lib/preferences';
 import { queryKeys } from '@/lib/query';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { ImageCropDialog, type ImageCropResult } from '@/components/shared/ImageCropDialog';
 import {
   customBackgroundBlurAtom,
   customBackgroundBrightnessAtom,
@@ -77,6 +79,9 @@ export const BackgroundPanel: FC = () => {
   // 而原生 alert 会打断模态窗口的操作流。
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  /** 选中但还没确认裁切的原图 */
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropProcessing, setCropProcessing] = useState(false);
   const image = useAtomValue(customBackgroundImageAtom);
   const setImage = useSetAtom(customBackgroundImageAtom);
   const initImage = useSetAtom(customBackgroundImageInitAtom);
@@ -150,6 +155,27 @@ export const BackgroundPanel: FC = () => {
     await setImage(null);
   };
 
+  /** 选图后先裁切：按 16:9 输出，保证不同屏幕上构图一致 */
+  const handleCropConfirm = async ({ crop }: ImageCropResult) => {
+    if (!cropFile || cropProcessing) return;
+    setCropProcessing(true);
+    setError(null);
+    try {
+      const prepared = await compressImageAreaTo(cropFile, crop, {
+        width: 1920,
+        height: 1080,
+        maxSizeMB: 3,
+        initialQuality: 0.9,
+      });
+      setCropFile(null);
+      await handlePick(prepared);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '图片处理失败');
+    } finally {
+      setCropProcessing(false);
+    }
+  };
+
   const saveHint =
     state === 'saving' ? '保存中…' : state === 'error' ? '保存失败，请稍后重试' : null;
 
@@ -195,7 +221,7 @@ export const BackgroundPanel: FC = () => {
               const file = e.target.files?.[0];
               e.target.value = '';
               if (!file) return;
-              void handlePick(file);
+              setCropFile(file);
             }}
           />
           <Button
@@ -269,6 +295,19 @@ export const BackgroundPanel: FC = () => {
           {saveHint}
         </p>
       )}
+
+      <ImageCropDialog
+        open={cropFile !== null}
+        file={cropFile}
+        pending={cropProcessing}
+        onCancel={() => {
+          if (!cropProcessing) setCropFile(null);
+        }}
+        onConfirm={(result) => void handleCropConfirm(result)}
+        title="裁切背景图"
+        hint="拖动选区调整构图，比例固定 16:9"
+        aspect={16 / 9}
+      />
     </div>
   );
 };

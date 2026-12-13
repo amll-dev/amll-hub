@@ -117,6 +117,28 @@ func (s *LyricsService) StreamLyric(
 	return nil
 }
 
+// ReadLyricText 读取 raw-lyrics 下指定文件的完整 TTML 文本（AMLL 兼容接口返回歌词内容用）
+func (s *LyricsService) ReadLyricText(ctx context.Context, rawFile string) (string, error) {
+	resolved, err := s.ResolveLyric(ctx, "raw-lyrics", rawFile)
+	if err != nil {
+		return "", err
+	}
+
+	var content []byte
+	err = s.StreamLyric(ctx, resolved.MinioPath, func(reader io.Reader) error {
+		data, readErr := ReadTTMLLimited(reader, MaxViewLyricBytes)
+		if readErr != nil {
+			return readErr
+		}
+		content = data
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("read lyric content: %w", err)
+	}
+	return string(content), nil
+}
+
 // lyricCacheKey Redis 缓存键
 func lyricCacheKey(folder, filename string) string {
 	return "lyric:" + folder + ":" + filename

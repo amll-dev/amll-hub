@@ -96,10 +96,6 @@ func (h *SubmissionHandler) Create(c *gin.Context) {
 // List GET /api/v1/submissions
 func (h *SubmissionHandler) List(c *gin.Context) {
 	user := currentUser(c)
-	if user == nil {
-		pkg.Unauthorized(c)
-		return
-	}
 
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit := pkg.Clamp(pkg.ParseInt(c.Query("limit"), 50), 1, 200)
@@ -110,6 +106,18 @@ func (h *SubmissionHandler) List(c *gin.Context) {
 		Search:   c.Query("search"),
 		Page:     page,
 		Limit:    limit,
+	}
+	// 只接受已定义的模式，未知值按 creator 处理
+	switch q.Mode {
+	case "square", "review", "reviewer", "creator":
+	default:
+		q.Mode = "creator"
+	}
+
+	// 投稿广场公开浏览，其余模式需要登录
+	if user == nil && q.Mode != "square" {
+		pkg.Unauthorized(c)
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)

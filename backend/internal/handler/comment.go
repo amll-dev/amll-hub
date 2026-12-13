@@ -80,7 +80,7 @@ func (h *CommentHandler) Create(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	// 与 List 一致：只有投稿者本人或审核员/管理员能评论，
+	// 所有登录用户均可评论非草稿投稿；草稿仍仅投稿者本人或审核员/管理员可评论，
 	// 归属不符按 404 处理（不泄露投稿是否存在）。
 	isReviewer, err := h.svc.CanManageSubmission(ctx, user.Name)
 	if err != nil {

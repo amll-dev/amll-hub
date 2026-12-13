@@ -11,11 +11,11 @@
 配置根目录 `.env`（参考 `.env.example`），安装 Docker Compose、Go、Rust、Node.js 与 pnpm 后，按下面步骤启动：
 
 1. `docker compose up -d`：启动 PostgreSQL / Redis / MinIO / RabbitMQ / MeiliSearch。Casdoor 不在 compose 中，请按 `.env` 的 `CASDOOR_ENDPOINT` 连接到已有实例。
-2. `cd backend && make migrate-up && go run ./cmd/server`：执行数据库迁移并启动 Go API。
+2. `cd backend && make migrate-up && make dev`：执行数据库迁移并通过 [air](https://github.com/air-verse/air) 启动 Go API（代码变更自动重新编译重启；未安装 air 时先执行 `go install github.com/air-verse/air@latest`）。也可用 `make run` 直接运行。
 3. `cd worker && cargo run`：启动 Rust Worker。
 4. `cd frontend && pnpm install && pnpm dev`：启动 Vite 开发服务器 <http://localhost:5173>。
 
-后端代码修改后重启 Go API；前端支持热更新。基础设施用 `docker compose down` 停止（加 `-v` 会同时删除数据卷）。
+Go API 与前端均支持热更新（后端由 air 监听）。基础设施用 `docker compose down` 停止（加 `-v` 会同时删除数据卷）。
 
 ## 架构
 

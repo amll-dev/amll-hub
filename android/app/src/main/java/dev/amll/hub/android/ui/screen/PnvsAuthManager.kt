@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.util.Log
 import android.util.TypedValue
 import com.mobile.auth.gatewayauth.AuthUIConfig
 import com.mobile.auth.gatewayauth.AuthUIControlClickListener
@@ -54,7 +55,10 @@ class PnvsAuthManager @Inject constructor(
     private var detectedVendor: String = ""
 
     private fun helper(): PhoneNumberAuthHelper? {
-        if (!enabled) return null
+        if (!enabled) {
+            Log.w(TAG, "一键登录未启用：构建时未提供 AMLL_PNVS_SECRET")
+            return null
+        }
         helper?.let { return it }
 
         val instance = PhoneNumberAuthHelper.getInstance(
@@ -90,6 +94,7 @@ class PnvsAuthManager @Inject constructor(
                     }
 
                     override fun onTokenFailed(vendor: String, errorMsg: String) {
+                        Log.w(TAG, "预取号失败 vendor=$vendor msg=$errorMsg")
                         onResult(false, "")
                     }
                 },
@@ -139,6 +144,7 @@ class PnvsAuthManager @Inject constructor(
 
                         ResultCode.CODE_START_AUTHPAGE_SUCCESS -> Unit
                         else -> {
+                            Log.w(TAG, "授权页登录失败 code=${ret?.code} msg=${ret?.msg}")
                             settled = true
                             onError(ret?.msg ?: "一键登录失败，请使用其他方式登录")
                         }
@@ -252,6 +258,7 @@ class PnvsAuthManager @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "PnvsAuth"
         private const val BRAND_BASE = "https://beta.amllhub.bikonoo.com"
         private const val BRAND_LOGO_DP = 48
     }

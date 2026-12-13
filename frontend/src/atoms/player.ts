@@ -1,6 +1,11 @@
 import { atom } from 'jotai';
 import type { LyricLine } from '@applemusic-like-lyrics/lyric';
 import type { SearchHit, MusicPlatform } from '@/lib/types';
+import {
+  readStoredTranslationAskDisabled,
+  readStoredTranslationLanguage,
+  type TranslationLanguageOption,
+} from '@/lib/lyricTranslation';
 
 // ===== 类型与常量（原 hooks/usePlayer.ts，消费方仍从 usePlayer re-export） =====
 
@@ -40,6 +45,14 @@ export interface SelectRequest {
   choices: SelectChoice[];
   /** 关联的搜索命中 */
   hit: SearchHit;
+}
+
+/** 歌词翻译语言选择弹窗的请求 */
+export interface TranslationSelectRequest {
+  /** 当前歌词里可选的翻译语言 */
+  languages: TranslationLanguageOption[];
+  /** 当前已生效的语言，用于弹窗预选 */
+  defaultCode: string;
 }
 
 /** 播放列表项 */
@@ -97,6 +110,15 @@ export const loadingAtom = atom(false);
 export const errorAtom = atom<string | null>(null);
 /** 多 id 选择弹窗：有值时弹窗显示 */
 export const selectRequestAtom = atom<SelectRequest | null>(null);
+/**
+ * 歌词翻译语言偏好：
+ * `''` 尚未选择、`'auto'` 跟随系统、其他为 BCP-47 标签
+ */
+export const lyricTranslationLanguageAtom = atom<string>(readStoredTranslationLanguage());
+/** 播放多语言翻译歌词时不再弹窗询问（由弹窗「不再询问」或个性化设置控制） */
+export const lyricTranslationAskDisabledAtom = atom<boolean>(readStoredTranslationAskDisabled());
+/** 翻译语言选择弹窗：有值时弹窗显示 */
+export const translationSelectRequestAtom = atom<TranslationSelectRequest | null>(null);
 export const shuffleAtom = atom(false);
 export const repeatModeAtom = atom<RepeatMode>('off');
 /** 当前音量（0-1） */

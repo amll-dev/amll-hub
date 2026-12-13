@@ -12,6 +12,13 @@ func TestValidateAmllPreferences(t *testing.T) {
 	if err := validateAmllPreferences(&valid); err != nil {
 		t.Fatalf("default preferences should be valid: %v", err)
 	}
+	for _, lang := range []string{"", "auto", "zh-CN", "zh-Hant-TW"} {
+		p := model.DefaultUserPreferences().AMLL
+		p.TranslationLanguage = lang
+		if err := validateAmllPreferences(&p); err != nil {
+			t.Errorf("translation language %q should be valid: %v", lang, err)
+		}
+	}
 
 	tests := []struct {
 		name   string
@@ -31,6 +38,8 @@ func TestValidateAmllPreferences(t *testing.T) {
 		{"crest shift negative", func(p *model.AmllPreferences) { p.Titanium.CrestShiftMs = -1 }},
 		{"spring mass too low", func(p *model.AmllPreferences) { p.PosYSpring.Mass = 0 }},
 		{"spring stiffness too high", func(p *model.AmllPreferences) { p.ScaleSpring.Stiffness = 5000 }},
+		{"translation language invalid characters", func(p *model.AmllPreferences) { p.TranslationLanguage = "zh CN" }},
+		{"translation language too long", func(p *model.AmllPreferences) { p.TranslationLanguage = "zh-CN-ABCDEFGHIJKLMNOPQRSTUVWXYZ" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
