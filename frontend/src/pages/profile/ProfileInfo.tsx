@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { avatarMsgAtom, profileMsgAtom } from '@/atoms/profileForm';
 import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
-import { compressAvatar } from '@/lib/image';
+import { compressImageAreaTo, type CropArea } from '@/lib/image';
 import { buttonTap } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,7 +21,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { SectionCard } from '@/components/profile/SectionCard';
-import { AvatarUploadDialog } from '@/components/profile/AvatarUploadDialog';
+import { ImageCropDialog } from '@/components/shared/ImageCropDialog';
 import { HomepageProfileSection } from '@/components/profile/HomepageProfileSection';
 import { fieldClass, useResetProfileForm } from './shared';
 
@@ -57,9 +57,14 @@ export function ProfileInfo() {
   }, [user, reset]);
 
   const avatarMutation = useMutation({
-    // 本地先裁成居中正方形并压缩
-    mutationFn: async (vars: { file: File; zoom: number }) => {
-      const compressed = await compressAvatar(vars.file, vars.zoom);
+    // 本地按选区裁成 1:1 并压缩
+    mutationFn: async (vars: { file: File; crop: CropArea }) => {
+      const compressed = await compressImageAreaTo(vars.file, vars.crop, {
+        width: 512,
+        height: 512,
+        maxSizeMB: 0.4,
+        initialQuality: 0.92,
+      });
       return api.uploadAvatar(compressed);
     },
     onMutate: () => setAvatarMsg(null),
@@ -150,15 +155,18 @@ export function ProfileInfo() {
         </div>
       </SectionCard>
 
-      <AvatarUploadDialog
+      <ImageCropDialog
         open={avatarFile !== null}
         file={avatarFile}
         pending={avatarMutation.isPending}
         onCancel={closeAvatarDialog}
-        onConfirm={(zoom) => {
+        onConfirm={({ crop }) => {
           if (!avatarFile) return;
-          avatarMutation.mutate({ file: avatarFile, zoom }, { onSettled: closeAvatarDialog });
+          avatarMutation.mutate({ file: avatarFile, crop }, { onSettled: closeAvatarDialog });
         }}
+        title="上传头像"
+        hint="拖动选区调整构图，比例固定 1:1"
+        aspect={1}
       />
 
       {/* 昵称 + 用户名 */}

@@ -121,7 +121,12 @@ const AUTH_PAGE_CSS = `
   position: fixed;
   inset: 0;
   z-index: 10000;
-  background: #fff;
+  /* 授权页渲染前保持透明，避免拉起瞬间闪白屏 */
+  background: transparent;
+  pointer-events: none;
+}
+/* 授权页本身仍可交互（pointer-events 会被继承，这里显式恢复） */
+#${AUTH_ROOT_ID} > * {
   pointer-events: auto;
 }
 #${AUTH_ROOT_ID} .page-type-container {
@@ -360,6 +365,7 @@ const AUTH_PAGE_CSS = `
   color: #9a9aa0;
   pointer-events: none;
 }
+
 `;
 
 let loadPromise: Promise<PhoneNumberServerCtor> | null = null;
@@ -396,17 +402,44 @@ export function loadPhoneAuthSdk(): Promise<PhoneNumberServerCtor> {
   return loadPromise;
 }
 
-/** 关闭 SDK 授权页（弹窗和整页两种形态的关闭控件不同） */
-function closeAuthPage(): void {
-  document.querySelector<HTMLElement>('#J_dialogType .close, #J_pageType .nav-back-icon')?.click();
+/** 点登录前预热 SDK 脚本，避免点击后才开始下载 */
+export function warmupPhoneAuthSdk(): void {
+  loadPhoneAuthSdk().catch(() => undefined);
 }
 
-/** 创建固定定位的授权页挂载节点 */
+/** 点登录前的预检测：当前环境/网络是否支持一键登录（结果由调用方缓存） */
+export async function checkOneClickSupported(
+  accessToken: string,
+  jwtToken: string
+): Promise<boolean> {
+  try {
+    const Ctor = await loadPhoneAuthSdk();
+    const server = new Ctor();
+    return await new Promise<boolean>((resolve) => {
+      server.checkLoginAvailable({
+        accessToken,
+        jwtToken,
+        success: (res) => resolve(res.code === SUCCESS_CODE),
+        error: () => resolve(false),
+      });
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** 关闭 SDK 授权页 */
+function closeAuthPage(): void {
+  document.querySelector<HTMLElement>('#J_pageType .nav-back-icon')?.click();
+}
+
+/** 创建固定定位的授权页挂载节点（默认隐藏，确认取到本机号码后再显示） */
 function ensureAuthRoot(): HTMLElement {
   let root = document.getElementById(AUTH_ROOT_ID);
   if (!root) {
     root = document.createElement('div');
     root.id = AUTH_ROOT_ID;
+    root.style.visibility = 'hidden';
     document.body.appendChild(root);
   }
   return root;
@@ -426,9 +459,12 @@ function ensureAuthStyle(): void {
   document.head.appendChild(style);
 }
 
-function enhanceAuthPage(netType?: string): void {
+/**
+ * 对授权页做样式之外的 DOM 增强，返回是否已识别到本机号码。
+ */
+function enhanceAuthPage(netType?: string): boolean {
   const page = document.getElementById('J_pageType');
-  if (!page) return;
+  if (!page) return false;
 
   // 品牌行
   const content = page.querySelector<HTMLElement>('.content');
@@ -477,6 +513,12 @@ function enhanceAuthPage(netType?: string): void {
     }
     footer.textContent = `${carrier}提供本机号码认证服务`;
   }
+
+  // 没取到号码时保持隐藏
+  document
+    .getElementById(AUTH_ROOT_ID)
+    ?.style.setProperty('visibility', detected ? 'visible' : 'hidden');
+  return detected;
 }
 
 /**
@@ -559,8 +601,17 @@ export async function requestSpToken(
     const origin = window.location.origin;
     let settled = false;
     let pageSeen = false;
+    let enhanced = false;
     const monitor: { id?: number } = {};
     const safety: { id?: number } = {};
+
+    /** 识别到号码才显示授权页 */
+    const showWhenDetected = (netType?: string): boolean => {
+      if (enhanced) return true;
+      enhanced = enhanceAuthPage(netType);
+      if (enhanced) handlers?.onPageShow?.();
+      return enhanced;
+    };
 
     const cleanup = () => {
       if (monitor.id !== undefined) window.clearInterval(monitor.id);
@@ -589,14 +640,14 @@ export async function requestSpToken(
     // 用户点关闭 X / 点「其他登录方式」时 SDK 只移除授权页节点，不一定回调 error，
     // 这里监听节点消失兜底，避免 Promise 永久挂起。
     monitor.id = window.setInterval(() => {
-      const exists = !!document.querySelector('#J_dialogType, #J_pageType');
+      const exists = !!document.querySelector('#J_pageType');
       if (exists) {
         pageSeen = true;
+        showWhenDetected();
       } else if (pageSeen) {
         finish(null);
       }
-    }, 400);
-    // 兜底：极少数情况下 SDK 既不回调也不移除节点，避免登录弹窗一直等
+    }, 400); // 兜底：极少数情况下 SDK 既不回调也不移除节点，避免登录弹窗一直等
     safety.id = window.setTimeout(() => finish(null), 120_000);
 
     window.__amllOneClickSwitch = () => finish(null);
@@ -639,8 +690,12 @@ export async function requestSpToken(
           // 渲染成功：做样式之外的 DOM 增强，并通知外层让出焦点。
           // SDK 这里传的是 { requestId, netType, ... } 对象，兼容个别版本直接传字符串。
           const netType = typeof data === 'string' ? data : data?.netType;
-          enhanceAuthPage(netType);
-          handlers?.onPageShow?.();
+          if (!showWhenDetected(netType)) {
+            // 同步等待 900ms 再确认一次；始终没有号码就静默关闭，回退到密码登录
+            window.setTimeout(() => {
+              if (!settled && !showWhenDetected(netType)) finish(null);
+            }, 900);
+          }
         } else if (status === 2) {
           // 用户主动关闭
           finish(null);
@@ -650,8 +705,7 @@ export async function requestSpToken(
 
     // 页面已被 SDK 同步渲染时 watch 可能先于本段执行完毕，这里补一次
     if (document.getElementById('J_pageType')) {
-      enhanceAuthPage();
-      handlers?.onPageShow?.();
+      showWhenDetected();
       pageSeen = true;
     }
   });

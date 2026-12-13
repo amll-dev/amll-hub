@@ -20,7 +20,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAliyunCaptcha } from '@/hooks/useAliyunCaptcha';
 import { useCountdown } from '@/hooks/useCountdown';
 import { api } from '@/lib/api';
-import { compressAvatar } from '@/lib/image';
+import { compressImageAreaTo, type CropArea } from '@/lib/image';
 import { queryKeys } from '@/lib/query';
 import { buttonTap } from '@/lib/motion';
 import type { CaptchaConfig } from '@/lib/auth';
@@ -38,7 +38,7 @@ import {
 import type { Control, FieldPath } from 'react-hook-form';
 import type { ReactNode } from 'react';
 import { PageContainer } from '@/components/PageContainer';
-import { AvatarUploadDialog } from '@/components/profile/AvatarUploadDialog';
+import { ImageCropDialog } from '@/components/shared/ImageCropDialog';
 
 /** 注册表单 schema：字段必填 + 密码长度 + 两次密码一致 */
 const registerSchema = z
@@ -201,17 +201,22 @@ export function Register() {
     setRawAvatarFile(null);
   };
 
-  const handleAvatarConfirm = async (zoom: number) => {
+  const handleAvatarConfirm = async (crop: CropArea) => {
     if (!rawAvatarFile) return;
     setAvatarProcessing(true);
     try {
-      const compressed = await compressAvatar(rawAvatarFile, zoom);
+      const compressed = await compressImageAreaTo(rawAvatarFile, crop, {
+        width: 512,
+        height: 512,
+        maxSizeMB: 0.4,
+        initialQuality: 0.92,
+      });
       if (avatarPreview) URL.revokeObjectURL(avatarPreview);
       setAvatarFile(compressed);
       setAvatarPreview(URL.createObjectURL(compressed));
       closeAvatarDialog();
     } catch (err) {
-      // compressAvatar 会拒绝 SVG 与超高分辨率图；错误必须显示出来，
+      // 压缩会拒绝 SVG 与超高分辨率图；错误必须显示出来，
       // 同时收起裁切弹窗，否则提示被遮罩挡住，用户只看到弹窗没反应
       closeAvatarDialog();
       setError(err instanceof Error ? err.message : '图片处理失败');
@@ -462,12 +467,15 @@ export function Register() {
                 : '头像可选，其余均为必填'}
             </p>
 
-            <AvatarUploadDialog
+            <ImageCropDialog
               open={avatarDialogOpen}
               file={rawAvatarFile}
               pending={avatarProcessing}
               onCancel={closeAvatarDialog}
-              onConfirm={handleAvatarConfirm}
+              onConfirm={({ crop }) => void handleAvatarConfirm(crop)}
+              title="上传头像"
+              hint="拖动选区调整构图，比例固定 1:1"
+              aspect={1}
             />
 
             {/* 两列布局：用户名 + 昵称 */}

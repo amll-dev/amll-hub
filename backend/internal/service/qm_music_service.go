@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +31,16 @@ var qmLevels = map[string]struct{}{
 	"sq":       {},
 	"lq":       {},
 }
+
+// 上游登录失效业务码（与 qm 库内部常量一致）
+const (
+	qmCodeNeedLogin = 1000
+	qmCodeAuthFail  = 2001
+)
+
+// qmUpstreamErrRe 匹配 qm 库未导出错误 requestError 的文本：
+// "qm: 上游返回异常 outer=0 inner=404 (music.pf_song_detail_svr.get_song_detail_yqq)"
+var qmUpstreamErrRe = regexp.MustCompile(`qm: 上游返回异常 outer=(\d+) inner=(\d+) \(([^)]+)\)`)
 
 // QMMusicResult 单曲解析结果：qm 原始字段 + 结构化歌词
 type QMMusicResult struct {
@@ -182,6 +194,10 @@ func (s *QMMusicService) wrapErr(action string, err error) error {
 		if apiErr.Code == 400 {
 			return fmt.Errorf("%w: %s", ErrInvalidInput, apiErr.Message)
 		}
+		// 歌单接口把「歌单不存在」表达为 404 业务错误
+		if apiErr.Code == 404 {
+			return ErrNotFound
+		}
 		logrus.WithError(err).WithField("action", action).Warn("qm upstream api error")
 		return fmt.Errorf("%w: %s", ErrUpstreamUnavailable, apiErr.Message)
 	}
@@ -194,6 +210,21 @@ func (s *QMMusicService) wrapErr(action string, err error) error {
 		return ErrQMCredentialExpired
 	case errors.Is(err, qm.ErrSongNotFound):
 		return ErrNotFound
+	}
+
+	// 上游业务码异常
+	// 歌曲不存在时详情接口对 mid 返回 404、对越界数字 id 返回 500，都按未找到处理。
+	if m := qmUpstreamErrRe.FindStringSubmatch(err.Error()); m != nil {
+		inner, _ := strconv.Atoi(m[2])
+		switch {
+		case m[1] == "404" || inner == 404:
+			return ErrNotFound
+		case inner == 500 && strings.HasPrefix(m[3], "music.pf_song_detail_svr"):
+			return ErrNotFound
+		case inner == qmCodeNeedLogin || inner == qmCodeAuthFail:
+			logrus.WithError(err).WithField("action", action).Warn("qm credential expired")
+			return ErrQMCredentialExpired
+		}
 	}
 
 	logrus.WithError(err).WithField("action", action).Warn("qm request failed")

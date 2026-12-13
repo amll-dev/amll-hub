@@ -2,11 +2,17 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useStore } from 'jotai';
 import { Loader2 } from 'lucide-react';
 import { useDebouncedPreferenceSave, useUserPreferences } from '@/hooks/useUserPreferences';
-import { applyAmllPreferences } from '@/lib/amllPreferences';
+import {
+  applyAmllPreferences,
+  applyLyricTranslationAskPreference,
+  applyLyricTranslationPreference,
+} from '@/lib/amllPreferences';
+import { formatTranslationLanguage } from '@/lib/lyricTranslation';
 import {
   AMLL_PALETTE_ALGORITHM_OPTIONS,
   AMLL_RENDERER_OPTIONS,
   AMLL_SIZE_PRESET_OPTIONS,
+  AMLL_TRANSLATION_LANGUAGE_OPTIONS,
 } from '@/lib/preferences';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -203,6 +209,13 @@ export function AmllPreferencesCard() {
   const update = (patch: Partial<AmllPreferences>) => {
     const next = { ...draft, ...patch };
     setDraft(next);
+    // 翻译语言 / 询问开关同时写入全局 atom 与本地记忆，播放中的歌词立即生效
+    if (patch.translationLanguage !== undefined) {
+      applyLyricTranslationPreference(store, next.translationLanguage);
+    }
+    if (patch.translationAskDisabled !== undefined) {
+      applyLyricTranslationAskPreference(store, next.translationAskDisabled);
+    }
     schedule({ amll: next });
   };
 
@@ -217,6 +230,18 @@ export function AmllPreferencesCard() {
   const rendererOption = AMLL_RENDERER_OPTIONS.find((o) => o.value === draft.renderer);
   // 取色算法只对 Isolation / Titanium 两种渲染器有效
   const showPalette = draft.renderer === 'isolation' || draft.renderer === 'titanium';
+  // 播放时选过的语言可能不在预设里，补一项避免下拉显示空白
+  const translationLanguageOptions = AMLL_TRANSLATION_LANGUAGE_OPTIONS.some(
+    (o) => o.value === draft.translationLanguage
+  )
+    ? AMLL_TRANSLATION_LANGUAGE_OPTIONS
+    : [
+        ...AMLL_TRANSLATION_LANGUAGE_OPTIONS,
+        {
+          value: draft.translationLanguage,
+          label: formatTranslationLanguage(draft.translationLanguage),
+        },
+      ];
 
   return (
     <Tabs defaultValue="background">
@@ -477,6 +502,27 @@ export function AmllPreferencesCard() {
             title="缩放弹簧"
             params={draft.scaleSpring}
             onChange={(patch) => updateSpring('scaleSpring', patch)}
+          />
+
+          <SettingRow label="翻译语言" description="多语言 TTML 歌词显示的翻译语言">
+            <Select
+              value={draft.translationLanguage}
+              className="w-64"
+              onChange={(e) => update({ translationLanguage: e.target.value })}
+            >
+              {translationLanguageOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </SettingRow>
+
+          <SwitchRow
+            label="每次询问翻译版本"
+            description="播放含多种翻译语言的歌词时弹窗选择；关闭后将直接使用上方翻译语言"
+            checked={!draft.translationAskDisabled}
+            onChange={(checked) => update({ translationAskDisabled: !checked })}
           />
 
           <SwitchRow

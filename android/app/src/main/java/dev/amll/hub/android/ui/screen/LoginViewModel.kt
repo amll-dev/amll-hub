@@ -140,8 +140,9 @@ class LoginViewModel @Inject constructor(
             },
             onSwitch = { switchToForm() },
             onError = { message ->
+                // 保留一键登录页而不是直接跳回表单：授权页拉起失败时用户还能重试或手动切换
                 _uiState.update {
-                    it.copy(oneClickLoading = false, mode = LoginMode.FORM, error = message)
+                    it.copy(oneClickLoading = false, error = message)
                 }
             },
         )

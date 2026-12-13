@@ -12,9 +12,9 @@ const MAX_DECODE_PIXELS = 40_000_000;
 const AVATAR_SIZE = 512;
 const AVATAR_MAX_SIZE_MB = 0.4;
 
-/** 主页背景图目标尺寸（3:1）与体积上限 */
+/** 主页背景图目标尺寸（8:1 宽幅横幅，与主页展示高度一致）与体积上限 */
 const BANNER_WIDTH = 1600;
-const BANNER_HEIGHT = 533;
+const BANNER_HEIGHT = 200;
 const BANNER_MAX_SIZE_MB = 0.6;
 
 export interface CompressAvatarOptions {
@@ -25,11 +25,40 @@ export interface CompressAvatarOptions {
 }
 
 export interface CompressBannerOptions {
-  /** 输出宽高（像素），默认 1600×533（3:1） */
+  /** 输出宽高（像素），默认 1600×200（8:1） */
   width?: number;
   height?: number;
   /** 体积上限（MB），默认 0.6 */
   maxSizeMB?: number;
+}
+
+/** 任意矩形裁切区域（原图像素坐标） */
+export interface CropArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface CompressAreaOptions {
+  /** 输出最长边上限（像素），默认 1200 */
+  maxWidthOrHeight?: number;
+  /** 体积上限（MB），默认 0.6 */
+  maxSizeMB?: number;
+  /** 初始质量，默认 0.9 */
+  initialQuality?: number;
+}
+
+/** 固定输出尺寸的裁切压缩参数 */
+export interface CompressFixedAreaOptions {
+  /** 输出宽度（像素） */
+  width: number;
+  /** 输出高度（像素） */
+  height: number;
+  /** 体积上限（MB），默认 0.8 */
+  maxSizeMB?: number;
+  /** 初始质量，默认 0.9 */
+  initialQuality?: number;
 }
 
 /** 裁切压缩参数 */
@@ -126,15 +155,30 @@ async function compressCropped(file: File, zoom: number, opts: CropCompressOptio
   if ('close' in bitmap) bitmap.close();
 
   // 中间产物用 png（无损、带透明），避免二次编码前就丢质量
+  return encodeCanvas(canvas, file.name, file, {
+    maxSizeMB: opts.maxSizeMB,
+    maxWidthOrHeight: Math.max(opts.width, opts.height),
+    initialQuality: opts.initialQuality,
+    label: opts.label,
+  });
+}
+
+/** canvas → PNG 中间文件 → WebP 压缩；编码失败时回退为原文件 */
+async function encodeCanvas(
+  canvas: HTMLCanvasElement,
+  originalName: string,
+  fallback: File,
+  opts: { maxSizeMB: number; maxWidthOrHeight: number; initialQuality: number; label: string }
+): Promise<File> {
   const blob = await canvasToBlob(canvas, 'image/png');
-  if (!blob) return file;
-  const cropped = new File([blob], replaceExt(file.name, '.png'), { type: 'image/png' });
+  if (!blob) return fallback;
+  const cropped = new File([blob], replaceExt(originalName, '.png'), { type: 'image/png' });
 
   // 编码压缩（worker 内自动降质到目标体积）
   try {
     const compressed = await imageCompression(cropped, {
       maxSizeMB: opts.maxSizeMB,
-      maxWidthOrHeight: Math.max(opts.width, opts.height),
+      maxWidthOrHeight: opts.maxWidthOrHeight,
       useWebWorker: true,
       // 源图可能是 png（带透明），统一转 webp；浏览器不支持时库会退回原格式
       fileType: 'image/webp',
@@ -144,7 +188,7 @@ async function compressCropped(file: File, zoom: number, opts: CropCompressOptio
     // 库不一定改文件后缀，这里按真实 MIME 补齐，避免出现「webp 内容 + .png 名」
     const ext = compressed.type === 'image/webp' ? '.webp' : '.jpg';
     if (!/\.webp$/i.test(compressed.name)) {
-      return new File([compressed], replaceExt(file.name, ext), { type: compressed.type });
+      return new File([compressed], replaceExt(originalName, ext), { type: compressed.type });
     }
     return compressed;
   } catch (err) {
@@ -152,6 +196,148 @@ async function compressCropped(file: File, zoom: number, opts: CropCompressOptio
     console.warn(`[${opts.label}] 压缩失败，改用裁切后的原图上传`, err);
     return cropped;
   }
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * 按任意矩形区域裁切并压缩为 WebP
+ */
+export async function compressImageArea(
+  file: File,
+  area: CropArea,
+  options: CompressAreaOptions = {}
+): Promise<File> {
+  if (file.type === 'image/svg+xml') throw new Error('不支持 SVG 格式');
+  if (!file.type.startsWith('image/')) return file;
+
+  let bitmap: ImageBitmap | HTMLImageElement;
+  try {
+    bitmap = await loadBitmap(file);
+  } catch {
+    return file;
+  }
+
+  const sw = 'naturalWidth' in bitmap ? bitmap.naturalWidth : bitmap.width;
+  const sh = 'naturalHeight' in bitmap ? bitmap.naturalHeight : bitmap.height;
+  if (!sw || !sh) return file;
+  if (sw * sh > MAX_DECODE_PIXELS) {
+    if ('close' in bitmap) bitmap.close();
+    throw new Error('图片分辨率过高（超过 4000 万像素），请先缩小后再上传');
+  }
+
+  const x = clampNumber(Math.round(area.x), 0, sw - 1);
+  const y = clampNumber(Math.round(area.y), 0, sh - 1);
+  const width = clampNumber(Math.round(area.width), 1, sw - x);
+  const height = clampNumber(Math.round(area.height), 1, sh - y);
+
+  const maxDim = options.maxWidthOrHeight ?? 1200;
+  const scale = Math.min(1, maxDim / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    if ('close' in bitmap) bitmap.close();
+    return file;
+  }
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, x, y, width, height, 0, 0, canvas.width, canvas.height);
+  if ('close' in bitmap) bitmap.close();
+
+  return encodeCanvas(canvas, file.name, file, {
+    maxSizeMB: options.maxSizeMB ?? 0.6,
+    maxWidthOrHeight: Math.max(canvas.width, canvas.height),
+    initialQuality: options.initialQuality ?? 0.9,
+    label: 'image-area',
+  });
+}
+
+/**
+ * 按任意矩形区域裁切，并输出为固定尺寸（width×height）
+ */
+export async function compressImageAreaTo(
+  file: File,
+  area: CropArea,
+  options: CompressFixedAreaOptions
+): Promise<File> {
+  const { width, height, maxSizeMB = 0.8, initialQuality = 0.9 } = options;
+  if (file.type === 'image/svg+xml') throw new Error('不支持 SVG 格式');
+  if (!file.type.startsWith('image/')) return file;
+
+  let bitmap: ImageBitmap | HTMLImageElement;
+  try {
+    bitmap = await loadBitmap(file);
+  } catch {
+    return file;
+  }
+
+  const sw = 'naturalWidth' in bitmap ? bitmap.naturalWidth : bitmap.width;
+  const sh = 'naturalHeight' in bitmap ? bitmap.naturalHeight : bitmap.height;
+  if (!sw || !sh) return file;
+  if (sw * sh > MAX_DECODE_PIXELS) {
+    if ('close' in bitmap) bitmap.close();
+    throw new Error('图片分辨率过高（超过 4000 万像素），请先缩小后再上传');
+  }
+
+  const x = clampNumber(Math.round(area.x), 0, sw - 1);
+  const y = clampNumber(Math.round(area.y), 0, sh - 1);
+  const cw = clampNumber(Math.round(area.width), 1, sw - x);
+  const ch = clampNumber(Math.round(area.height), 1, sh - y);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    if ('close' in bitmap) bitmap.close();
+    return file;
+  }
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, x, y, cw, ch, 0, 0, width, height);
+  if ('close' in bitmap) bitmap.close();
+
+  return encodeCanvas(canvas, file.name, file, {
+    maxSizeMB,
+    maxWidthOrHeight: Math.max(width, height),
+    initialQuality,
+    label: 'image-area-fixed',
+  });
+}
+
+/**
+ * 按目标宽高比居中裁切并压缩为固定尺寸，用于没有交互裁切步骤的场景
+ */
+export async function compressImageCentered(
+  file: File,
+  options: CompressFixedAreaOptions
+): Promise<File> {
+  const { width, height, maxSizeMB = 0.8, initialQuality = 0.9 } = options;
+  if (file.type === 'image/svg+xml') throw new Error('不支持 SVG 格式');
+  return compressCropped(file, 1, {
+    width,
+    height,
+    maxSizeMB,
+    initialQuality,
+    label: 'image-centered',
+    passthrough: false,
+  });
+}
+
+/**
+ * 把任意矩形裁切区域输出为固定尺寸的主页背景图（默认 1600×200）。
+ *
+ * 用于「拖动/缩放选区」的裁切方式：选区即最终构图，输出统一按目标分辨率重绘。
+ */
+export async function compressBannerArea(
+  file: File,
+  area: CropArea,
+  options: CompressBannerOptions = {}
+): Promise<File> {
+  const { width = BANNER_WIDTH, height = BANNER_HEIGHT, maxSizeMB = BANNER_MAX_SIZE_MB } = options;
+  return compressImageAreaTo(file, area, { width, height, maxSizeMB, initialQuality: 0.86 });
 }
 
 /**
@@ -183,7 +369,7 @@ export async function compressAvatar(
 }
 
 /**
- * 把任意图片按 3:1 居中裁切并按 zoom 放大后压缩为 WebP，用于主页背景图。
+ * 把任意图片按 8:1 居中裁切并按 zoom 放大后压缩为 WebP，用于主页背景图。
  *
  * - SVG 直接抛错：同源 SVG 可执行脚本，前后端都不接受
  * - 无法解码时原样返回，交由后端按魔数判定并拒绝

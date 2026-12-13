@@ -497,6 +497,9 @@ func SubmissionRoom(id int64) string { return "sub:" + strconv.FormatInt(id, 10)
 // RequestRoom 歌词请愿房间键
 func RequestRoom(id int64) string { return "req:" + strconv.FormatInt(id, 10) }
 
+// PlaceholderRoom 歌词占位房间键
+func PlaceholderRoom(id int64) string { return "ph:" + strconv.FormatInt(id, 10) }
+
 // PluginRoom 插件房间键
 func PluginRoom(key string) string { return "plugin:" + key }
 

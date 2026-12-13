@@ -115,8 +115,8 @@ type RankingItem struct {
 }
 
 // GetRanking 查询排行榜（服务端真分页）
-// days 最大 7（只统计近 7 天仍有请求的记录，对应每周重置的计数窗口），且窗口最多回溯到本周一 00:00；limit 缺省/过大时最多返回 maxRankingLimit 条；
-// total 始终是符合条件的全量命中数，items 为 [offset, offset+limit) 区间。
+// days 最大 7（对应每周重置的计数窗口）；limit 缺省/过大时最多返回 maxRankingLimit 条；
+// total 始终是符合条件的全量命中数，items 为 [offset, offset+limit) 区间。。
 func (r *NotFoundRepo) GetRanking(ctx context.Context, days int, platform string, limit, offset int) (int64, []RankingItem, error) {
 	if days > 7 {
 		days = 7
@@ -128,54 +128,48 @@ func (r *NotFoundRepo) GetRanking(ctx context.Context, days int, platform string
 		offset = 0
 	}
 
-	now := time.Now()
-	startTime := now.AddDate(0, 0, -days)
-	// 榜单窗口与每周清零边界对齐：清零前的记录 request_count 已归零，
-	// 只按滚动窗口筛选会让它们以「0 次请求」继续展示，因此最多回溯到本周一。
-	if weekStart := startOfWeek(now); weekStart.After(startTime) {
-		startTime = weekStart
-	}
-
-	query := r.db.WithContext(ctx).
-		Model(&model.NotFoundRequest{}).
-		Where("category = ?", model.CategoryNotFound).
-		Where("last_seen_at >= ?", startTime)
-
+	// 滚动窗口：day 用于按索引裁剪，created_at 保证精确到 N*24 小时
+	startTime := time.Now().AddDate(0, 0, -days)
+	args := []any{model.CategoryNotFound, startTime.Format("2006-01-02"), startTime}
+	condition := `
+		FROM not_found_requests AS r
+		JOIN not_found_request_daily AS d
+		  ON d.platform = r.platform AND d.platform_id = r.platform_id
+		WHERE r.category = ? AND d.day >= ? AND d.created_at >= ?`
 	if platform != "" {
-		query = query.Where("platform = ?", platform)
+		condition += " AND r.platform = ?"
+		args = append(args, platform)
 	}
 
-	// 总数
 	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	countSQL := "SELECT COUNT(DISTINCT r.id) " + condition
+	if err := r.db.WithContext(ctx).Raw(countSQL, args...).Row().Scan(&total); err != nil {
 		return 0, nil, fmt.Errorf("count ranking: %w", err)
 	}
 
-	// limit 缺省/过大时不再退化为「返回整表」：设硬上限，且只取展示所需列，
-	// 避免把每行 daily_requests 的大 JSON 一并读进内存后再丢弃。
 	returnLimit := maxRankingLimit
 	if limit > 0 && limit < returnLimit {
 		returnLimit = limit
 	}
 
+	itemSQL := `
+		SELECT r.id, r.platform, r.platform_id, r.song_name, r.artists, r.cover, r.album,
+		       COUNT(*) AS request_count,
+		       r.first_seen_at,
+		       MAX(d.created_at) AS last_seen_at,
+		       r.category ` + condition + `
+		GROUP BY r.id
+		ORDER BY request_count DESC, last_seen_at DESC, r.id ASC
+		LIMIT ? OFFSET ?`
+
 	var items []RankingItem
-	err := query.
-		Select("id, platform, platform_id, song_name, artists, cover, album, request_count, first_seen_at, last_seen_at, category").
-		Order("request_count DESC").
-		Limit(returnLimit).
-		Offset(offset).
-		Find(&items).Error
+	err := r.db.WithContext(ctx).
+		Raw(itemSQL, append(args, returnLimit, offset)...).
+		Scan(&items).Error
 	if err != nil {
 		return 0, nil, fmt.Errorf("query ranking: %w", err)
 	}
 	return total, items, nil
-}
-
-// startOfWeek 返回 t 所在周的周一 00:00（与每周清零任务的边界一致）
-func startOfWeek(t time.Time) time.Time {
-	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-	offset := (int(t.Weekday()) + 6) % 7 // 周一 = 0
-	return day.AddDate(0, 0, -offset)
 }
 
 // IncompleteRecord 待补齐记录（仅平台与歌曲 ID）

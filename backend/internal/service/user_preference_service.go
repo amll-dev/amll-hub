@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -42,7 +43,11 @@ var amllPaletteAlgorithms = map[string]bool{
 const (
 	maxFontFamilyLen    = 200
 	maxLetterSpacingLen = 32
+	maxLanguageTagLen   = 35
 )
+
+// 歌词翻译语言：空串（未设置）/ auto（跟随系统）/ BCP-47 标签
+var translationLanguagePattern = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`)
 
 // UpdatePreferencesRequest 个性化配置局部更新：只替换请求里出现过的分组
 type UpdatePreferencesRequest struct {
@@ -227,6 +232,13 @@ func validateAmllPreferences(p *model.AmllPreferences) error {
 	}
 	if utf8.RuneCountInString(p.LetterSpacing) > maxLetterSpacingLen {
 		return ErrInvalidInput
+	}
+	p.TranslationLanguage = strings.TrimSpace(p.TranslationLanguage)
+	if p.TranslationLanguage != "" && p.TranslationLanguage != "auto" {
+		if utf8.RuneCountInString(p.TranslationLanguage) > maxLanguageTagLen ||
+			!translationLanguagePattern.MatchString(p.TranslationLanguage) {
+			return ErrInvalidInput
+		}
 	}
 	// AMLL 要求逐词渐变宽度不能为 0
 	if p.WordFadeWidth < 0.05 || p.WordFadeWidth > 2 {

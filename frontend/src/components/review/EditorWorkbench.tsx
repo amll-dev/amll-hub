@@ -33,8 +33,8 @@ import './editor-theme.css';
 const LyricLinesView = lazy(() => import('@/editor/modules/lyric-editor/components'));
 const AudioControls = lazy(() => import('@/editor/modules/audio/components/index.tsx'));
 
-/** 自定义背景：铺在工作台最底层，参数全部来自设置面板 */
-function CustomBackgroundLayer() {
+/** 自定义背景：铺满整个编辑器页面（含顶栏），由 LyricEditorPage 挂在最外层 */
+export function CustomBackgroundLayer() {
   const image = useAtomValue(customBackgroundImageAtom);
   const opacity = useAtomValue(customBackgroundOpacityAtom);
   const mask = useAtomValue(customBackgroundMaskAtom);
@@ -49,7 +49,8 @@ function CustomBackgroundLayer() {
 
   if (!image) return null;
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+    // 负 z-index + 页面级 isolate：背景图铺满整个编辑器，浮在页面底色之上、所有内容之下
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       <img
         src={image}
         alt=""
@@ -92,11 +93,7 @@ export function EditorWorkbench({ textOnly = false }: { textOnly?: boolean }) {
       <AutosaveManager />
       <EditorKeyBindings textOnly={textOnly} />
       {!textOnly && toolMode === ToolMode.Sync && <SyncKeyBinding />}
-      <div
-        className="relative flex h-full flex-col overflow-hidden"
-        style={{ background: 'var(--color-panel)' }}
-      >
-        <CustomBackgroundLayer />
+      <div className="relative flex h-full flex-col overflow-hidden">
         <RibbonBar />
 
         <div className="flex min-h-0 flex-1 flex-row overflow-hidden">

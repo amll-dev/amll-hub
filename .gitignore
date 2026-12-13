@@ -2,6 +2,7 @@
 /.dev/
 /backend/server
 /backend/vendor/
+/backend/tmp/
 *.exe
 *.test
 *.out

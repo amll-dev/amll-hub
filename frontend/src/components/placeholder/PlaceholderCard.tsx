@@ -7,13 +7,21 @@ import type { LyricPlaceholder } from '@/lib/types';
 import { placeholderDisplayStatus, placeholderOwnerIdentity } from './shared';
 
 /** 占位卡片 */
-export function PlaceholderCard({ placeholder }: { placeholder: LyricPlaceholder }) {
+export function PlaceholderCard({
+  placeholder,
+  compact = false,
+}: {
+  placeholder: LyricPlaceholder;
+  compact?: boolean;
+}) {
   const meta = placeholderDisplayStatus(placeholder);
   const owner = placeholderOwnerIdentity(placeholder);
   const progress =
     placeholder.itemCount > 0
       ? Math.round((placeholder.doneCount / placeholder.itemCount) * 100)
       : 0;
+  // 紧凑模式只预览前 3 个条目，并隐藏创建者页脚
+  const previewItems = compact ? placeholder.items.slice(0, 3) : placeholder.items;
 
   return (
     <Link
@@ -36,9 +44,9 @@ export function PlaceholderCard({ placeholder }: { placeholder: LyricPlaceholder
         <ListMusic className="h-5 w-5 shrink-0 text-ink-3" />
       </div>
 
-      {placeholder.items.length > 0 && (
+      {previewItems.length > 0 && (
         <ul className="mt-3 space-y-1.5">
-          {placeholder.items.map((item) => (
+          {previewItems.map((item) => (
             <li key={item.id} className="flex min-w-0 items-center gap-2 text-sm">
               {item.completed ? (
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-600" />
@@ -52,22 +60,26 @@ export function PlaceholderCard({ placeholder }: { placeholder: LyricPlaceholder
               </span>
             </li>
           ))}
-          {placeholder.itemCount > placeholder.items.length && (
+          {placeholder.itemCount > previewItems.length && (
             <li className="pl-5 text-xs text-ink-3">
-              还有 {placeholder.itemCount - placeholder.items.length} 首…
+              还有 {placeholder.itemCount - previewItems.length} 首…
             </li>
           )}
         </ul>
       )}
 
-      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <UserAvatar avatar={owner.avatar} name={owner.name} size={20} />
-          <span className="truncate text-xs text-ink-3">{owner.name}</span>
-          <span className="text-xs text-ink-3">· {formatRelativeTime(placeholder.createdAt)}</span>
+      {!compact && (
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <UserAvatar avatar={owner.avatar} name={owner.name} size={20} />
+            <span className="truncate text-xs text-ink-3">{owner.name}</span>
+            <span className="text-xs text-ink-3">
+              · {formatRelativeTime(placeholder.createdAt)}
+            </span>
+          </div>
+          <span className="shrink-0 text-xs text-ink-3">#{placeholder.id}</span>
         </div>
-        <span className="shrink-0 text-xs text-ink-3">#{placeholder.id}</span>
-      </div>
+      )}
     </Link>
   );
 }

@@ -5,22 +5,21 @@ import { Check, Loader2, Music, X } from 'lucide-react';
 import { parseBlob } from 'music-metadata';
 import { api } from '@/lib/api';
 import { AUDIO_EXTS, MAX_AUDIO_SIZE, audioExt } from '@/lib/audio';
+import { compressImageAreaTo, compressImageCentered } from '@/lib/image';
 import { formatBytes } from '@/lib/format';
 import { buttonTap } from '@/lib/motion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { ImageCropDialog, type ImageCropResult } from '@/components/shared/ImageCropDialog';
 
 /** 封面大小上限与扩展名白名单（后端图片上限远大于此，前端先拦一道） */
 const MAX_COVER_SIZE = 5 * 1024 * 1024;
 const COVER_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'avif'];
 const COVER_ACCEPT = COVER_EXTS.map((e) => `.${e}`).join(',');
 
-function validateCover(f: File): string | null {
+function validateCoverType(f: File): string | null {
   const ext = f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase();
   if (!f.type.startsWith('image/') || !COVER_EXTS.includes(ext)) {
     return '封面仅支持 JPG / PNG / WebP / AVIF 格式';
-  }
-  if (f.size > MAX_COVER_SIZE) {
-    return `封面 ${formatBytes(f.size)} 超过 5 MB 上限，请压缩或更换`;
   }
   return null;
 }
@@ -78,6 +77,9 @@ export function UploadAudioArea({ submissionId, onClose, onSuccess }: UploadAudi
   const [platformId, setPlatformId] = useState('');
   const [parsing, setParsing] = useState(false);
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  /** 待裁切的封面原图 */
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropProcessing, setCropProcessing] = useState(false);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
@@ -152,8 +154,21 @@ export function UploadAudioArea({ submissionId, onClose, onSuccess }: UploadAudi
       if (meta.title && !title) setTitle(meta.title);
       if (meta.artist && !artist) setArtist(meta.artist);
       if (meta.album && !album) setAlbum(meta.album);
-      // 内嵌封面：仅当用户未手动选封面时填入
-      if (meta.cover && !coverFile) setCoverFile(meta.cover);
+      // 内嵌封面：仅当用户未手动选封面时填入，统一裁成 1:1
+      if (meta.cover && !coverFile) {
+        try {
+          setCoverFile(
+            await compressImageCentered(meta.cover, {
+              width: 800,
+              height: 800,
+              maxSizeMB: 0.8,
+              initialQuality: 0.9,
+            })
+          );
+        } catch {
+          setCoverFile(meta.cover);
+        }
+      }
       const filled = [meta.title, meta.artist, meta.album, meta.cover].filter(Boolean).length;
       if (filled === 0) {
         setMsg({
@@ -170,6 +185,27 @@ export function UploadAudioArea({ submissionId, onClose, onSuccess }: UploadAudi
       });
     } finally {
       setParsing(false);
+    }
+  };
+
+  /** 手动选择的封面固定 1:1，裁切后再加入上传队列 */
+  const handleCropConfirm = async ({ crop }: ImageCropResult) => {
+    if (!cropFile || cropProcessing) return;
+    setCropProcessing(true);
+    try {
+      const prepared = await compressImageAreaTo(cropFile, crop, {
+        width: 800,
+        height: 800,
+        maxSizeMB: 0.8,
+        initialQuality: 0.9,
+      });
+      setCropFile(null);
+      setMsg(null);
+      setCoverFile(prepared);
+    } catch (err) {
+      setMsg({ type: 'error', text: err instanceof Error ? err.message : '图片处理失败' });
+    } finally {
+      setCropProcessing(false);
     }
   };
 
@@ -316,12 +352,12 @@ export function UploadAudioArea({ submissionId, onClose, onSuccess }: UploadAudi
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) {
-                  const err = validateCover(f);
+                  const err = validateCoverType(f);
                   if (err) {
                     setMsg({ type: 'error', text: err });
                   } else {
                     setMsg(null);
-                    setCoverFile(f);
+                    setCropFile(f);
                   }
                 }
                 e.target.value = '';
@@ -360,6 +396,19 @@ export function UploadAudioArea({ submissionId, onClose, onSuccess }: UploadAudi
           </motion.button>
         </div>
       </div>
+
+      <ImageCropDialog
+        open={cropFile !== null}
+        file={cropFile}
+        pending={cropProcessing}
+        onCancel={() => {
+          if (!cropProcessing) setCropFile(null);
+        }}
+        onConfirm={(result) => void handleCropConfirm(result)}
+        title="裁切封面"
+        hint="拖动选区调整构图，比例固定 1:1"
+        aspect={1}
+      />
     </div>
   );
 }

@@ -5,9 +5,18 @@ import { qmCoverProxy } from '@/lib/qm';
 import { SongPreviewCard, SongPreviewStatus } from '@/components/submission/SongPreviewCard';
 
 /** QM 歌曲信息卡片 */
-export function QmSongCard({ songId, ttml }: { songId: string; ttml?: string }) {
+export function QmSongCard({
+  songId,
+  ttml,
+  enabled = true,
+}: {
+  songId: string;
+  ttml?: string;
+  /** 游客浏览时解析接口不可用，跳过请求 */
+  enabled?: boolean;
+}) {
   const { playNcmSong, openLyricsPage, loading: playerLoading } = usePlayer();
-  const { info, loading, error } = useSongPreview(songId, api.parseQmMusic);
+  const { info, loading, error } = useSongPreview(songId, api.parseQmMusic, enabled);
 
   const handlePlay = async () => {
     if (!songId) return;

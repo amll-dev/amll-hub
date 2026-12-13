@@ -90,6 +90,10 @@ type AmllPreferences struct {
 	ShowRoman bool `json:"showRoman"`
 	// 交换音译行与翻译行的位置
 	SwapTransRoman bool `json:"swapTransRoman"`
+	// 歌词翻译语言：空串表示未设置（播放时默认显示第一个翻译），auto 表示跟随系统
+	TranslationLanguage string `json:"translationLanguage"`
+	// 播放多语言翻译歌词时不再弹窗询问（默认 false，即每次都问）
+	TranslationAskDisabled bool `json:"translationAskDisabled"`
 }
 
 // EditorPreferences 歌词编辑器自定义背景偏好。

@@ -1,15 +1,21 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { Hero } from '@/components/Hero';
 import { TodayRecommend } from '@/components/TodayRecommend';
 import { LatestEntries } from '@/components/LatestEntries';
 import { SubmitCta } from '@/components/SubmitCta';
 import { PetitionList } from '@/components/PetitionList';
+import { PlaceholderHomeList } from '@/components/PlaceholderHomeList';
 import { NotFoundRanking } from '@/components/NotFoundRanking';
-import { SearchResults } from '@/components/SearchResults';
 import { PageContainer } from '@/components/PageContainer';
 import { useSearchContext } from '@/hooks/useSearchContext';
 import { useActiveRecruitment } from '@/hooks/useRecruitment';
+
+// 搜索结果依赖歌词下载/解包链路（jszip、ID3 写入等），首屏用不到，改为按需加载
+const SearchResults = lazy(() =>
+  import('@/components/SearchResults').then((m) => ({ default: m.SearchResults }))
+);
 
 /**
  * Hero 始终挂载（不再条件卸载），保证其内部 AnimatePresence 能正确处理
@@ -32,7 +38,9 @@ export function Home() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
           >
-            <SearchResults />
+            <Suspense fallback={null}>
+              <SearchResults />
+            </Suspense>
           </motion.div>
         ) : (
           <motion.div
@@ -63,6 +71,10 @@ export function Home() {
 
               <div className="py-16">
                 <PetitionList />
+              </div>
+
+              <div className="py-16">
+                <PlaceholderHomeList />
               </div>
 
               <div className="py-16">

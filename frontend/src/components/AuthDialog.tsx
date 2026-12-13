@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAtom, useAtomValue } from 'jotai';
@@ -19,7 +20,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAliyunCaptcha } from '@/hooks/useAliyunCaptcha';
 import { useCountdown } from '@/hooks/useCountdown';
 import { api, ApiError } from '@/lib/api';
-import { requestSpToken } from '@/lib/phoneAuth';
+import { checkOneClickSupported, requestSpToken, warmupPhoneAuthSdk } from '@/lib/phoneAuth';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
 import { buttonTap } from '@/lib/motion';
@@ -421,15 +422,38 @@ export function AuthDialog() {
   const oneClickEnabledQuery = useQuery({
     queryKey: ['auth', 'oneclick-enabled'],
     queryFn: () => api.getOneClickEnabled(),
-    enabled: loginOpen,
     staleTime: 5 * 60_000,
     retry: false,
   });
   const oneClickEnabled = oneClickEnabledQuery.data?.enabled === true;
+  // 点登录前的预检测结果：null 表示尚未检测完成
+  const [oneClickSupported, setOneClickSupported] = useState<boolean | null>(null);
+
+  // 提前预热 SDK 并检测本机号码能力，点「登录」时可以直接拉起授权页
+  useEffect(() => {
+    if (!oneClickEnabled) return;
+    warmupPhoneAuthSdk();
+    if (oneClickSupported !== null) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { accessToken, jwtToken } = await api.getOneClickAuthToken();
+        const ok = await checkOneClickSupported(accessToken, jwtToken);
+        if (!cancelled) setOneClickSupported(ok);
+      } catch {
+        if (!cancelled) setOneClickSupported(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [oneClickEnabled, oneClickSupported]);
 
   // 运营商授权页是否正在展示。展示期间需要临时关闭 Dialog 的模态限制，
   // 否则 Radix 会把焦点锁回弹窗、并让 body 失去点击能力，授权页输入和按钮都用不了。
   const [oneClickPageOpen, setOneClickPageOpen] = useState(false);
+  // 授权页取号完成、换取本地登录态期间的全屏「正在登录」提示
+  const [oneClickLoggingIn, setOneClickLoggingIn] = useState(false);
   // 本次一键登录是否已经成功拉起过授权页（用于区分「环境不支持」和「用户操作后失败」）
   const oneClickPageSeen = useRef(false);
 
@@ -438,6 +462,7 @@ export function AuthDialog() {
     mutationFn: async (options: { silent?: boolean } = {}) => {
       void options;
       oneClickPageSeen.current = false;
+      setOneClickLoggingIn(false);
       const { accessToken, jwtToken } = await api.getOneClickAuthToken();
       const spToken = await requestSpToken(accessToken, jwtToken, {
         onPageShow: () => {
@@ -448,9 +473,12 @@ export function AuthDialog() {
       });
       // 用户取消授权 / 关闭授权页 / 切换其他方式，不提示错误
       if (!spToken) return null;
+      // 授权页已关闭，换取登录态期间给出明确反馈，避免看起来「直接回到主页」
+      setOneClickLoggingIn(true);
       return api.loginOneClick(spToken);
     },
     onSuccess: (result) => {
+      setOneClickLoggingIn(false);
       if (!result) return;
       if (isMfaRequired(result)) {
         startMfa(result);
@@ -459,6 +487,7 @@ export function AuthDialog() {
       handleLoginSuccess(result);
     },
     onError: (e: Error, options) => {
+      setOneClickLoggingIn(false);
       // 授权页都没拉起来（桌面环境 / 未开移动数据）时静默回退到表单，只打日志便于排查
       if (options?.silent && !oneClickPageSeen.current) {
         console.warn('[oneclick] 本机号码检测失败，回退登录表单：', e.message);
@@ -473,15 +502,16 @@ export function AuthDialog() {
   useEffect(() => {
     if (!loginOpen) {
       oneClickAutoTried.current = false;
+      setOneClickLoggingIn(false);
       return;
     }
-    if (!oneClickEnabled || oneClickAutoTried.current) return;
+    if (!oneClickEnabled || oneClickSupported === false || oneClickAutoTried.current) return;
     oneClickAutoTried.current = true;
-    const timer = window.setTimeout(() => oneClickMutation.mutate({ silent: true }), 350);
-    return () => window.clearTimeout(timer);
+    // 立即开始检测：弹窗先显示「正在获取本机号码…」，避免密码表单闪一下
+    oneClickMutation.mutate({ silent: true });
     // oneClickMutation 在弹窗生命周期内保持稳定，不加入依赖以免重复拉起授权页
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loginOpen, oneClickEnabled]);
+  }, [loginOpen, oneClickEnabled, oneClickSupported]);
 
   // 密码登录
   const passwordLoginMutation = useMutation({
@@ -617,17 +647,28 @@ export function AuthDialog() {
 
   return (
     <>
+      {/* 授权页关闭后，换取本地登录态期间的小弹窗提示 */}
+      {oneClickLoggingIn &&
+        createPortal(
+          <div className="fixed inset-0 z-[10001] flex items-center justify-center">
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-line bg-card px-8 py-6 shadow-2xl">
+              <Loader2 className="h-7 w-7 animate-spin text-primary" />
+              <p className="text-sm text-ink-2">正在登录…</p>
+            </div>
+          </div>,
+          document.body
+        )}
       <Dialog
         open={loginOpen}
         onOpenChange={(open) => !open && handleClose()}
-        // 一键登录授权页展示期间放开模态限制，否则焦点和点击会被弹窗劫持
-        modal={!oneClickPageOpen}
+        // 一键登录授权页展示 / 换登录态期间放开模态限制，否则焦点和点击会被弹窗劫持
+        modal={!oneClickPageOpen && !oneClickLoggingIn}
       >
         <DialogContent
           className="flex h-auto max-w-[720px] gap-0 overflow-hidden rounded-xl border-line bg-card p-0 shadow-2xl md:h-[450px] md:max-h-[calc(100dvh-3rem)]"
           onInteractOutside={(e) => {
             // 授权页在弹窗之外渲染，点它不能被当成「点击弹窗外部」而关掉登录弹窗
-            if (oneClickPageOpen) e.preventDefault();
+            if (oneClickPageOpen || oneClickLoggingIn) e.preventDefault();
           }}
         >
           {/* 左侧：二维码登录 */}
@@ -643,7 +684,7 @@ export function AuthDialog() {
           </div>
 
           {/* 右侧：表单 */}
-          <div className="flex flex-1 flex-col p-6 sm:p-8">
+          <div className="relative flex flex-1 flex-col p-6 sm:p-8">
             {loginNotice && (
               <div className="mb-4 rounded-md bg-primary-tint px-3 py-2 text-center text-xs font-medium text-primary">
                 {loginNotice}

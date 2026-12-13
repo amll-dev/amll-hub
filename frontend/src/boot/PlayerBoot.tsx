@@ -6,6 +6,15 @@ import { getToken } from '@/lib/auth';
 import { openLogin } from '@/atoms/auth';
 import { qmCoverProxy, qmToLyricLines } from '@/lib/qm';
 import { normalizeNcmLevel } from '@/lib/quality';
+import {
+  resolveTranslationLanguage,
+  TRANSLATION_LANGUAGE_AUTO,
+  writeStoredTranslationAskDisabled,
+  writeStoredTranslationLanguage,
+} from '@/lib/lyricTranslation';
+import type { ParsedTtmlLyrics } from '@/lib/ttmlTranslation';
+import { useAuth } from '@/hooks/useAuth';
+import { useUpdateUserPreferences, useUserPreferences } from '@/hooks/useUserPreferences';
 import type { MusicPlatform, QmQuality, SearchHit } from '@/lib/types';
 import {
   NCM_QUALITY_ORDER,
@@ -23,6 +32,9 @@ import {
   lyricDataAtom,
   lyricLoadingAtom,
   lyricErrorAtom,
+  lyricTranslationLanguageAtom,
+  lyricTranslationAskDisabledAtom,
+  translationSelectRequestAtom,
   qualityAtom,
   actualQualityAtom,
   playlistAtom,
@@ -201,6 +213,8 @@ export interface PlayerActions {
   }) => void;
   close: () => void;
   resolveSelect: (choice: SelectChoice | null) => void;
+  /** 翻译语言选择弹窗：null 表示本次不选；确定后按需保存并停止询问 */
+  resolveTranslation: (choice: { language: string; dontAskAgain: boolean } | null) => void;
   toggleShuffle: () => void;
   cycleRepeatMode: () => void;
   setVolume: (v: number) => void;
@@ -276,6 +290,19 @@ export function PlayerBoot() {
   const [, setLoading] = useAtom(loadingAtom);
   const [, setError] = useAtom(errorAtom);
   const [, setSelectRequest] = useAtom(selectRequestAtom);
+  const [translationLanguagePref, setTranslationLanguagePref] = useAtom(
+    lyricTranslationLanguageAtom
+  );
+  const [translationAskDisabled, setTranslationAskDisabled] = useAtom(
+    lyricTranslationAskDisabledAtom
+  );
+  const [, setTranslationRequest] = useAtom(translationSelectRequestAtom);
+  const { user, loading: authLoading } = useAuth();
+  const { data: preferences, isError: preferencesFailed } = useUserPreferences();
+  const { mutate: updatePreferences } = useUpdateUserPreferences();
+  // 登录态 / 账号偏好都到位后再判断是否弹窗，避免语言未知时误弹；拉取失败按未设置处理
+  const preferencesReady =
+    !authLoading && (!user || preferences !== undefined || preferencesFailed);
   const [shuffle, setShuffle] = useAtom(shuffleAtom);
   const [repeatMode, setRepeatMode] = useAtom(repeatModeAtom);
   const [volume, setVolumeState] = useAtom(volumeAtom);
@@ -288,8 +315,22 @@ export function PlayerBoot() {
   const [playlist, setPlaylist] = useAtom(playlistAtom);
   const [currentIndex, setCurrentIndex] = useAtom(currentIndexAtom);
   const [, setShowPlaylistPanel] = useAtom(showPlaylistPanelAtom);
+  // AMLL 整包是否已按需加载过
+  const amllLoadedRef = useRef(false);
   // 保存 playHit 调用时的 resolver，弹窗选择后继续播放流程
   const selectResolverRef = useRef<((choice: SelectChoice | null) => void) | null>(null);
+  // 当前曲目的 TTML 解析结果：切换翻译语言 / 偏好到位时复用，无需重新请求
+  const ttmlLyricsRef = useRef<{ track: PlayerTrack; payload: ParsedTtmlLyrics } | null>(null);
+  // 已就哪首曲目弹过翻译语言选择（用户取消后本次播放不再打扰）
+  const translationAskedTrackRef = useRef<PlayerTrack | null>(null);
+  // 歌词 effect 最近处理的曲目
+  const lyricTrackRef = useRef<PlayerTrack | null>(null);
+  // TTML 工具模块缓存
+  const ttmlLibRef = useRef<typeof import('@/lib/ttmlTranslation') | null>(null);
+  const translationPrefRef = useRef(translationLanguagePref);
+  translationPrefRef.current = translationLanguagePref;
+  const translationAskDisabledRef = useRef(translationAskDisabled);
+  translationAskDisabledRef.current = translationAskDisabled;
 
   // refs：让 onEnd 闭包能读到最新值
   const playlistRef = useRef(playlist);
@@ -861,6 +902,8 @@ export function PlayerBoot() {
 
   // FFT 数据采集 + 低频能量提取
   useEffect(() => {
+    // 首屏不加载 AMLL 整包：只有真正开始播放（AudioContext 就绪）后才拉起频谱链路
+    if (!analyserReady) return;
     let rafId = 0;
     let cancelled = false;
     void (async () => {
@@ -868,6 +911,7 @@ export function PlayerBoot() {
         import('@applemusic-like-lyrics/react-full'),
         import('sound-processor'),
       ]);
+      amllLoadedRef.current = true;
       if (cancelled) return;
       // 开关关闭：固定输出 0，不启动 RAF 循环
       if (!BEAT_ENABLED) {
@@ -1545,18 +1589,108 @@ export function PlayerBoot() {
 
   const toggleMute = useCallback(() => setMuted((v) => !v), [setMuted]);
 
+  // TTML 解析器按需加载：只有多语言翻译歌词才需要完整的 x-translation 信息
+  const ensureTtmlLib = useCallback(async () => {
+    if (!ttmlLibRef.current) {
+      ttmlLibRef.current = await import('@/lib/ttmlTranslation');
+    }
+    return ttmlLibRef.current;
+  }, []);
+
+  // 把 TTML 解析结果落到播放器；多语言且未关闭询问时弹出翻译语言选择窗
+  const applyTtmlLyrics = useCallback(
+    (
+      lyricTrack: PlayerTrack,
+      payload: ParsedTtmlLyrics,
+      lib: typeof import('@/lib/ttmlTranslation')
+    ) => {
+      const target = resolveTranslationLanguage(
+        translationPrefRef.current,
+        payload.languages.map((item) => item.code)
+      );
+      setLyricData(lib.buildTtmlLyricLines(payload.result, target));
+      const shouldAsk =
+        payload.languages.length > 1 &&
+        !translationAskDisabledRef.current &&
+        preferencesReady &&
+        translationAskedTrackRef.current !== lyricTrack;
+      if (shouldAsk) {
+        // 同一首曲目只问一次；换歌后继续询问
+        translationAskedTrackRef.current = lyricTrack;
+        setTranslationRequest({
+          languages: payload.languages,
+          // 预选当前设置：跟随系统保留「自动」，具体语言取实际生效项
+          defaultCode:
+            translationPrefRef.current === TRANSLATION_LANGUAGE_AUTO
+              ? TRANSLATION_LANGUAGE_AUTO
+              : (target ?? payload.languages[0]?.code ?? ''),
+        });
+      }
+    },
+    [preferencesReady, setLyricData, setTranslationRequest]
+  );
+
+  // 翻译语言变化（弹窗选择 / 个性化页修改 / 账号偏好同步）：用缓存重新生成歌词行
+  useEffect(() => {
+    // 已选择「不再询问」时，关掉可能残留的选择窗
+    if (translationAskDisabled) setTranslationRequest(null);
+    const cached = ttmlLyricsRef.current;
+    if (!cached || cached.track !== trackRef.current) return;
+    let cancelled = false;
+    void ensureTtmlLib().then((lib) => {
+      if (cancelled) return;
+      const target = resolveTranslationLanguage(
+        translationLanguagePref,
+        cached.payload.languages.map((item) => item.code)
+      );
+      setLyricData(lib.buildTtmlLyricLines(cached.payload.result, target));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    translationLanguagePref,
+    translationAskDisabled,
+    ensureTtmlLib,
+    setLyricData,
+    setTranslationRequest,
+  ]);
+
   // 自动获取歌词
   useEffect(() => {
     if (!track) return;
     let cancelled = false;
+    // 真正切歌：清掉上一首的 TTML 缓存与弹窗状态
+    if (lyricTrackRef.current !== track) {
+      lyricTrackRef.current = track;
+      translationAskedTrackRef.current = null;
+      setTranslationRequest(null);
+    }
     setLyricLoading(true);
     setLyricError(null);
 
     (async () => {
       try {
-        const { parseLrc, parseTTML } = await import('@applemusic-like-lyrics/lyric');
+        const { parseLrc } = await import('@applemusic-like-lyrics/lyric');
+        if (cancelled) return;
+        // 解析并应用 TTML；解析器按需加载，纯 LRC 曲目不会拉这份 chunk
+        const applyTtml = async (ttml: string) => {
+          const lib = await ensureTtmlLib();
+          if (cancelled) return;
+          const payload = lib.parseTtmlLyrics(ttml);
+          ttmlLyricsRef.current = { track, payload };
+          applyTtmlLyrics(track, payload, lib);
+        };
+        // 同一首曲目重跑（如账号偏好加载完成）：复用已解析的 TTML，不再请求
+        const cached = ttmlLyricsRef.current;
+        if (cached && cached.track === track) {
+          const lib = await ensureTtmlLib();
+          if (cancelled) return;
+          applyTtmlLyrics(track, cached.payload, lib);
+          return;
+        }
         if (track.customTtml) {
-          setLyricData(parseTTML(track.customTtml).lines);
+          await applyTtml(track.customTtml);
           return;
         }
         // QQ 曲目优先用库内已校对过的 qq-lyrics TTML
@@ -1564,12 +1698,13 @@ export function PlayerBoot() {
           const ttml = await api.getQqLyricTtml(track.ncmSongId);
           if (cancelled) return;
           if (ttml !== null) {
-            setLyricData(parseTTML(ttml).lines);
+            await applyTtml(ttml);
             return;
           }
         }
         // 库内没有时用 QRC 逐字，避免回退成 LRC 丢掉逐字时间轴
         if (track.customLyricLines && track.customLyricLines.length > 0) {
+          ttmlLyricsRef.current = null;
           setLyricData(track.customLyricLines);
           return;
         }
@@ -1577,18 +1712,19 @@ export function PlayerBoot() {
         if (rawLyricFile && !track.skipTtml) {
           const ttml = await api.getRawLyricTtml(rawLyricFile);
           if (cancelled) return;
-          setLyricData(parseTTML(ttml).lines);
+          await applyTtml(ttml);
           return;
         }
         if (track.ncmSongId && !track.skipTtml) {
           const ttml = await api.getNcmLyricTtml(track.ncmSongId);
           if (cancelled) return;
           if (ttml !== null) {
-            setLyricData(parseTTML(ttml).lines);
+            await applyTtml(ttml);
             return;
           }
         }
         if (track.ncmLyric) {
+          ttmlLyricsRef.current = null;
           const lines = parseLrc(track.ncmLyric);
           if (track.ncmTLyric) {
             const transLines = parseLrc(track.ncmTLyric);
@@ -1605,6 +1741,7 @@ export function PlayerBoot() {
           return;
         }
         // 无任何歌词来源
+        ttmlLyricsRef.current = null;
         setLyricData(null);
       } catch (e) {
         if (cancelled) return;
@@ -1617,14 +1754,57 @@ export function PlayerBoot() {
     return () => {
       cancelled = true;
     };
-  }, [track, setLyricData, setLyricError, setLyricLoading]);
+  }, [
+    track,
+    preferencesReady,
+    applyTtmlLyrics,
+    ensureTtmlLib,
+    setLyricData,
+    setLyricError,
+    setLyricLoading,
+    setTranslationRequest,
+  ]);
+
+  // 翻译语言选择：保存语言（本地 + 账号）；勾选「不再询问」时同时关闭后续弹窗
+  const resolveTranslation = useCallback(
+    (choice: { language: string; dontAskAgain: boolean } | null) => {
+      setTranslationRequest(null);
+      if (!choice) return;
+      const { language, dontAskAgain } = choice;
+      setTranslationLanguagePref(language);
+      writeStoredTranslationLanguage(language);
+      if (dontAskAgain) {
+        setTranslationAskDisabled(true);
+        writeStoredTranslationAskDisabled(true);
+      }
+      // 账号偏好尚未加载时，交给 PreferencesBoot 在拿到数据后回写本地选择
+      if (user && preferences) {
+        updatePreferences({
+          amll: {
+            ...preferences.amll,
+            translationLanguage: language,
+            translationAskDisabled: dontAskAgain || preferences.amll.translationAskDisabled,
+          },
+        });
+      }
+    },
+    [
+      preferences,
+      setTranslationAskDisabled,
+      setTranslationLanguagePref,
+      setTranslationRequest,
+      updatePreferences,
+      user,
+    ]
+  );
 
   // 打开歌词页面
   const openLyricsPage = useCallback(() => {
     if (!track) return;
-    void import('@applemusic-like-lyrics/react-full').then((m) =>
-      store.set(m.isLyricPageOpenedAtom, true)
-    );
+    void import('@applemusic-like-lyrics/react-full').then((m) => {
+      amllLoadedRef.current = true;
+      store.set(m.isLyricPageOpenedAtom, true);
+    });
   }, [track, store]);
 
   const close = useCallback(() => {
@@ -1645,12 +1825,19 @@ export function PlayerBoot() {
     setRepeatMode('off');
     setVolumeState(1);
     setMuted(false);
-    void import('@applemusic-like-lyrics/react-full').then((m) =>
-      store.set(m.isLyricPageOpenedAtom, false)
-    );
+    // 歌词页从未打开过时不要为了复位状态而下载 AMLL 整包
+    if (amllLoadedRef.current) {
+      void import('@applemusic-like-lyrics/react-full').then((m) =>
+        store.set(m.isLyricPageOpenedAtom, false)
+      );
+    }
     setLyricData(null);
     setLyricLoading(false);
     setLyricError(null);
+    // 关掉可能残留的翻译语言弹窗并释放 TTML 缓存
+    setTranslationRequest(null);
+    ttmlLyricsRef.current = null;
+    lyricTrackRef.current = null;
     setPlaylist([]);
     setCurrentIndex(-1);
     setShowPlaylistPanel(false);
@@ -1674,6 +1861,7 @@ export function PlayerBoot() {
     setShowPlaylistPanel,
     setShuffle,
     setTrack,
+    setTranslationRequest,
     setVolumeState,
   ]);
 
@@ -1688,6 +1876,7 @@ export function PlayerBoot() {
     playDirect,
     close,
     resolveSelect,
+    resolveTranslation,
     toggleShuffle,
     cycleRepeatMode,
     setVolume,

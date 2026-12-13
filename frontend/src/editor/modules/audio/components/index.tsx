@@ -189,7 +189,7 @@ export const AudioControls: FC = memo(() => {
   }, [playbackRate]);
 
   return (
-    <div className="mx-2 mb-2 overflow-hidden rounded-lg border border-line bg-card">
+    <div className="mx-2 mb-2 overflow-hidden rounded-lg border border-line bg-card/70 shadow-lg backdrop-blur-md">
       <AudioPlaybackKeyBinding />
       <AuditionKeyBinding />
       <div className="flex flex-col">

@@ -177,6 +177,7 @@ func Run() {
 	syncSvc := service.NewSyncService(cfg, syncRepo, progressRepo, mq)
 	lyricsSvc := service.NewLyricsService(cfg, songRepo, minioClient, redisClient)
 	searchSvc := service.NewSearchService(cfg, meiliClient, redisClient)
+	amllAPISvc := service.NewAMLLAPIService(cfg, meiliClient, songRepo, lyricsSvc, redisClient)
 	communitySearchSvc := service.NewCommunitySearchService(communitySearchRepo)
 	statsSvc := service.NewStatsService(songRepo, artistRepo, syncRepo, redisClient)
 	indexSvc := service.NewIndexService(cfg, minioClient)
@@ -315,6 +316,7 @@ func Run() {
 		userProfileRepo, subRepo, fileSvc, casdoorClient, cfg.Casdoor.Organization,
 	)
 	userSearchSvc := service.NewUserSearchService(casdoorClient, userProfileRepo, subRepo)
+	userHighlightSvc := service.NewUserHighlightService(db)
 
 	// 个性化配置（AMLL 样式 / 编辑器背景）
 	userPreferenceRepo := repository.NewUserPreferenceRepo(db)
@@ -441,6 +443,7 @@ func Run() {
 	indexH := handler.NewIndexHandler(indexSvc)
 	nfH := handler.NewNotFoundHandler(notFoundSvc)
 	onlineSearchH := handler.NewOnlineSearchHandler(onlineSearchSvc)
+	amllAPIH := handler.NewAMLLAPIHandler(amllAPISvc)
 	cloudMusicH := handler.NewCloudMusicHandler(cloudMusicSvc)
 	qmMusicH := handler.NewQMMusicHandler(qmMusicSvc)
 	authH := handler.NewAuthHandler(authSvc, oneClickSvc, reviewerCache, adminCache)
@@ -489,6 +492,7 @@ func Run() {
 	})
 	userActivityH := handler.NewUserActivityHandler(userActivitySvc)
 	userProfileH := handler.NewUserProfileHandler(userProfileSvc)
+	userHighlightH := handler.NewUserHighlightHandler(userHighlightSvc)
 	userPreferenceH := handler.NewUserPreferenceHandler(userPreferenceSvc)
 	userSearchH := handler.NewUserSearchHandler(userSearchSvc)
 	pluginStoreH := handler.NewPluginStoreHandler(
@@ -508,6 +512,7 @@ func Run() {
 		Index:           indexH,
 		NotFound:        nfH,
 		OnlineSearch:    onlineSearchH,
+		AMLLAPI:         amllAPIH,
 		CloudMusic:      cloudMusicH,
 		QMMusic:         qmMusicH,
 		Auth:            authH,
@@ -532,6 +537,7 @@ func Run() {
 		Announcement:    announcementH,
 		UserActivity:    userActivityH,
 		UserProfile:     userProfileH,
+		UserHighlight:   userHighlightH,
 		UserPreference:  userPreferenceH,
 		UserSearch:      userSearchH,
 		PluginStore:     pluginStoreH,

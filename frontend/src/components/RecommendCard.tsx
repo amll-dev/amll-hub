@@ -4,8 +4,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAtomValue } from 'jotai';
 import { motion } from 'framer-motion';
 import { Heart, Download, Play, Pause, Loader2 } from 'lucide-react';
-import QRCode from 'qrcode';
-import { domToPng } from 'modern-screenshot';
 import type { DailyRecommendation, MusicPlatform } from '@/lib/types';
 import { parseMarkupText } from '@/lib/markup';
 import { triggerDownloadUrl } from '@/lib/blob-download';
@@ -194,14 +192,26 @@ export function RecommendCard({
   // 生成指向当前日期的二维码
   const [qrSvg, setQrSvg] = useState('');
   useEffect(() => {
+    // qrcode 属于非首屏必需依赖：动态加载，避免阻塞首屏渲染
+    let cancelled = false;
     const url = `${window.location.origin}/daily?date=${recommendation.date}`;
-    QRCode.toString(url, {
-      type: 'svg',
-      margin: 0,
-      color: { dark: resolvedTheme === 'dark' ? '#f5f5f7' : '#000000', light: '#00000000' },
-    })
-      .then(setQrSvg)
-      .catch(() => setQrSvg(''));
+    void import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toString(url, {
+          type: 'svg',
+          margin: 0,
+          color: { dark: resolvedTheme === 'dark' ? '#f5f5f7' : '#000000', light: '#00000000' },
+        })
+      )
+      .then((svg) => {
+        if (!cancelled) setQrSvg(svg);
+      })
+      .catch(() => {
+        if (!cancelled) setQrSvg('');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [recommendation.date, resolvedTheme]);
 
   const date = useMemo(() => new Date(recommendation.date), [recommendation.date]);
@@ -281,6 +291,8 @@ export function RecommendCard({
         }
       }
 
+      // 截图库只在真正下载时加载，不进首屏依赖
+      const { domToPng } = await import('modern-screenshot');
       const png = await domToPng(cardRef.current, { scale: 2 });
       // canvas 层裁剪圆角：CSS border-radius 在 foreignObject 光栅化时
       // 对 blur 滤镜背景的裁剪不可靠，直接用裁剪路径切，角外必为透明

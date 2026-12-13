@@ -107,7 +107,7 @@ export const queryKeys = {
 
   // 投稿（creator 模式用无限滚动，page 不进 key；review 模式按页查询，page 进 key）
   submissions: (params: {
-    mode: 'creator' | 'review';
+    mode: 'creator' | 'review' | 'square';
     status?: string;
     search?: string;
     language?: string;
@@ -142,11 +142,20 @@ export const queryKeys = {
     params: { status?: string; language?: string; sort?: string; limit?: number }
   ) => ['user-submissions', name, params] as const,
   userActivityOf: (name: string, year: number) => ['user-activity', name, year] as const,
+  /** 公开主页各类投稿聚合 */
+  userHighlights: (name: string) => ['user-highlights', name] as const,
+  /** 公开主页投稿页统一列表（各类型投稿） */
+  userFeed: (
+    name: string,
+    params: { type?: string; status?: string; language?: string; sort?: string; limit?: number }
+  ) => ['user-feed', name, params] as const,
 
   // 搜索IP投稿
   searchIpSubmissions: (scope: 'mine' | 'all', status?: string, page?: number) =>
     ['search-ip-submissions', scope, status, page] as const,
   searchIpSubmission: (id: number) => ['search-ip-submission', id] as const,
+  /** 手动投稿表单：按艺人名称匹配已审核的团队/成员 */
+  searchIpMatch: (artists: string[]) => ['search-ip-match', artists] as const,
   /** 审核中心首页卡片（固定取少量最新待审核，与分页列表缓存区分） */
   searchIpHomePending: ['search-ip-submissions', 'all', 'pending', 'home'] as const,
 

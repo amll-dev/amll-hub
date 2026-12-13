@@ -159,7 +159,7 @@ func (h *WSHandler) Viewers(c *gin.Context) {
 	}
 
 	// 解析参数
-	var submissionID, requestID int64
+	var submissionID, requestID, placeholderID int64
 	var pluginKey string
 	isListPage := c.Query("listPage") == "true"
 	isRecruitment := c.Query("recruitment") == "true"
@@ -173,10 +173,17 @@ func (h *WSHandler) Viewers(c *gin.Context) {
 			requestID = id
 		} else if key := strings.TrimSpace(c.Query("pluginKey")); key != "" {
 			pluginKey = key
+		} else if idStr := c.Query("placeholderId"); idStr != "" {
+			id, err := strconv.ParseInt(idStr, 10, 64)
+			if err != nil || id <= 0 {
+				pkg.BadRequest(c, "placeholderId 非法")
+				return
+			}
+			placeholderID = id
 		} else {
 			idStr := c.Query("submissionId")
 			if idStr == "" {
-				pkg.BadRequest(c, "submissionId、requestId、pluginKey、listPage 或 recruitment 必填其一")
+				pkg.BadRequest(c, "submissionId、requestId、placeholderId、pluginKey、listPage 或 recruitment 必填其一")
 				return
 			}
 			id, err := strconv.ParseInt(idStr, 10, 64)
@@ -196,6 +203,8 @@ func (h *WSHandler) Viewers(c *gin.Context) {
 		room = ws.SubmissionRoom(submissionID)
 	} else if requestID > 0 {
 		room = ws.RequestRoom(requestID)
+	} else if placeholderID > 0 {
+		room = ws.PlaceholderRoom(placeholderID)
 	} else if pluginKey != "" {
 		room = ws.PluginRoom(pluginKey)
 	}

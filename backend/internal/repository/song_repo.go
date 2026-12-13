@@ -60,6 +60,68 @@ func (r *SongRepo) GetByRawLyricFile(ctx context.Context, rawFile string) (*mode
 	return &song, nil
 }
 
+// GetByLyricID 通过 AMLL 53 位歌词 ID（文件名 FNV-1a 哈希，见迁移 006）查找歌曲
+func (r *SongRepo) GetByLyricID(ctx context.Context, lyricID int64) (*model.Song, error) {
+	var song model.Song
+	err := r.db.WithContext(ctx).
+		Where("amll_lyric_id(raw_lyric_file) = ? AND is_deleted = false", lyricID).
+		Order("commit_timestamp DESC NULLS LAST").
+		First(&song).Error
+	if err != nil {
+		return nil, err
+	}
+	return &song, nil
+}
+
+// GetLatestByPlatformIDs 按平台 ID / ISRC 的 AND 交集查找歌曲，返回最新的一条
+func (r *SongRepo) GetLatestByPlatformIDs(
+	ctx context.Context,
+	pairs []PlatformPair,
+	isrcs []string,
+) (*model.Song, error) {
+	if len(pairs) == 0 && len(isrcs) == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	query := r.db.WithContext(ctx).Model(&model.Song{}).Where("songs.is_deleted = false")
+	for _, pair := range pairs {
+		query = query.Where(
+			"EXISTS (SELECT 1 FROM platform_mappings pm WHERE pm.song_id = songs.id AND pm.platform = ? AND pm.platform_id = ?)",
+			pair.Platform, pair.PlatformID,
+		)
+	}
+	for _, isrc := range isrcs {
+		query = query.Where("songs.isrc = ?", isrc)
+	}
+
+	var song model.Song
+	if err := query.Order("songs.commit_timestamp DESC NULLS LAST").First(&song).Error; err != nil {
+		return nil, err
+	}
+	return &song, nil
+}
+
+// GetISRCsByRawLyricFiles 批量查询歌词文件的 ISRC，返回 rawLyricFile -> isrc
+func (r *SongRepo) GetISRCsByRawLyricFiles(ctx context.Context, rawFiles []string) (map[string]string, error) {
+	result := make(map[string]string, len(rawFiles))
+	if len(rawFiles) == 0 {
+		return result, nil
+	}
+	var songs []model.Song
+	if err := r.db.WithContext(ctx).
+		Select("raw_lyric_file", "isrc").
+		Where("raw_lyric_file IN ? AND is_deleted = false", rawFiles).
+		Find(&songs).Error; err != nil {
+		return nil, err
+	}
+	for _, song := range songs {
+		if song.ISRC != "" {
+			result[song.RawLyricFile] = song.ISRC
+		}
+	}
+	return result, nil
+}
+
 // PlatformPair 平台 + 平台 ID 键
 type PlatformPair struct {
 	Platform   string

@@ -13,6 +13,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
   CalendarDays,
+  Compass,
   FileText,
   FolderOpen,
   Home,
@@ -38,6 +39,7 @@ import { PageContainer } from '@/components/PageContainer';
 import { NotificationBellResponsive } from '@/components/notification/NotificationBellResponsive';
 import { statusMeta } from '@/components/submission/status';
 import { SubmissionListRows } from '@/components/submission/SubmissionListRows';
+import { SubmissionSquareList } from '@/components/submission/SubmissionSquareList';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -444,6 +446,7 @@ function isCreatorCenterPath(path: string) {
     path === '/creator/plugins' ||
     path === '/creator/requests' ||
     path === '/creator/placeholders' ||
+    path === '/creator/gallery' ||
     /^\/creator\/requests\/\d+\/edit$/.test(path) ||
     /^\/creator\/placeholders\/\d+\/edit$/.test(path)
   );
@@ -502,6 +505,8 @@ export function CreatorCenter() {
   const onRequestsRoute = location.pathname === '/creator/requests';
   // 歌词制作占位列表
   const onPlaceholdersRoute = location.pathname === '/creator/placeholders';
+  // 投稿广场对游客开放
+  const onGalleryRoute = location.pathname === '/creator/gallery';
   // 插件管理入口：/creator/plugins 映射到内容管理的插件 Tab
   const onPluginsRoute = location.pathname === '/creator/plugins';
   // 编辑请愿
@@ -517,12 +522,14 @@ export function CreatorCenter() {
     else if (onPlaceholdersRoute) setView('placeholders');
     else if (editingPlaceholderId) setView('placeholder-edit');
     else if (onPluginsRoute) setView('plugins');
+    else if (onGalleryRoute) setView('gallery');
   }, [
     onRequestsRoute,
     editingId,
     onPlaceholdersRoute,
     editingPlaceholderId,
     onPluginsRoute,
+    onGalleryRoute,
     setView,
   ]);
 
@@ -541,6 +548,7 @@ export function CreatorCenter() {
       'requests',
       'placeholders',
       'plugins',
+      'gallery',
     ];
     if (allowed.includes(viewParam as View)) {
       setView(viewParam as View);
@@ -551,6 +559,9 @@ export function CreatorCenter() {
   const goView = (next: View) => {
     setView(next);
     if (location.pathname === '/creator') {
+      navigate(`/creator?view=${next}`, { replace: true });
+    } else if (location.pathname === '/creator/gallery' && user && next !== 'gallery') {
+      // 已登录用户从广场离开时回到创作中心，同步地址栏参数
       navigate(`/creator?view=${next}`, { replace: true });
     }
   };
@@ -563,8 +574,8 @@ export function CreatorCenter() {
     }
   };
 
-  // 未登录拦截（请愿 / 占位列表对游客开放）
-  if (!user && !onRequestsRoute && !onPlaceholdersRoute) {
+  // 未登录拦截（请愿 / 占位列表 / 投稿广场对游客开放）
+  if (!user && !onRequestsRoute && !onPlaceholdersRoute && !onGalleryRoute) {
     return (
       <PageContainer className="py-32 text-center">
         <h1 className="text-2xl font-bold tracking-tight">请先登录</h1>
@@ -657,7 +668,7 @@ export function CreatorCenter() {
             ) : (
               <button
                 type="button"
-                onClick={() => openLogin('/creator/requests')}
+                onClick={() => openLogin(`${location.pathname}${location.search}`)}
                 className={buttonVariants({ size: 'sm' })}
               >
                 登录
@@ -778,6 +789,12 @@ export function CreatorCenter() {
               </p>
               <div className="space-y-1">
                 <NavItem
+                  icon={<Compass className="h-4 w-4" />}
+                  label="投稿广场"
+                  active={view === 'gallery'}
+                  onClick={() => goView('gallery')}
+                />
+                <NavItem
                   icon={<ScrollText className="h-4 w-4" />}
                   label="歌词请愿"
                   active={view === 'requests'}
@@ -829,8 +846,8 @@ export function CreatorCenter() {
         {/* 主内容区：grid 重叠布局，新旧视图交叉淡入淡出 */}
         <main className="no-scrollbar grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-x-clip overflow-y-auto">
           <AnimatePresence>
-            {/* 首页 */}
-            {view === 'home' && (
+            {/* 首页（依赖登录态数据，游客不渲染） */}
+            {view === 'home' && user && (
               <motion.div
                 key="home"
                 initial={false}
@@ -848,6 +865,20 @@ export function CreatorCenter() {
                   onGoView={(next) => goView(next)}
                   onGoPlugins={goPlugins}
                 />
+              </motion.div>
+            )}
+
+            {/* 投稿广场 */}
+            {view === 'gallery' && (
+              <motion.div
+                key="gallery"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <SubmissionSquareList />
               </motion.div>
             )}
 

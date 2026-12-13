@@ -22,6 +22,11 @@ import {
   titaniumRendererOptionsAtom,
 } from '@applemusic-like-lyrics/react-full';
 import { createStore } from 'jotai';
+import { lyricTranslationAskDisabledAtom, lyricTranslationLanguageAtom } from '@/atoms/player';
+import {
+  writeStoredTranslationAskDisabled,
+  writeStoredTranslationLanguage,
+} from './lyricTranslation';
 import { installLyricSpringHook, setLyricSpringParams } from './amllPlayer';
 import { DEFAULT_USER_PREFERENCES, isDefaultSpringParams } from './preferences';
 import type {
@@ -90,6 +95,21 @@ function updateFlowSpeed(id: AmllBackgroundRendererId, flowSpeed: number): void 
   for (const [instance, rendererId] of rendererInstances) {
     if (rendererId === id) instance.setFlowSpeed(flowSpeed);
   }
+}
+
+/**
+ * 应用歌词翻译语言偏好：写入全局 atom 并记忆到本地。
+ * 账号侧持久化由调用方决定（弹窗选择 / 个性化页保存 / 登录同步）。
+ */
+export function applyLyricTranslationPreference(store: AppStore, value: string): void {
+  store.set(lyricTranslationLanguageAtom, value);
+  writeStoredTranslationLanguage(value);
+}
+
+/** 应用「播放时不再询问翻译版本」开关并记忆到本地 */
+export function applyLyricTranslationAskPreference(store: AppStore, value: boolean): void {
+  store.set(lyricTranslationAskDisabledAtom, value);
+  writeStoredTranslationAskDisabled(value);
 }
 
 /** 把账号偏好写入 AMLL 全局 atoms，歌词页下次渲染即生效 */

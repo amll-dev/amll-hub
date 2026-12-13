@@ -17,6 +17,7 @@ import { LyricDetailSkeleton } from '@/components/ui/Skeleton';
 import { PageContainer } from '@/components/PageContainer';
 import { UserAvatar } from '@/components/submission/UserAvatar';
 import { DetailTopBar } from '@/components/detail/DetailTopBar';
+import { useViewers } from '@/hooks/useViewers';
 import { statusMeta } from '@/components/submission/status';
 import { PlaceholderForm } from '@/components/placeholder/PlaceholderForm';
 import { ActivityCommentFeed } from '@/components/timeline/ActivityCommentFeed';
@@ -47,6 +48,13 @@ export function PlaceholderDetailPage() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  // 在线观看者
+  const {
+    count: viewerCount,
+    viewers,
+    showModal,
+    setShowModal,
+  } = useViewers(placeholderId, 'placeholder');
 
   const detailQuery = useQuery({
     queryKey: queryKeys.lyricPlaceholder(placeholderId),
@@ -98,7 +106,15 @@ export function PlaceholderDetailPage() {
   if (detailQuery.isLoading) {
     return (
       <div className="min-h-screen bg-background">
-        <DetailTopBar pageTitle="创作中心" backPath="/creator/placeholders" backLabel="返回占位" />
+        <DetailTopBar
+          pageTitle="创作中心"
+          backPath="/creator/placeholders"
+          backLabel="返回占位"
+          count={viewerCount}
+          viewers={viewers}
+          showModal={showModal}
+          setShowModal={setShowModal}
+        />
         <PageContainer width="lg" className="py-6">
           <LyricDetailSkeleton />
         </PageContainer>
@@ -110,7 +126,15 @@ export function PlaceholderDetailPage() {
   if (detailQuery.isError || !ph) {
     return (
       <div className="min-h-screen bg-background">
-        <DetailTopBar pageTitle="创作中心" backPath="/creator/placeholders" backLabel="返回占位" />
+        <DetailTopBar
+          pageTitle="创作中心"
+          backPath="/creator/placeholders"
+          backLabel="返回占位"
+          count={viewerCount}
+          viewers={viewers}
+          showModal={showModal}
+          setShowModal={setShowModal}
+        />
         <PageContainer width="lg" className="py-20 text-center">
           <EmptyState
             icon={ListMusic}
@@ -139,7 +163,15 @@ export function PlaceholderDetailPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <DetailTopBar pageTitle="创作中心" backPath="/creator/placeholders" backLabel="返回占位" />
+      <DetailTopBar
+        pageTitle="创作中心"
+        backPath="/creator/placeholders"
+        backLabel="返回占位"
+        count={viewerCount}
+        viewers={viewers}
+        showModal={showModal}
+        setShowModal={setShowModal}
+      />
 
       <PageContainer width="lg" className="py-6">
         <motion.div

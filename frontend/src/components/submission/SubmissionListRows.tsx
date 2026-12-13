@@ -1,6 +1,8 @@
+import { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Badge } from '@/components/ui/badge';
 import { FirstSubmissionBadge } from './FirstSubmissionBadge';
+import { IpMatchImages, splitArtistNames, useIpMatch } from './IpMatchImages';
 import { RecruitmentBadge } from './RecruitmentBadge';
 import { RevisionBadge } from './RevisionBadge';
 import { UserAvatar } from './UserAvatar';
@@ -30,6 +32,22 @@ export function SubmissionListRows({
   showSubmitter?: boolean;
   showReviewer?: boolean;
 }) {
+  // 汇总当前页所有歌手名，一次请求匹配 IP，列表每行再各取所需
+  const artists = useMemo(() => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const item of items) {
+      for (const name of splitArtistNames(item.artist)) {
+        const lower = name.toLowerCase();
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        names.push(name);
+      }
+    }
+    return names;
+  }, [items]);
+  const { data: ipMatch } = useIpMatch(artists);
+
   return (
     <ul className="space-y-2">
       {items.map((item) => {
@@ -103,6 +121,12 @@ export function SubmissionListRows({
                   <span>语言：{langText(item.language)}</span>
                 </div>
               </div>
+              {/* 右侧 IP 显示：匹配到的团队 logo + 成员头像 */}
+              <IpMatchImages
+                match={ipMatch}
+                artists={splitArtistNames(item.artist)}
+                className="max-w-[45%] shrink-0"
+              />
             </button>
           </motion.li>
         );

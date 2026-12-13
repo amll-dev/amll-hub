@@ -1,8 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useSetAtom, useStore } from 'jotai';
 import { useAuth } from '@/hooks/useAuth';
-import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { useUpdateUserPreferences, useUserPreferences } from '@/hooks/useUserPreferences';
 import { api } from '@/lib/api';
+import {
+  readStoredTranslationAskDisabled,
+  readStoredTranslationLanguage,
+} from '@/lib/lyricTranslation';
 import {
   customBackgroundBlurAtom,
   customBackgroundBrightnessAtom,
@@ -27,7 +31,10 @@ interface PreferencesBootProps {
 export function PreferencesBoot({ syncAmll = true }: PreferencesBootProps) {
   const { user } = useAuth();
   const { data } = useUserPreferences();
+  const { mutate: updatePreferences } = useUpdateUserPreferences();
   const store = useStore();
+  // 本地翻译语言已回写到账号的标记，避免同一值反复提交
+  const syncedTranslationLangRef = useRef<string | null>(null);
   const setImage = useSetAtom(customBackgroundImageAtom);
   const setOpacity = useSetAtom(customBackgroundOpacityAtom);
   const setMask = useSetAtom(customBackgroundMaskAtom);
@@ -57,13 +64,44 @@ export function PreferencesBoot({ syncAmll = true }: PreferencesBootProps) {
     if (!syncAmll) return;
 
     let cancelled = false;
-    void import('@/lib/amllPreferences').then(({ applyAmllPreferences }) => {
-      if (!cancelled) applyAmllPreferences(store, data.amll);
-    });
+    void import('@/lib/amllPreferences').then(
+      ({
+        applyAmllPreferences,
+        applyLyricTranslationAskPreference,
+        applyLyricTranslationPreference,
+      }) => {
+        if (cancelled) return;
+        applyAmllPreferences(store, data.amll);
+        // 账号已设置翻译语言时以账号为准；未设置时保留启动时读到的本地记忆
+        if (data.amll.translationLanguage) {
+          applyLyricTranslationPreference(store, data.amll.translationLanguage);
+          applyLyricTranslationAskPreference(store, data.amll.translationAskDisabled);
+        }
+      }
+    );
     return () => {
       cancelled = true;
     };
   }, [data, syncAmll, store, setOpacity, setMask, setBlur, setBrightness]);
+
+  // 未登录时保存在本地的翻译语言，登录且账号仍未设置时回写到账号
+  useEffect(() => {
+    if (!data || !user) return;
+    if (data.amll.translationLanguage) return;
+    const local = readStoredTranslationLanguage();
+    if (!local || syncedTranslationLangRef.current === local) return;
+    syncedTranslationLangRef.current = local;
+    updatePreferences(
+      {
+        amll: {
+          ...data.amll,
+          translationLanguage: local,
+          translationAskDisabled: readStoredTranslationAskDisabled(),
+        },
+      },
+      { onError: () => (syncedTranslationLangRef.current = null) }
+    );
+  }, [data, user, updatePreferences]);
 
   // 账号背景图：key 与本地已同步的不一致时下载并写入 IndexedDB
   const remoteKey = data?.editor.backgroundKey ?? '';

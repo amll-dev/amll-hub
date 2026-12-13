@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"sort"
 	"time"
 
@@ -46,9 +47,9 @@ func NewUserActivityService(db *gorm.DB) *UserActivityService {
 type activityScope int
 
 const (
-	// activitySelf 本人视角：除草稿外的全部投稿 + 审核行为
+	// activitySelf 本人视角：全部投稿 + 审核行为
 	activitySelf activityScope = iota
-	// activityPublic 访客视角：只统计已通过投稿，且不含审核行为
+	// activityPublic 访客视角：全部投稿（不限审核状态），且不含审核行为
 	activityPublic
 )
 
@@ -56,7 +57,7 @@ const (
 // adopted 是投稿者确认采用修订版，不算审核行为，统计时排除。
 const activitySourcesSelf = `
 	SELECT created_at AS day, 'lyric' AS type FROM submissions
-		WHERE submitter = ? AND status <> 'draft'
+		WHERE submitter = ?
 	UNION ALL
 	SELECT created_at, 'daily' FROM daily_recommendations WHERE submitter = ?
 	UNION ALL
@@ -65,14 +66,13 @@ const activitySourcesSelf = `
 	SELECT reviewed_at, 'review' FROM submission_review_history WHERE reviewer = ? AND status <> 'adopted'
 `
 
-// activitySourcesPublic 访客视角：三张投稿表且仅 approved（审核不属于公开贡献）
+// activitySourcesPublic 访客视角：三类投稿全部计入（不限审核状态），审核不属于公开贡献
 const activitySourcesPublic = `
-	SELECT created_at AS day, 'lyric' AS type FROM submissions
-		WHERE submitter = ? AND status = 'approved'
+	SELECT created_at AS day, 'lyric' AS type FROM submissions WHERE submitter = ?
 	UNION ALL
-	SELECT created_at, 'daily' FROM daily_recommendations WHERE submitter = ? AND status = 'approved'
+	SELECT created_at, 'daily' FROM daily_recommendations WHERE submitter = ?
 	UNION ALL
-	SELECT created_at, 'search_ip' FROM search_ip_submissions WHERE submitter = ? AND status = 'approved'
+	SELECT created_at, 'search_ip' FROM search_ip_submissions WHERE submitter = ?
 `
 
 // activitySources 按范围返回 UNION 查询体
@@ -97,9 +97,9 @@ func earliestActivitySQL(scope activityScope) string {
 	if scope == activityPublic {
 		return `
 			SELECT MIN(t) FROM (
-				SELECT MIN(created_at) AS t FROM submissions WHERE submitter = ? AND status = 'approved'
-				UNION ALL SELECT MIN(created_at) FROM daily_recommendations WHERE submitter = ? AND status = 'approved'
-				UNION ALL SELECT MIN(created_at) FROM search_ip_submissions WHERE submitter = ? AND status = 'approved'
+				SELECT MIN(created_at) AS t FROM submissions WHERE submitter = ?
+				UNION ALL SELECT MIN(created_at) FROM daily_recommendations WHERE submitter = ?
+				UNION ALL SELECT MIN(created_at) FROM search_ip_submissions WHERE submitter = ?
 			)`
 	}
 	return `
@@ -117,7 +117,7 @@ func (s *UserActivityService) GetActivity(ctx context.Context, username string, 
 	return s.getActivity(ctx, username, year, activitySelf)
 }
 
-// GetPublicActivity 访客视角的活动统计：只统计已通过投稿，不含审核行为。
+// GetPublicActivity 访客视角的活动统计：全部投稿（不限审核状态），不含审核行为。
 func (s *UserActivityService) GetPublicActivity(ctx context.Context, username string, year int) (*UserActivity, error) {
 	return s.getActivity(ctx, username, year, activityPublic)
 }
@@ -130,11 +130,16 @@ func (s *UserActivityService) getActivity(ctx context.Context, username string, 
 	end := start.AddDate(1, 0, 0)
 
 	// 有记录的年份列表（供前端切换）：各表最早时间 → 当前年
-	var earliest *time.Time
+	// 没有任何记录时 MIN 返回 NULL，用 sql.NullTime 接住，避免扫描报错
+	var earliestRow sql.NullTime
 	if err := s.db.WithContext(ctx).
 		Raw(earliestActivitySQL(scope), activitySourcesArgs(scope, username)...).
-		Scan(&earliest).Error; err != nil {
+		Scan(&earliestRow).Error; err != nil {
 		return nil, err
+	}
+	var earliest *time.Time
+	if earliestRow.Valid {
+		earliest = &earliestRow.Time
 	}
 	years := []int{}
 	if earliest != nil {

@@ -157,7 +157,7 @@ export function LyricEditorHeader({
     : null;
 
   return (
-    <div className="z-50 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-3 py-2">
+    <div className="z-50 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-background/45 px-3 py-2 shadow-md backdrop-blur-md">
       <div className="flex min-w-0 items-center gap-2">
         <Button
           variant="outline"
