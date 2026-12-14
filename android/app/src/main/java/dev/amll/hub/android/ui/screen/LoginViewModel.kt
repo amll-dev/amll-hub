@@ -82,6 +82,7 @@ class LoginViewModel @Inject constructor(
 
     private var countdownJob: Job? = null
     private var captchaConfig: CaptchaConfig? = null
+
     /** 本次进入登录页是否已经自动拉起过授权页：Activity 重建（旋转、切主题）不重复拉起 */
     private var autoOneClickLaunched = false
 
