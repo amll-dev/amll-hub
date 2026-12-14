@@ -26,6 +26,19 @@ export default tseslint.config(
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      /*
+       * 原生 <button> 与 ui/button 混用：前者没有 focus ring、disabled/loading
+       * 与键盘处理，是对比度和可达性问题的主要来源。这里只报 warning，
+       * 强迫每次写原生按钮时想一下是否该换成组件。
+       */
+      'no-restricted-syntax': [
+        'warn',
+        {
+          selector: 'JSXOpeningElement[name.name="button"]',
+          message:
+            '优先使用 @/components/ui/button：自带 focus ring、disabled/loading 与键盘处理；确需原生 button 时请补齐这些行为',
+        },
+      ],
       '@typescript-eslint/no-unused-vars': [
         'error',
         {

@@ -7,7 +7,7 @@ import { RecruitmentBadge } from './RecruitmentBadge';
 import { RevisionBadge } from './RevisionBadge';
 import { UserAvatar } from './UserAvatar';
 import { UserDisplayName } from './UserDisplayName';
-import { langText, statusMeta } from './status';
+import { langListText, statusMeta } from './status';
 import { fadeUp } from '@/lib/motion';
 import { formatDateTime } from '@/lib/format';
 import { hasRecruitmentTag } from '@/lib/recruitment';
@@ -118,7 +118,7 @@ export function SubmissionListRows({
                     </>
                   )}
                   <span className="text-line">|</span>
-                  <span>语言：{langText(item.language)}</span>
+                  <span>语言：{langListText(item.languages, item.language)}</span>
                 </div>
               </div>
               {/* 右侧 IP 显示：匹配到的团队 logo + 成员头像 */}

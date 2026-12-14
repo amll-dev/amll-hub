@@ -3,7 +3,11 @@ import path from 'node:path';
 
 export default defineConfig({
   resolve: {
-    alias: { '@': path.resolve(__dirname, './src') },
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+      // 编辑器模块内部使用 `$` 指向 `src/editor`（与 vite.config 保持一致）
+      $: path.resolve(__dirname, './src/editor'),
+    },
   },
   test: {
     environment: 'jsdom',

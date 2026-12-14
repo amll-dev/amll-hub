@@ -12,6 +12,7 @@ import {
   lyricLinesAtom,
   requestFocusAtom,
   selectedLinesAtom,
+  selectionMaxStartTimeAtom,
 } from '$/states/main.ts';
 import { spectrogramHoverTimeMsAtom } from '../states';
 
@@ -19,7 +20,8 @@ export function useTimelineEditing(scrollLeft: number, zoom: number) {
   const editingTimeField = useAtomValue(editingTimeFieldAtom);
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
   const selectedLines = useAtomValue(selectedLinesAtom);
-  const rawLyricLines = useAtomValue(lyricLinesAtom);
+  // 选中行的最大开始时间由派生 atom 提供：只有当这个数字真的变化时才重渲染
+  const selectedMaxStartTime = useAtomValue(selectionMaxStartTimeAtom);
   const setRequestFocus = useSetAtom(requestFocusAtom);
   const [pendingStartTime, setPendingStartTime] = useState<number | null>(null);
   // 只有「编辑结束时间」时才需要跟随 hover 时间；其余场景派生 atom 返回常量 0，
@@ -34,25 +36,7 @@ export function useTimelineEditing(scrollLeft: number, zoom: number) {
   );
   const hoverTimeMs = useAtomValue(hoverTimeMsAtom);
 
-  const referenceStartTime = useMemo(() => {
-    if (pendingStartTime !== null) return pendingStartTime;
-
-    if (editingTimeField?.field === 'endTime') {
-      let maxStartTime = -Infinity;
-      let hasSelection = false;
-
-      for (const line of rawLyricLines.lyricLines) {
-        if (selectedLines.has(line.id)) {
-          hasSelection = true;
-          if (line.startTime > maxStartTime) {
-            maxStartTime = line.startTime;
-          }
-        }
-      }
-      return hasSelection ? maxStartTime : 0;
-    }
-    return 0;
-  }, [pendingStartTime, editingTimeField, rawLyricLines, selectedLines]);
+  const referenceStartTime = pendingStartTime !== null ? pendingStartTime : selectedMaxStartTime;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

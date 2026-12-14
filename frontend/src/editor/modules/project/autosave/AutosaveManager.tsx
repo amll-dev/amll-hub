@@ -1,4 +1,4 @@
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { useEffect, useRef } from 'react';
 import { autoSaveProject } from '$/modules/project/autosave/autosave';
 import {
@@ -14,13 +14,16 @@ import {
   SaveStatus,
   saveStatusAtom,
 } from '$/states/main';
+import type { TTMLLyric } from '$/types/ttml';
 import { projectLogger } from '../logger';
 
 /** 两次写盘之间的最小间隔。历史版本间隔仍由 autosaveIntervalAtom 单独控制。 */
 const SAVE_TICK_MS = 3000;
 
 export const AutosaveManager = () => {
-  const lyricLines = useAtomValue(lyricLinesAtom);
+  const store = useStore();
+  // 只订阅「是否脏」等轻量状态：真正写入时再从 store 取整树，
+  // 避免每次击键都把整棵歌词树推给这个常驻组件
   const isDirty = useAtomValue(isDirtyAtom);
   const enabled = useAtomValue(autosaveEnabledAtom);
   const limit = useAtomValue(autosaveLimitAtom);
@@ -30,22 +33,18 @@ export const AutosaveManager = () => {
   const setSaveStatus = useSetAtom(saveStatusAtom);
   const setLastSavedTime = useSetAtom(lastSavedTimeAtom);
 
-  // 定时器只在 isDirty / enabled 变化时重启，绝不随 lyricLines 变化重置。
-  // 否则就是尾部防抖：只要编辑间隔小于 3 秒，latestState 永远不会被写入。
-  const latestRef = useRef({ lyricLines, projectId, limit, intervalMinutes });
-  const savedLinesRef = useRef<typeof lyricLines | null>(null);
+  const savedLinesRef = useRef<TTMLLyric | null>(null);
 
+  // 有实际改动时把状态标回「等待保存」：订阅原始 atom 但不保留状态，
+  // 只在状态确实需要变化时才写回，不会引起这个组件重渲染。
   useEffect(() => {
-    latestRef.current = { lyricLines, projectId, limit, intervalMinutes };
-    if (
-      enabled &&
-      isDirty &&
-      lyricLines.lyricLines.length > 0 &&
-      lyricLines !== savedLinesRef.current
-    ) {
-      setSaveStatus(SaveStatus.Pending);
-    }
-  });
+    if (!enabled) return;
+    return store.sub(lyricLinesAtom, () => {
+      const current = store.get(lyricLinesAtom);
+      if (current.lyricLines.length === 0 || current === savedLinesRef.current) return;
+      setSaveStatus((prev) => (prev === SaveStatus.Saving ? prev : SaveStatus.Pending));
+    });
+  }, [enabled, store, setSaveStatus]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -64,8 +63,7 @@ export const AutosaveManager = () => {
 
     const tick = async () => {
       if (cancelled) return;
-      const current = latestRef.current;
-      const lines = current.lyricLines;
+      const lines = store.get(lyricLinesAtom);
 
       // 空歌词或内容没变就跳过这一拍，但继续轮询，后续编辑仍能落盘。
       if (lines.lyricLines.length === 0 || lines === savedLinesRef.current) {
@@ -74,14 +72,9 @@ export const AutosaveManager = () => {
       }
 
       setSaveStatus(SaveStatus.Saving);
-      projectLogger.info('Auto-saving project...', current.projectId);
+      projectLogger.info('Auto-saving project...', projectId);
       try {
-        await autoSaveProject(
-          current.projectId,
-          lines,
-          current.limit,
-          current.intervalMinutes * 60 * 1000
-        );
+        await autoSaveProject(projectId, lines, limit, intervalMinutes * 60 * 1000);
         savedLinesRef.current = lines;
         setSaveStatus(SaveStatus.Saved);
         setLastSavedTime(Date.now());
@@ -98,7 +91,7 @@ export const AutosaveManager = () => {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [isDirty, enabled, setSaveStatus, setLastSavedTime]);
+  }, [isDirty, enabled, projectId, limit, intervalMinutes, store, setSaveStatus, setLastSavedTime]);
 
   return null;
 };

@@ -117,7 +117,7 @@ export function PluginRatingPanel({
                 </span>
                 <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                   <span
-                    className="block h-full rounded-full bg-[#f0a63a] transition-[width] duration-300"
+                    className="block h-full rounded-full bg-amber-500 transition-[width] duration-300 dark:bg-amber-400"
                     style={{ width: `${percent}%` }}
                   />
                 </span>

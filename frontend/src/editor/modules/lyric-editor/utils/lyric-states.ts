@@ -1,5 +1,4 @@
-import { type createStore, useAtomValue } from 'jotai';
-import { useMemo } from 'react';
+import { type createStore, atom } from 'jotai';
 import { lyricLinesAtom, selectedLinesAtom, selectedWordsAtom } from '$/states/main.ts';
 import type { LyricLine, LyricWord, LyricWordBase } from '$/types/ttml';
 
@@ -136,50 +135,34 @@ export function getCurrentLocation(
   };
 }
 
-export function useCurrentLocation(): LineAndWordLocationResult | undefined {
-  const lyrics = useAtomValue(lyricLinesAtom);
-  const selectedLines = useAtomValue(selectedLinesAtom);
-  const selectedWords = useAtomValue(selectedWordsAtom);
-  const result = useMemo(() => {
-    const lyricLine = lyrics.lyricLines.findIndex((line) => selectedLines.has(line.id));
-    if (lyricLine === -1) return;
-    const line = lyrics.lyricLines[lyricLine];
-    if (!line) return;
-    const syncUnits = getSynchronizableUnits(line);
-    let syncIndex = syncUnits.findIndex((unit) => selectedWords.has(unit.id));
-    if (syncIndex === -1) {
-      const selectedWordId = [...selectedWords][0];
-      if (!selectedWordId) return;
-      const parsed = parseRubySelectionId(selectedWordId);
-      if (parsed) {
-        syncIndex = syncUnits.findIndex(
-          (unit) => unit.word.id === parsed.wordId && unit.rubyIndex === parsed.rubyIndex
-        );
-      } else {
-        syncIndex = syncUnits.findIndex((unit) => unit.word.id === selectedWordId);
-      }
+/** 当前选中词的空拍数 */
+export const currentWordEmptyBeatAtom = atom((get) => {
+  const lines = get(lyricLinesAtom).lyricLines;
+  const selectedLines = get(selectedLinesAtom);
+  const selectedWords = get(selectedWordsAtom);
+
+  const lyricLine = lines.findIndex((line) => selectedLines.has(line.id));
+  if (lyricLine === -1) return 0;
+  const line = lines[lyricLine];
+  if (!line) return 0;
+
+  const syncUnits = getSynchronizableUnits(line);
+  let syncIndex = syncUnits.findIndex((unit) => selectedWords.has(unit.id));
+  if (syncIndex === -1) {
+    const selectedWordId = [...selectedWords][0];
+    if (!selectedWordId) return 0;
+    const parsed = parseRubySelectionId(selectedWordId);
+    if (parsed) {
+      syncIndex = syncUnits.findIndex(
+        (unit) => unit.word.id === parsed.wordId && unit.rubyIndex === parsed.rubyIndex
+      );
+    } else {
+      syncIndex = syncUnits.findIndex((unit) => unit.word.id === selectedWordId);
     }
-    if (syncIndex === -1) return;
-    const targetUnit = syncUnits[syncIndex];
-    if (!targetUnit) return;
-    const isFirstWord = syncIndex === 0;
-    const isLastWord = syncIndex === syncUnits.length - 1;
-    return {
-      lines: lyrics.lyricLines,
-      line,
-      lineIndex: lyricLine,
-      word: targetUnit.word,
-      wordIndex: targetUnit.wordIndex,
-      rubyIndex: targetUnit.rubyIndex,
-      rubyWord: targetUnit.rubyWord,
-      syncIndex,
-      syncId: targetUnit.id,
-      isFirstWord,
-      isLastWord,
-    };
-  }, [lyrics, selectedLines, selectedWords]);
-  return result;
-}
+  }
+
+  return syncUnits[syncIndex]?.word.emptyBeat || 0;
+});
 
 export const isSynchronizableLine = (line: LyricLine) => !line.ignoreSync;
 

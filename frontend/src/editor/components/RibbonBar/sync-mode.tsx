@@ -9,7 +9,7 @@
  * https://github.com/amll-dev/amll-ttml-tool/blob/main/LICENSE
  */
 
-import { useCurrentLocation } from '$/modules/lyric-editor/utils/lyric-states.ts';
+import { currentWordEmptyBeatAtom } from '$/modules/lyric-editor/utils/lyric-states.ts';
 import {
   displayRomanizationInSyncAtom,
   highlightActiveWordAtom,
@@ -39,7 +39,7 @@ import { RibbonFrame, RibbonSection } from './common';
 
 const EmptyBeatField = () => {
   const [currentEmptyBeat, setCurrentEmptyBeat] = useAtom(currentEmptyBeatAtom);
-  const currentWordEmptyBeat = useCurrentLocation()?.word.emptyBeat || 0;
+  const currentWordEmptyBeat = useAtomValue(currentWordEmptyBeatAtom);
 
   return (
     <>

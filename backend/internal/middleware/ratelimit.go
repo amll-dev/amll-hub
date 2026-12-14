@@ -56,6 +56,9 @@ var DefaultRateLimitRules = []RateLimitRule{
 	{Prefix: "/api/v1/lyrics", Limit: 120, Window: time.Minute},
 	{Prefix: "/ws/", Limit: 60, Window: time.Minute},
 
+	// AMLL 兼容 API
+	{Prefix: "/v1/", Limit: 30, Window: time.Minute},
+
 	{Prefix: "/api/", Limit: 300, Window: time.Minute},
 	{Prefix: "/", Limit: 600, Window: time.Minute},
 }

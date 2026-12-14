@@ -17,7 +17,7 @@ export function RecruitmentBadge({
     <span
       title="这篇投稿参与了审核招募"
       className={cn(
-        'inline-flex shrink-0 items-center rounded-full bg-teal-600 font-medium leading-none text-white',
+        'inline-flex shrink-0 items-center rounded-full bg-teal-600 font-medium leading-none text-white dark:bg-teal-500 dark:text-teal-950',
         sizeClass[size],
         className
       )}

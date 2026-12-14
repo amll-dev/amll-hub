@@ -6,7 +6,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from '@/components/ui/context-menu';
-import { lyricLinesAtom, selectedLinesAtom } from '$/states/main';
+import { lineMetaAtom, lyricLinesAtom, selectedLinesAtom } from '$/states/main';
 import { type LyricLine, newLyricLine, newLyricWord } from '$/types/ttml';
 
 const selectedLinesSizeAtom = atom((get) => get(selectedLinesAtom).size);
@@ -16,8 +16,9 @@ export const LyricLineMenu = ({ lineIndex }: { lineIndex: number }) => {
   const selectedLines = useAtomValue(selectedLinesAtom);
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
 
-  const lineObjs = useAtomValue(lyricLinesAtom);
-  const selectedLineObjs = lineObjs.lyricLines.filter((line) => selectedLines.has(line.id));
+  // 只需要行的结构信息：改歌词文字不该让右键菜单重渲染
+  const lines = useAtomValue(lineMetaAtom);
+  const selectedLineObjs = lines.filter((line) => selectedLines.has(line.id));
   const [Bgchecked, setBgChecked] = React.useState(() => {
     if (selectedLineObjs.every((line) => line.isBG)) return true;
     else if (selectedLineObjs.every((line) => !line.isBG)) return false;
@@ -30,9 +31,7 @@ export const LyricLineMenu = ({ lineIndex }: { lineIndex: number }) => {
   });
   const combineEnabled = (() => {
     if (selectedLinesSize < 2) return null;
-    const lineIdxs = lineObjs.lyricLines
-      .filter((line) => selectedLines.has(line.id))
-      .map((line) => lineObjs.lyricLines.indexOf(line));
+    const lineIdxs = lines.filter((line) => selectedLines.has(line.id)).map((line) => line.index);
     const minIdx = Math.min(...lineIdxs);
     const maxIdx = Math.max(...lineIdxs);
     if (lineIdxs.length !== maxIdx - minIdx + 1) return null;

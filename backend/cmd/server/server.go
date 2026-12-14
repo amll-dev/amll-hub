@@ -26,9 +26,7 @@ import (
 	logrus "github.com/sirupsen/logrus"
 )
 
-// warnIfMultipleInstances 检测同时存活的 API 实例，仅告警不选主。
-// QQ Bot 与 SyncScheduler 均按单副本设计：多副本会重复回复群消息、
-// 重复调用 fetchRemoteCommit 消耗 GitHub 配额。
+// warnIfMultipleInstances 检测同时存活的 API 实例
 func warnIfMultipleInstances(ctx context.Context, rdb *redis.Client) {
 	if rdb == nil {
 		return
@@ -197,6 +195,10 @@ func Run() {
 	// 新设备/异地登录站内提示
 	if cfg.Security.LoginNotifyEnabled {
 		authSvc.SetLoginRisk(service.NewLoginRiskService(redisClient, cfg.Security.IPDBFile))
+		if os.Getenv("TRUSTED_PROXIES") == "" {
+			// 不信任代理头时 ClientIP 是代理内网地址，解析不出地点
+			logrus.Warn("TRUSTED_PROXIES 未配置：无法获取真实客户端 IP，异地登录提醒不会生效（仅保留新设备提醒）")
+		}
 	}
 
 	// 阿里云号码认证（网页一键登录）：未配置凭据时功能关闭，前端隐藏入口
@@ -387,18 +389,20 @@ func Run() {
 	// 90 天历史消息清理
 	notifSvc.StartCleanupTask(appCtx)
 
-	// 4.2.1 单副本约束检测：QQ Bot 与定时同步都跑在本进程内，多副本会重复执行。
-	// 这里只告警，不引入 Redis 选主；如未来需要多副本请拆分独立 sidecar 或加租约。
+	// 4.2.1 单副本约束检测：仅作为部署异常告警。真正互斥靠 Redis 租约选主（见下）
 	warnIfMultipleInstances(appCtx, redisClient)
 
-	// 启动 QQ 机器人（群内 @ 查询；要求后端单副本）
+	// 启动 QQ 机器人（群内 @ 查询）：多副本会重复回复，因此走租约选主，只有主实例运行
 	if cfg.QQBot.Enabled() {
 		if cfg.QQBot.SiteURL == "" {
 			// 缺失站点地址时机器人发出的所有链接都会错误，直接拒绝启动比静默出错更好
 			logrus.Error("QQ bot enabled but QQ_BOT_SITE_URL is empty, refusing to start QQ bot")
 		} else {
 			qqBot := qqbot.New(cfg.QQBot, searchSvc, dailyRecSvc, latestSongSvc, notFoundSvc, redisClient)
-			pkg.GoSafe("qqbot", func() { qqBot.Run(appCtx) })
+			qqBotElector := infrastructure.NewLeaderElector(redisClient, "qqbot", 0)
+			pkg.GoSafe("qqbot", func() {
+				qqBotElector.Run(appCtx, func(ctx context.Context) { qqBot.Run(ctx) })
+			})
 			logrus.Info("QQ bot enabled")
 		}
 	} else {
@@ -426,16 +430,31 @@ func Run() {
 	)
 	pkg.GoSafe("temp-object-cleanup-job", func() { tempCleanupJob.Run(appCtx) })
 
-	// 4.3.3 定时同步检查：每 5 分钟比对远端 commit，有更新自动入队
+	// 4.3.3 定时同步检查：每 5 分钟比对远端 commit，有更新自动入队。
+	// 同样走租约选主，避免每个副本各打一次 GitHub API
 	syncScheduler := job.NewSyncScheduler(syncSvc, job.DefaultSyncCheckInterval)
-	pkg.GoSafe("sync-scheduler", func() { syncScheduler.Run(appCtx) })
+	syncElector := infrastructure.NewLeaderElector(redisClient, "sync-scheduler", 0)
+	pkg.GoSafe("sync-scheduler", func() {
+		syncElector.Run(appCtx, func(ctx context.Context) { syncScheduler.Run(ctx) })
+	})
 
 	// 4.4 审核员/超级管理员缓存
 	reviewerCache := middleware.NewReviewerCache(reviewerRepo, cfg.Submission.ReviewerCacheTTL)
 	adminCache := middleware.NewAdminCache(adminRepo, cfg.Submission.ReviewerCacheTTL)
+	// 名单变更通过 Redis 广播到其它副本，避免多副本下撤权最长延迟一个 TTL
+	reviewerCache.SubscribeInvalidation(appCtx, redisClient)
 
 	// 5. 初始化 handler
-	syncH := handler.NewSyncHandler(syncSvc)
+	// 外部触发同步的共享密钥：优先 SYNC_TRIGGER_TOKEN，回落到 SERVICE_TOKEN；
+	// 两者都没有时入口直接拒绝
+	syncTriggerToken := cfg.SyncTriggerToken
+	if syncTriggerToken == "" {
+		syncTriggerToken = cfg.ServiceToken
+	}
+	if syncTriggerToken == "" {
+		logrus.Warn("SYNC_TRIGGER_TOKEN / SERVICE_TOKEN 均未配置：POST /api/v1/sync 入口已禁用")
+	}
+	syncH := handler.NewSyncHandler(syncSvc, syncTriggerToken)
 	lyricsH := handler.NewLyricsHandler(lyricsSvc, notFoundSvc)
 	searchH := handler.NewSearchHandler(searchSvc, userSearchSvc, communitySearchSvc)
 	batchH := handler.NewBatchHandler(batchSvc)

@@ -40,6 +40,42 @@ import { Input } from '@/components/ui/input';
 
 type Tab = 'password' | 'code';
 
+/** 本机号码预检测结果的会话缓存 */
+const ONE_CLICK_PROBE_STORAGE_KEY = 'amll:oneclick:probe';
+const ONE_CLICK_PROBE_TTL_MS = 5 * 60_000;
+
+function readOneClickProbe(): boolean | null {
+  try {
+    const raw = sessionStorage.getItem(ONE_CLICK_PROBE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      typeof (parsed as { supported?: unknown }).supported !== 'boolean' ||
+      typeof (parsed as { at?: unknown }).at !== 'number'
+    ) {
+      return null;
+    }
+    const { supported, at } = parsed as { supported: boolean; at: number };
+    if (Date.now() - at > ONE_CLICK_PROBE_TTL_MS) return null;
+    return supported;
+  } catch {
+    return null;
+  }
+}
+
+function writeOneClickProbe(supported: boolean): void {
+  try {
+    sessionStorage.setItem(
+      ONE_CLICK_PROBE_STORAGE_KEY,
+      JSON.stringify({ supported, at: Date.now() })
+    );
+  } catch {
+    // sessionStorage 不可用时忽略，本次会话仍以内存状态为准
+  }
+}
+
 /** 密码登录表单 schema */
 const passwordSchema = z.object({
   username: z.string().trim().min(1, '请输入用户名'),
@@ -288,6 +324,8 @@ export function AuthDialog() {
   ]);
 
   const handleClose = useCallback(() => {
+    // 授权页展示期间按 Esc / 点关闭：先走 requestSpToken 的关闭路径清理全屏页面
+    window.__amllOneClickSwitch?.();
     closeLogin();
     setTimeout(resetForm, 250);
   }, [closeLogin, resetForm]);
@@ -419,15 +457,17 @@ export function AuthDialog() {
   };
 
   // 一键登录入口是否可用（未配置 PNVS 时后端返回 false）
+  // 只在登录框打开时查询：页面加载就探测会白白消耗一次接口调用
   const oneClickEnabledQuery = useQuery({
     queryKey: ['auth', 'oneclick-enabled'],
     queryFn: () => api.getOneClickEnabled(),
+    enabled: loginOpen,
     staleTime: 5 * 60_000,
     retry: false,
   });
   const oneClickEnabled = oneClickEnabledQuery.data?.enabled === true;
   // 点登录前的预检测结果：null 表示尚未检测完成
-  const [oneClickSupported, setOneClickSupported] = useState<boolean | null>(null);
+  const [oneClickSupported, setOneClickSupported] = useState<boolean | null>(readOneClickProbe);
 
   // 提前预热 SDK 并检测本机号码能力，点「登录」时可以直接拉起授权页
   useEffect(() => {
@@ -439,9 +479,16 @@ export function AuthDialog() {
       try {
         const { accessToken, jwtToken } = await api.getOneClickAuthToken();
         const ok = await checkOneClickSupported(accessToken, jwtToken);
-        if (!cancelled) setOneClickSupported(ok);
-      } catch {
-        if (!cancelled) setOneClickSupported(false);
+        if (!cancelled) {
+          setOneClickSupported(ok);
+          writeOneClickProbe(ok);
+        }
+      } catch (e) {
+        if (cancelled) return;
+        // 限流（429）不代表环境不支持：保持「未知」，下次打开登录框再试
+        if (e instanceof ApiError && e.code === 429) return;
+        setOneClickSupported(false);
+        writeOneClickProbe(false);
       }
     })();
     return () => {
@@ -505,7 +552,9 @@ export function AuthDialog() {
       setOneClickLoggingIn(false);
       return;
     }
-    if (!oneClickEnabled || oneClickSupported === false || oneClickAutoTried.current) return;
+    // 只有预检测「明确通过」才自动拉起：null（还没检测完）与 false 都等一等，
+    // 避免在桌面端或蜂窝网络不可用时直接弹出一个必然失败的全屏授权页
+    if (!oneClickEnabled || oneClickSupported !== true || oneClickAutoTried.current) return;
     oneClickAutoTried.current = true;
     // 立即开始检测：弹窗先显示「正在获取本机号码…」，避免密码表单闪一下
     oneClickMutation.mutate({ silent: true });

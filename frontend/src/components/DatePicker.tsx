@@ -476,7 +476,7 @@ export function DatePicker({
                           cls += ' !bg-primary !text-primary-foreground font-semibold';
                         if (cell.isSelected && !cell.isToday)
                           cls +=
-                            ' !bg-[#fef3c7] !text-[#92400e] font-semibold ring-1 ring-[#f59e0b]';
+                            ' !bg-amber-100 !text-amber-900 font-semibold ring-1 ring-amber-500 dark:!bg-amber-500/20 dark:!text-amber-200';
                         if (disabled) cls += ' pointer-events-none opacity-25';
 
                         return (

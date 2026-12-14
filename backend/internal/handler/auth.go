@@ -478,19 +478,36 @@ func (h *AuthHandler) OneClickAuthToken(c *gin.Context) {
 
 // requestOrigin 取前端页面来源（Origin 优先，其次 Referer）。
 // 阿里云取号要求 H5 页面地址与实际访问域名一致，后端据此上报 Url / Origin。
+// 只保留 scheme://host 并校验协议：原始头会被拼进错误串落日志，
+// 直接透传等于让客户端在日志里插任意内容。
 func requestOrigin(c *gin.Context) string {
-	if origin := strings.TrimSpace(c.GetHeader("Origin")); origin != "" && origin != "null" {
+	if origin := normalizedOrigin(c.GetHeader("Origin")); origin != "" {
 		return origin
 	}
-	referer := c.GetHeader("Referer")
-	if referer == "" {
+	return normalizedOrigin(c.GetHeader("Referer"))
+}
+
+// maxOriginLen Origin 长度上限（正常域名的 scheme://host 远小于此）
+const maxOriginLen = 200
+
+// normalizedOrigin 校验并归一化成 scheme://host；非法 / 超长 / "null" 返回空串
+func normalizedOrigin(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" || len(raw) > maxOriginLen*4 {
 		return ""
 	}
-	u, err := url.Parse(referer)
-	if err != nil || u.Scheme == "" || u.Host == "" {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
 		return ""
 	}
-	return u.Scheme + "://" + u.Host
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	origin := u.Scheme + "://" + u.Host
+	if len(origin) > maxOriginLen {
+		return ""
+	}
+	return origin
 }
 
 // OneClickLogin 用 H5 SDK 返回的 spToken 登录

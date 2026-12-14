@@ -10,7 +10,7 @@
  */
 
 import { LayoutGroup } from 'framer-motion';
-import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { splitAtom } from 'jotai/utils';
 import { useSetImmerAtom } from 'jotai-immer';
 import { focusAtom } from 'jotai-optics';
@@ -72,8 +72,10 @@ const findCurrentLineIndex = (lines: LyricLine[], currentTime: number) => {
 
 export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
   const editLyric = useAtomValue(lyricLinesOnlyAtom);
-  const lyricLines = useAtomValue(lyricLinesAtom).lyricLines;
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
+  // 行内容由 lyricLinesOnlyAtom 逐行提供；这里只在事件回调里按需读取整树，
+  // 避免组件订阅 lyricLinesAtom 后每次击键都重渲染整个列表容器
+  const store = useStore();
   const viewRef = useRef<ViewportListRef>(null);
   const viewElRef = useRef<HTMLDivElement>(null);
   const toolMode = useAtomValue(toolModeAtom);
@@ -159,14 +161,15 @@ export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
 
   const handleLocate = useCallback(() => {
     const currentTime = audioEngine.musicCurrentTime * 1000;
-    const index = findCurrentLineIndex(lyricLines, currentTime);
+    const lines = store.get(lyricLinesAtom).lyricLines;
+    const index = findCurrentLineIndex(lines, currentTime);
     if (index === -1) return;
     scrollToLineIndex(index);
-    const targetLine = lyricLines[index];
+    const targetLine = lines[index];
     if (targetLine) {
       setSelectedLines(new Set([targetLine.id]));
     }
-  }, [lyricLines, scrollToLineIndex, setSelectedLines]);
+  }, [store, scrollToLineIndex, setSelectedLines]);
 
   const locateAction = useAtomValue(locateActionAtom);
   useEffect(() => {
@@ -186,11 +189,13 @@ export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
       }
       return;
     }
-    const targetIndex = lyricLines.findIndex((l) => l.id === jumpAction.id);
+    const targetIndex = store
+      .get(lyricLinesAtom)
+      .lyricLines.findIndex((l) => l.id === jumpAction.id);
     if (targetIndex !== -1) {
       scrollToLineIndex(targetIndex);
     }
-  }, [jumpAction, lyricLines, scrollToLineIndex]);
+  }, [jumpAction, store, scrollToLineIndex]);
 
   const { onPointerDown } = useLyricListDrag({
     containerRef: viewElRef,

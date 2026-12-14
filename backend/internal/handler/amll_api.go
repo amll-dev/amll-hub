@@ -20,6 +20,8 @@ const (
 	amllDefaultPage     = 1
 	amllDefaultPageSize = 50
 	amllMaxPageSize     = 100
+	// amllMaxResultWindow 深分页上限：越过它 Meilisearch 只会做无意义的全量排序
+	amllMaxResultWindow = 10000
 
 	amllCacheExact  = "public, max-age=31536000, immutable"
 	amllCacheWeak   = "public, max-age=3600"
@@ -239,6 +241,11 @@ func parseAMLLPagination(c *gin.Context) (int, int, *amllAPIError) {
 			return 0, 0, &amllAPIError{status: http.StatusBadRequest, name: "Bad Request", message: "'pageSize' must not exceed 100."}
 		}
 		pageSize = int(value)
+	}
+
+	// 深分页保护
+	if int64(page)*int64(pageSize) > amllMaxResultWindow {
+		return 0, 0, &amllAPIError{status: http.StatusBadRequest, name: "Bad Request", message: "'page' * 'pageSize' must not exceed 10000."}
 	}
 
 	return page, pageSize, nil

@@ -57,11 +57,20 @@ const SIZE_PRESET_MAP: Record<AmllLyricSizePreset, LyricSizePreset> = {
  * 在实例化时调用 setFlowSpeed。
  *
  * 类按渲染器 id 缓存（而不是 id+速度）：拖动速度滑块时不再每帧生成新类，
- * 已存在的实例通过 rendererInstances 直接更新速度。
+ * 当前实例通过 currentRenderer 直接更新速度。
  */
 const rendererCache = new Map<string, RendererConstructor>();
 const flowSpeedById = new Map<string, number>();
-const rendererInstances = new Map<BaseRenderer, string>();
+
+/**
+ * 当前渲染器实例（单引用）。
+ *
+ * 原来用 Map<实例, id> 记录所有历史实例，只在构造时写入、从不删除：
+ * 播放器每次重建都会 new 一个新实例并永久留在 Map 里，而每个实例都持有
+ * canvas 与 WebGL 上下文，歌词页开久了会持续涨内存直至上下文丢失。
+ * 这里只保留最新实例，旧的随播放器卸载被回收。
+ */
+let currentRenderer: { id: AmllBackgroundRendererId; instance: BaseRenderer } | null = null;
 
 function resolveRenderer(
   id: AmllBackgroundRendererId,
@@ -81,7 +90,7 @@ function resolveRenderer(
     constructor(canvas: HTMLCanvasElement) {
       super(canvas);
       const instance = this as unknown as BaseRenderer;
-      rendererInstances.set(instance, id);
+      currentRenderer = { id, instance };
       instance.setFlowSpeed(flowSpeedById.get(id) ?? flowSpeed);
     }
   }
@@ -89,11 +98,11 @@ function resolveRenderer(
   return FlowSpeedRenderer as unknown as RendererConstructor;
 }
 
-/** 把最新流动速度同步到该渲染器已存在的实例（无需重建渲染器类） */
+/** 把最新流动速度同步到当前实例（无需重建渲染器类） */
 function updateFlowSpeed(id: AmllBackgroundRendererId, flowSpeed: number): void {
   flowSpeedById.set(id, flowSpeed);
-  for (const [instance, rendererId] of rendererInstances) {
-    if (rendererId === id) instance.setFlowSpeed(flowSpeed);
+  if (currentRenderer && currentRenderer.id === id) {
+    currentRenderer.instance.setFlowSpeed(flowSpeed);
   }
 }
 

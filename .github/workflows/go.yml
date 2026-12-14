@@ -82,6 +82,24 @@ jobs:
     defaults:
       run:
         working-directory: ./backend
+    services:
+      # 需要 PostgreSQL 的用例（repository / service 层）在缺少 TEST_DATABASE_URL 时会 t.Skip，
+      # 这里提供真实实例，避免这类测试在 CI 里永远显示 ok
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: amll_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amll_test?sslmode=disable
     steps:
       - uses: actions/checkout@v7
 

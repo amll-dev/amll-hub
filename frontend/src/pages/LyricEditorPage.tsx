@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
+import { selectAtom } from 'jotai/utils';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -10,6 +11,7 @@ import { audioEngine } from '@/editor/modules/audio/audio-engine';
 import { audioPlayingAtom } from '@/editor/modules/audio/states';
 import {
   isDirtyAtom,
+  lyricLineCountAtom,
   lyricLinesAtom,
   markLyricLinesSavedAtom,
   ToolMode,
@@ -59,18 +61,11 @@ const REVIEW_HEARTBEAT_MS = 60_000;
 /** 自动审核报告的重算间隔：停手后再算，不跟着每次击键跑 WASM + 全量 diff */
 const REPORT_DEBOUNCE_MS = 400;
 
-/**
- * 尾部防抖：连续变化时保留旧值，只在停止变化 delayMs 之后更新。
- * 只用于昂贵的派生计算，不要拿去做输入受控值。
- */
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
+/** 标题里的艺术家名：只在 artists 元数据变化时改变，避免整页订阅歌词树 */
+const titleArtistsAtom = selectAtom(
+  lyricLinesAtom,
+  (s) => s.metadata.find((m) => m.key === 'artists')?.value.join('、') ?? ''
+);
 
 export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode }) {
   const { id } = useParams<{ id: string }>();
@@ -84,7 +79,10 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
   const [audioIndex, setAudioIndex] = useState(0);
 
   // 编辑器内部状态
-  const lyricLines = useAtomValue(lyricLinesAtom);
+  // 页面常驻：只订阅轻量切片（行数 / 艺术家），整树在保存、报告等时机按需读取
+  const store = useStore();
+  const lyricLineCount = useAtomValue(lyricLineCountAtom);
+  const titleArtists = useAtomValue(titleArtistsAtom);
   const isDirty = useAtomValue(isDirtyAtom);
   const setToolMode = useSetAtom(toolModeAtom);
   const markLyricLinesSaved = useSetAtom(markLyricLinesSavedAtom);
@@ -395,15 +393,43 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
   }, [isDirty]);
 
   // buildEditorSaveBundle 内部会 WASM 序列化当前状态 + 解析原稿 + 三轮全量 diff。
-  // lyricLines 每敲一个字都是新引用，直接依赖它等于把整条链路放在击键的同步路径上。
-  const debouncedLyricLines = useDebouncedValue(lyricLines, REPORT_DEBOUNCE_MS);
+  // 这里订阅原始 atom 只用来重置防抖计时器，到点后再从 store 取快照：
+  // 直接依赖 lyricLines 等于把整条链路放在击键的同步路径上，还会让整页重渲染。
+  const [debouncedLyricLines, setDebouncedLyricLines] = useState(() => store.get(lyricLinesAtom));
+  useEffect(() => {
+    // 先同步一次当前值：上下文命中缓存时，灌入歌词的 effect 排在本 effect 之前，
+    // 那次写入收不到订阅回调；只留初始快照会让报告一直是空的，提交按钮就成了死键。
+    setDebouncedLyricLines(store.get(lyricLinesAtom));
+    let timer: number | undefined;
+    const unsubscribe = store.sub(lyricLinesAtom, () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setDebouncedLyricLines(store.get(lyricLinesAtom));
+      }, REPORT_DEBOUNCE_MS);
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [store]);
 
-  const report = useMemo<ReviewReport | null>(() => {
-    if (!originalTtml) return null;
+  /** 预览报告 + 失败原因：失败时不能只留一个空弹窗，必须把原因告诉用户 */
+  const reportState = useMemo<{ report: ReviewReport | null; error: string }>(() => {
+    if (!originalTtml) {
+      return { report: null, error: '稿件内容尚未加载完成，请稍候再试' };
+    }
     const bundle = buildEditorSaveBundle(originalTtml, debouncedLyricLines);
-    if (!bundle.ok) return null;
-    return (bundle.bundle.structured.reviewReport as ReviewReport) ?? null;
+    if (!bundle.ok) {
+      return { report: null, error: bundle.error };
+    }
+    const next = (bundle.bundle.structured.reviewReport as ReviewReport) ?? null;
+    return { report: next, error: '' };
   }, [originalTtml, debouncedLyricLines]);
+  const report = reportState.report;
+  useEffect(() => {
+    if (!reportState.error) return;
+    console.warn('[lyric-editor] 审阅报告生成失败：', reportState.error);
+  }, [reportState.error]);
 
   const setAutoReport = useSetAtom(autoReviewReportAtom);
   const setEditedReport = useSetAtom(editedReviewReportAtom);
@@ -419,7 +445,18 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
   const manualNote = useAtomValue(reviewManualNoteAtom);
   const setAction = useSetAtom(reviewActionAtom);
   const setUploadTtml = useSetAtom(reviewUploadTtmlAtom);
-  const openReviewDialog = () => setReviewDialog({ open: true, title: title || '未命名' });
+  const openReviewDialog = () => {
+    // 弹窗只在有报告时挂载；报告没生成时把具体原因说出来，而不是让按钮看起来没反应
+    if (!effectiveReport) {
+      if (reportState.error) {
+        toast.error(reportState.error);
+      } else {
+        toast.info('审阅报告仍在生成，请稍候再试');
+      }
+      return;
+    }
+    setReviewDialog({ open: true, title: title || '未命名' });
+  };
 
   const saveMutation = useMutation({
     mutationFn: async (input: {
@@ -430,14 +467,15 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
       action: ReviewAction;
     }) => {
       // 保存前重新生成 TTML：用户可能在打开弹窗后又有改动
-      const bundle = buildEditorSaveBundle(originalTtml, lyricLines, input.comment);
+      const current = store.get(lyricLinesAtom);
+      const bundle = buildEditorSaveBundle(originalTtml, current, input.comment);
       if (!bundle.ok) {
         throw new Error(bundle.error);
       }
       await api.saveRevision(submissionId, {
         uploadTtml: input.uploadTtml,
         ttmlContent: input.uploadTtml ? bundle.bundle.ttml : undefined,
-        metadata: Object.fromEntries(lyricLines.metadata.map((m) => [m.key, m.value])),
+        metadata: Object.fromEntries(current.metadata.map((m) => [m.key, m.value])),
         reportMd: input.reportMd,
         structured: input.structured,
         comment: input.comment,
@@ -464,10 +502,11 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
   // 投稿者提交编辑器修改：使用报告弹窗里确认后的摘要，校验通过后保存
   const submitMutation = useMutation({
     mutationFn: async (input: { reportMd: string }) => {
-      if (lyricLines.lyricLines.length === 0) {
+      const current = store.get(lyricLinesAtom);
+      if (current.lyricLines.length === 0) {
         throw new Error('歌词尚未加载完成，请稍后再试');
       }
-      const bundle = buildEditorSaveBundle(originalTtml, lyricLines);
+      const bundle = buildEditorSaveBundle(originalTtml, current);
       if (!bundle.ok) {
         throw new Error(bundle.error);
       }
@@ -478,7 +517,7 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
       }
       await api.saveSubmitterContent(submissionId, {
         ttml: bundle.bundle.ttml,
-        metadata: Object.fromEntries(lyricLines.metadata.map((m) => [m.key, m.value])),
+        metadata: Object.fromEntries(current.metadata.map((m) => [m.key, m.value])),
         reportMd: input.reportMd,
       });
     },
@@ -577,9 +616,7 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
     );
   }
 
-  const title =
-    `${lyricLines.metadata.find((m) => m.key === 'artists')?.value.join('、') || '未知歌手'} · ` +
-    ctx.fileName.replace(/\.ttml$/i, '');
+  const title = `${titleArtists || '未知歌手'} · ` + ctx.fileName.replace(/\.ttml$/i, '');
 
   return (
     <EditorTheme>
@@ -587,7 +624,7 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
         <CustomBackgroundLayer />
         <LyricEditorHeader
           title={title}
-          subtitle={`${lyricLines.lyricLines.length} 行 · ${isDirty ? '有未保存改动' : '未改动'}${
+          subtitle={`${lyricLineCount} 行 · ${isDirty ? '有未保存改动' : '未改动'}${
             textOnly ? ' · 无音频文本模式' : ''
           }${!isCreator && ctx.hasRevision ? ' · 已存在待确认的修订版' : ''}`}
           sources={sources}

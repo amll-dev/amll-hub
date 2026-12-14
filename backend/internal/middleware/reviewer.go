@@ -9,6 +9,7 @@ import (
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 	"github.com/amll-dev/amll-hub/backend/internal/repository"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	logrus "github.com/sirupsen/logrus"
 )
 
@@ -19,9 +20,11 @@ const (
 )
 
 // maxReviewerCacheTTL 审核员名单缓存的硬上限。
-// 名单变更只在本实例主动 Invalidate；多副本下没有广播机制（不引入 Redis pub/sub），
-// 因此把 TTL 压短作为兜底：撤权最多在这个时长内于其它副本生效。
+// 名单变更会通过 Redis 广播到其它副本；TTL 只是广播丢失时的兜底。
 const maxReviewerCacheTTL = 15 * time.Second
+
+// reviewerCacheInvalidateChannel 名单变更广播频道
+const reviewerCacheInvalidateChannel = "amll-hub:reviewer-cache-invalidate"
 
 // cachedReviewer 审核员名单缓存
 type cachedReviewer struct {
@@ -37,6 +40,7 @@ type cachedReviewer struct {
 type ReviewerCache struct {
 	repo *repository.ReviewerRepo
 	c    cachedReviewer
+	rdb  *redis.Client
 }
 
 // NewReviewerCache 创建审核员缓存
@@ -104,15 +108,48 @@ func (rc *ReviewerCache) IsReviewer(ctx context.Context, username string) (bool,
 	return rc.c.check(ctx, username, rc.repo.ListAll)
 }
 
-// Invalidate 主动失效本地缓存（添加/移除审核员时调用）。
+// Invalidate 主动失效本地缓存（添加/移除审核员时调用），并广播到其它副本。
 // 递增 generation 让并发中尚未写回的旧查询结果作废，避免撤权后被回填复活。
 func (rc *ReviewerCache) Invalidate() {
+	rc.invalidateLocal()
+	if rc.rdb == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := rc.rdb.Publish(ctx, reviewerCacheInvalidateChannel, "invalidate").Err(); err != nil {
+		logrus.WithError(err).Warn("broadcast reviewer cache invalidation failed")
+	}
+}
+
+// invalidateLocal 只清本实例缓存，不再广播（避免回声）
+func (rc *ReviewerCache) invalidateLocal() {
 	rc.c.mu.Lock()
 	rc.c.loaded = false
 	rc.c.names = nil
 	rc.c.expireAt = time.Time{}
 	rc.c.generation++
 	rc.c.mu.Unlock()
+}
+
+// SubscribeInvalidation 订阅其它副本的失效广播；ctx 结束时停止。
+// rdb 为空（未启用 Redis）时退化为纯进程内缓存。
+func (rc *ReviewerCache) SubscribeInvalidation(ctx context.Context, rdb *redis.Client) {
+	if rdb == nil {
+		return
+	}
+	rc.rdb = rdb
+	pkg.GoSafe("reviewer-cache-invalidate", func() {
+		sub := rdb.Subscribe(ctx, reviewerCacheInvalidateChannel)
+		defer func() {
+			if err := sub.Close(); err != nil {
+				logrus.WithError(err).Debug("close reviewer cache subscription failed")
+			}
+		}()
+		for range sub.Channel() {
+			rc.invalidateLocal()
+		}
+	})
 }
 
 // RequireReviewer 要求审核员权限（需先经过 Auth 中间件）

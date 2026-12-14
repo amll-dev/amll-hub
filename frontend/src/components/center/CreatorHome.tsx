@@ -9,7 +9,7 @@ import { RecruitmentProgress } from '@/components/recruitment/RecruitmentProgres
 import { CenterCard, CenterCardSkeleton, CenterEmpty, CenterError } from './CenterCard';
 import { KpiCard } from './KpiCard';
 import { CreatorTrendChart, QualityRing } from './CenterCharts';
-import { langText, statusMeta } from '@/components/submission/status';
+import { langListText, statusMeta } from '@/components/submission/status';
 import { cn } from '@/lib/utils';
 import type { SubmitTab } from '@/atoms/creatorCenter';
 
@@ -46,6 +46,7 @@ function RecentRow({
   id,
   title,
   language,
+  languages,
   createdAt,
   status,
   onOpen,
@@ -53,6 +54,7 @@ function RecentRow({
   id: number;
   title: string;
   language: string;
+  languages?: string[];
   createdAt: string;
   status: string;
   onOpen: () => void;
@@ -73,7 +75,7 @@ function RecentRow({
           <p className="mt-0.5 truncate text-xs text-ink-3">
             #{id}
             <span className="mx-1 text-line">·</span>
-            {langText(language)}
+            {langListText(languages, language)}
             <span className="mx-1 text-line">·</span>
             {formatRelativeTime(createdAt)}
           </p>
@@ -257,6 +259,7 @@ export function CreatorHome({
                   id={item.id}
                   title={item.title}
                   language={item.language}
+                  languages={item.languages}
                   createdAt={item.createdAt}
                   status={item.status}
                   onOpen={() => onOpenSubmission(item.id)}

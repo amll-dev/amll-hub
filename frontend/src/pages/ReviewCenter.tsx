@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useAtom } from 'jotai';
 import {
   docEditorTargetAtom,
@@ -31,7 +31,6 @@ import { fadeUp, staggerContainer } from '@/lib/motion';
 import { formatDateTime, formatGreeting } from '@/lib/format';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
-import { useSubmissionListSync } from '@/hooks/useSubmissionListSync';
 import { useRecruitmentSync } from '@/hooks/useRecruitmentSync';
 import { NavItem } from '@/components/NavItem';
 import { NotificationBellResponsive } from '@/components/notification/NotificationBellResponsive';
@@ -46,8 +45,7 @@ import { ReviewerManagePanel } from '@/components/review/ReviewerManagePanel';
 import { ReviewerRecruitmentPanel } from '@/components/recruitment/ReviewerRecruitmentPanel';
 import { ReviewHome } from '@/components/center/ReviewHome';
 import { PluginReviewPanel } from '@/components/plugin/PluginReviewPanel';
-import type { SubmissionListItem, SubmissionListResult } from '@/lib/types';
-import { SubmissionListRows } from '@/components/submission/SubmissionListRows';
+import { SubmissionListPanel } from '@/components/submission/SubmissionListPanel';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { statusMeta } from '@/components/submission/status';
@@ -79,7 +77,6 @@ const searchIpTabs: { key: SearchIpTab; label: string }[] = [
 
 /** 审核中心列表（分页：每页 20 条） */
 function ReviewList() {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   // 列表筛选状态存全局 atoms（页面卸载时统一复位）
   const [tab, setTab] = useAtom(reviewTabAtom);
@@ -91,67 +88,6 @@ function ReviewList() {
     const timer = window.setTimeout(() => setSearch(searchInput), 300);
     return () => window.clearTimeout(timer);
   }, [searchInput, setSearch]);
-  const [page, setPage] = useState(1);
-  const trimmedSearch = search.trim() || undefined;
-
-  const listKey = queryKeys.submissions({
-    mode: 'review',
-    status: tab,
-    search: trimmedSearch,
-    limit: LIST_PAGE_SIZE,
-    page,
-  });
-
-  const listQuery = useQuery({
-    queryKey: listKey,
-    queryFn: () =>
-      api.listAllSubmissions({
-        status: tab,
-        search: trimmedSearch,
-        page,
-        limit: LIST_PAGE_SIZE,
-      }),
-    placeholderData: keepPreviousData,
-    staleTime: 15_000,
-  });
-  const items = listQuery.data?.items ?? [];
-  const total = listQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / LIST_PAGE_SIZE));
-  const errorMsg =
-    listQuery.error instanceof Error ? listQuery.error.message : listQuery.error ? '加载失败' : '';
-
-  // 切换筛选条件或搜索词时回到第一页
-  useEffect(() => {
-    setPage(1);
-  }, [tab, trimmedSearch]);
-
-  // 条目减少后当前页可能越界（如末页稿件被审核掉），自动收回
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
-
-  // 订阅全局投稿状态变更（审核员进入详情页标记审核中等场景）：补丁当前页
-  useSubmissionListSync((payload) => {
-    const id = payload.id ?? payload.submissionId;
-    if (!id || !payload.status) return;
-    queryClient.setQueryData<SubmissionListResult>(listKey, (prev) =>
-      prev
-        ? {
-            ...prev,
-            items: (prev.items ?? []).map((it) =>
-              it.id === id
-                ? {
-                    ...it,
-                    status: payload.status as SubmissionListItem['status'],
-                    reviewer: payload.reviewer ?? it.reviewer,
-                    reviewerInfo: payload.reviewerInfo ?? it.reviewerInfo,
-                  }
-                : it
-            ),
-          }
-        : prev
-    );
-  });
 
   const openDetail = (id: number) => {
     navigate(`/review/detail?id=${id}`);
@@ -189,22 +125,14 @@ function ReviewList() {
       </motion.div>
 
       <motion.div variants={fadeUp}>
-        {listQuery.isPending ? (
-          <ListSkeleton rows={6} />
-        ) : errorMsg ? (
-          <p className="py-12 text-center text-sm text-red-600">{errorMsg}</p>
-        ) : items.length === 0 ? (
-          <EmptyState icon={FolderOpen} title="暂无稿件" description="换个筛选条件试试" />
-        ) : (
-          <>
-            <p className="mb-3 text-xs text-ink-3">
-              共 {total} 条 · 第 {page} / {totalPages} 页
-            </p>
-            <SubmissionListRows items={items} onOpen={openDetail} showSubmitter showReviewer />
-
-            <ListPagination page={page} totalPages={totalPages} onPageChange={setPage} />
-          </>
-        )}
+        <SubmissionListPanel
+          mode="review"
+          status={tab}
+          search={search}
+          showSubmitter
+          showReviewer
+          onOpen={openDetail}
+        />
       </motion.div>
     </motion.div>
   );

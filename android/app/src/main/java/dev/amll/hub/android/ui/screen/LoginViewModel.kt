@@ -82,6 +82,8 @@ class LoginViewModel @Inject constructor(
 
     private var countdownJob: Job? = null
     private var captchaConfig: CaptchaConfig? = null
+    /** 本次进入登录页是否已经自动拉起过授权页：Activity 重建（旋转、切主题）不重复拉起 */
+    private var autoOneClickLaunched = false
 
     init {
         if (pnvs.enabled) {
@@ -113,8 +115,19 @@ class LoginViewModel @Inject constructor(
         _uiState.update { it.copy(mode = LoginMode.ONE_CLICK, error = null) }
     }
 
+    /**
+     * 预取号成功后由界面调用一次：返回 true 表示本次进入登录页还没自动拉起过授权页。
+     * 记在 ViewModel 里而不是 Compose 状态里，Activity 重建后不会被重置。
+     */
+    fun consumeAutoOneClickLaunch(): Boolean {
+        if (autoOneClickLaunched) return false
+        autoOneClickLaunched = true
+        return true
+    }
+
     /** 拉起运营商授权页，拿到运营商 token 后换本地登录态 */
     fun loginOneClick(activity: Activity, onSuccess: (LoginResult) -> Unit) {
+        autoOneClickLaunched = true
         if (_uiState.value.oneClickLoading) return
         _uiState.update { it.copy(oneClickLoading = true, error = null) }
 

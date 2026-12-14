@@ -212,7 +212,7 @@ export function PluginCoverCard({ item }: { item: PluginStoreListItem }) {
               {rating?.count ? (
                 <>
                   {rating.score.toFixed(1)}
-                  <Star className="h-3 w-3 fill-current text-[#f0a63a]" />
+                  <Star className="h-3 w-3 fill-current text-amber-500 dark:text-amber-400" />
                 </>
               ) : (
                 <span className="font-normal text-ink-3">暂无评分</span>

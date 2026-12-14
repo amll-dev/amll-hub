@@ -1,6 +1,12 @@
 import { Loader2, Play } from 'lucide-react';
 import type { MusicPlatform } from '@/lib/types';
 
+/** 平台品牌色 */
+const PLATFORM_DOT_CLASS: Record<'qq' | 'netease', string> = {
+  qq: 'bg-[#31c27c]',
+  netease: 'bg-[#c20c0c]',
+};
+
 interface SongPreviewCardProps {
   cover?: string;
   name?: string;
@@ -79,7 +85,7 @@ export function SongPreviewCard({
             <span className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-card px-1.5 py-0.5 text-[11px] text-ink-3">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  platform === 'qq' ? 'bg-[#31c27c]' : 'bg-[#c20c0c]'
+                  platform === 'qq' ? PLATFORM_DOT_CLASS.qq : PLATFORM_DOT_CLASS.netease
                 }`}
               />
               {platform === 'qq' ? 'QQ 音乐' : '网易云音乐'}
