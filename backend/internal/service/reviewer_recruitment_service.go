@@ -668,31 +668,7 @@ func (s *ReviewerRecruitmentService) RecordCorrections(db *gorm.DB, sub *model.S
 		return tx.Save(m).Error
 	})
 }
-func recruitmentCorrectionCount(structured map[string]any, comment string) int {
-	count := 0
-	report, _ := structured["reviewReport"].(map[string]any)
-	blocks, _ := report["blocks"].([]any)
-	for _, raw := range blocks {
-		block, ok := raw.(map[string]any)
-		if !ok || block["enabled"] == false {
-			continue
-		}
-		if changes, ok := block["changes"].([]any); ok {
-			for _, rawChange := range changes {
-				change, ok := rawChange.(map[string]any)
-				if ok && change["enabled"] != false {
-					count++
-				}
-			}
-		} else {
-			count++
-		}
-	}
-	if count == 0 && strings.TrimSpace(comment) != "" {
-		count = 1
-	}
-	return count
-}
+
 func (s *ReviewerRecruitmentService) Dashboard(ctx context.Context) (*RecruitmentDashboard, error) {
 	out := &RecruitmentDashboard{History: []RecruitmentPlan{}, Members: []RecruitmentMember{}, Submissions: []RecruitmentSubmission{}, Team: []model.UserInfo{}}
 	ended := false

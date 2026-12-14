@@ -730,16 +730,6 @@ func reviewRequirementFromReport(report *model.ReviewReport) *EditorReviewRequir
 	}
 }
 
-// firstNonEmpty 返回首个非空字符串，用于多来源字段的兜底
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
 // postReportToComments 把审核报告发到评论区
 func (s *RevisionService) postReportToComments(
 	ctx context.Context,

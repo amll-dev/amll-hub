@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"github.com/amll-dev/amll-hub/backend/internal/handler"
+	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
 	"github.com/amll-dev/amll-hub/backend/internal/middleware"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
+	"github.com/amll-dev/amll-hub/backend/internal/service"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
@@ -62,8 +64,10 @@ type RouterDeps struct {
 
 	ReviewerCache *middleware.ReviewerCache
 	AdminCache    *middleware.AdminCache
-	JWTSecret     string
-	ServiceToken  string
+	// LoginRisk 登录安全提醒（未启用时为 nil），/health 据此展示异地提醒是否可用
+	LoginRisk    *service.LoginRiskService
+	JWTSecret    string
+	ServiceToken string
 	// Redis 用于全站限流（为 nil 时跳过限流）
 	Redis *redis.Client
 }
@@ -180,7 +184,16 @@ func New(deps RouterDeps) *gin.Engine {
 
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
-		pkg.OK(c, gin.H{"status": "ok"})
+		loginRiskEnabled := deps.LoginRisk != nil
+		locationEnabled := deps.LoginRisk != nil && deps.LoginRisk.LocationEnabled()
+		pkg.OK(c, gin.H{
+			"status":  "ok",
+			"leaders": infrastructure.LeaderStatuses(),
+			"loginRisk": gin.H{
+				"enabled":         loginRiskEnabled,
+				"locationEnabled": locationEnabled,
+			},
+		})
 	})
 
 	// ws

@@ -700,9 +700,7 @@ func amllArtistMatchLevel(query string, candidates []string) int {
 	queryArtists := amllSplitArtists(query)
 	candidateArtists := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
-		for _, artist := range amllSplitArtists(candidate) {
-			candidateArtists = append(candidateArtists, artist)
-		}
+		candidateArtists = append(candidateArtists, amllSplitArtists(candidate)...)
 	}
 	if len(queryArtists) == 0 || len(candidateArtists) == 0 {
 		return amllMatchNone

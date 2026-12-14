@@ -66,6 +66,22 @@ Worker 层 Rust (Tokio) —— RabbitMQ 消费者 / 自动同步 / 索引更新
 
 完整环境变量清单与逐项说明见仓库根目录 `.env.example`。
 
+### 手动触发同步（POST /api/v1/sync）
+
+自动同步由进程内的 `SyncScheduler` 每 5 分钟执行一次；歌词仓库的 GitHub Action 走 HTTP 手动触发时需要带共享密钥：
+
+```bash
+curl -fsS -X POST https://<你的后端域名>/api/v1/sync \
+  -H "X-Sync-Token: $SYNC_TRIGGER_TOKEN" \
+  -H "X-Triggered-By: github_action" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+- 密钥取环境变量 `SYNC_TRIGGER_TOKEN`；未配置时回落到 `SERVICE_TOKEN`。两者都为空时该入口直接返回 403。
+- 请求头固定为 `X-Sync-Token`；`X-Triggered-By` 只用于同步历史里的来源标记（`api` / `cron` / `github_action`，其它值按 `api` 记录）。
+- 密钥不匹配时后端会打一条 Warn（带来源 IP，不记录密钥值），便于区分「没带」和「配错」。
+
 ## 鸣谢
 
 -   [xiaowumin-mark/AMLX-MUSIC-API](https://github.com/xiaowumin-mark/AMLX-MUSIC-API)

@@ -234,12 +234,11 @@ func (h *PluginStoreHandler) CreateSubmission(c *gin.Context) {
 		}
 	}
 	var tmpPath, sha string
-	var size int64
 	var err error
 	if useCached {
-		tmpPath, sha, size, err = h.materializeCachedUpload(c.Request.Context(), shaInput)
+		tmpPath, sha, _, err = h.materializeCachedUpload(c.Request.Context(), shaInput)
 	} else {
-		tmpPath, sha, size, err = h.readUpload(c)
+		tmpPath, sha, _, err = h.readUpload(c)
 	}
 	if err != nil {
 		writePluginUploadErr(c, err)

@@ -238,22 +238,6 @@ func (c *CasdoorClient) doWithBasicAuthAndCookies(ctx context.Context, method, p
 	return &cr, respCookies, nil
 }
 
-// doWithBasicAuthWithCookie 带 Cookie 发请求（用于 set-password 等需要会话的场景）
-func (c *CasdoorClient) doWithBasicAuthWithCookie(ctx context.Context, method, path string, body io.Reader, contentType string, cookies []*http.Cookie) (*casdoorResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.cfg.Endpoint+path, body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", c.basicAuthHeader())
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	for _, ck := range cookies {
-		req.AddCookie(ck)
-	}
-	return c.doRequest(req)
-}
-
 // 带 Cookie 发请求并捕获响应中更新的 Cookie
 func (c *CasdoorClient) doWithBasicAuthWithCookieJar(ctx context.Context, method, path string, body io.Reader, contentType string, cookies []*http.Cookie) (*casdoorResponse, []*http.Cookie, error) {
 	return c.doWithCookieHeaderCore(ctx, method, path, body, contentType, cookies, true)
@@ -579,14 +563,6 @@ func (c *CasdoorClient) appID() string {
 		owner = c.cfg.Organization
 	}
 	return owner + "/" + c.cfg.Application
-}
-
-// appOwner 返回应用的 owner（用于 get-application 查询）
-func (c *CasdoorClient) appOwner() string {
-	if c.cfg.ApplicationOwner != "" {
-		return c.cfg.ApplicationOwner
-	}
-	return c.cfg.Organization
 }
 
 // LoginWithPassword 用用户名/密码登录（Casdoor /api/login）
@@ -961,9 +937,7 @@ func toE164Phone(phone string) string {
 // toBarePhone 去掉国家码前缀，只留订阅号
 func toBarePhone(phone string) string {
 	phone = strings.TrimSpace(phone)
-	if strings.HasPrefix(phone, "+") {
-		phone = phone[1:]
-	}
+	phone = strings.TrimPrefix(phone, "+")
 	if len(phone) == 13 && strings.HasPrefix(phone, "86") {
 		return phone[2:]
 	}
@@ -1314,12 +1288,6 @@ func (c *CasdoorClient) GetUserByEmail(ctx context.Context, email string) (*Casd
 	// 空列表说明该邮箱没有匹配账号，用哨兵错误表达「不存在」，
 	// 让上层不必再靠中文文案猜语义。
 	return nil, ErrCasdoorUserNotFound
-}
-
-// updateUserRequest 更新用户请求体
-type updateUserRequest struct {
-	User    *CasdoorUser `json:"user"`
-	Columns []string     `json:"columns"`
 }
 
 // 更新用户信息

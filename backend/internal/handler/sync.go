@@ -35,7 +35,13 @@ func (h *SyncHandler) Trigger(c *gin.Context) {
 		pkg.Forbidden(c)
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(c.GetHeader(SyncTokenHeader)), []byte(h.triggerToken)) != 1 {
+	got := c.GetHeader(SyncTokenHeader)
+	if subtle.ConstantTimeCompare([]byte(got), []byte(h.triggerToken)) != 1 {
+		if got == "" {
+			logrus.Warnf("POST /api/v1/sync 缺少 %s 头（来自 %s）", SyncTokenHeader, c.ClientIP())
+		} else {
+			logrus.Warnf("POST /api/v1/sync 密钥不匹配（来自 %s）", c.ClientIP())
+		}
 		pkg.Forbidden(c)
 		return
 	}
