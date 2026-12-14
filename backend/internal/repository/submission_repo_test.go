@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -17,35 +18,60 @@ import (
 
 // setupRepositoryTestDB 在独立 schema 里建表，测试结束自动清理。
 // 没有 TEST_DATABASE_URL 时跳过（本地无 PostgreSQL 也能跑其余单测）。
+//
+// search_path 必须写进 DSN：`SET search_path` 只对单个连接生效，
+// 连接池换一条连接（并发事务、AutoMigrate 之后的查询）就会看不到测试表。
 func setupRepositoryTestDB(t *testing.T, models ...any) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set TEST_DATABASE_URL to run PostgreSQL repository tests")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+
+	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("connect test database: %v", err)
+	}
+	adminPool, err := admin.DB()
+	if err != nil {
+		t.Fatalf("get admin sql pool: %v", err)
+	}
+
+	schema := "repo_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		admin.Exec("DROP SCHEMA " + schema + " CASCADE")
+		adminPool.Close()
+	})
+
+	db, err := gorm.Open(postgres.Open(withSearchPath(dsn, schema)), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("connect test schema: %v", err)
 	}
 	pool, err := db.DB()
 	if err != nil {
 		t.Fatalf("get sql pool: %v", err)
 	}
-	schema := "repo_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if err := db.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() {
-		db.Exec("DROP SCHEMA " + schema + " CASCADE")
-		pool.Close()
-	})
-	if err := db.Exec("SET search_path TO " + schema).Error; err != nil {
-		t.Fatalf("set search_path: %v", err)
-	}
+	t.Cleanup(func() { pool.Close() })
+
 	if err := db.AutoMigrate(models...); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 	return db
+}
+
+// withSearchPath 把 search_path 写进连接串，保证池里每条连接都指向测试 schema
+func withSearchPath(dsn, schema string) string {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Scheme == "" {
+		return dsn + " search_path=" + schema
+	}
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // TestAutoRejectConcurrent 多个事务并发扫描同一批 need_revision 记录：
@@ -58,7 +84,9 @@ func TestAutoRejectConcurrent(t *testing.T) {
 	const total = 40
 	cutoff := time.Now().Add(-time.Hour)
 	for i := 0; i < total; i++ {
-		requestedAt := cutoff.Add(-time.Duration(i) * time.Minute)
+		// 全部严格早于 cutoff：AutoReject 用 `< cutoff` 过滤，
+		// 恰好等于 cutoff 的记录不会被选中。
+		requestedAt := cutoff.Add(-time.Duration(i+1) * time.Minute)
 		sub := model.Submission{
 			Submitter:           "creator",
 			FileName:            fmt.Sprintf("auto-reject-%d.ttml", i),

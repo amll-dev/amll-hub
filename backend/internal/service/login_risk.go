@@ -35,11 +35,14 @@ type SecurityNotice struct {
 type LoginRiskService struct {
 	rdb     *redis.Client
 	locator ipLocationFinder
+	// locationEnabled 是否启用「异地」维度。
+	// 未配置 TRUSTED_PROXIES 时 ClientIP 恒为代理内网地址，无法解析地点
+	locationEnabled bool
 }
 
 // NewLoginRiskService 创建风险服务；ipDBFile 为空或加载失败时退化为网段判定
 func NewLoginRiskService(rdb *redis.Client, ipDBFile string) *LoginRiskService {
-	s := &LoginRiskService{rdb: rdb}
+	s := &LoginRiskService{rdb: rdb, locationEnabled: true}
 	if ipDBFile != "" {
 		loc, err := newIPLocator(ipDBFile)
 		if err != nil {
@@ -49,6 +52,19 @@ func NewLoginRiskService(rdb *redis.Client, ipDBFile string) *LoginRiskService {
 		}
 	}
 	return s
+}
+
+// SetLocationEnabled 显式开关「异地」维度（未配置 TRUSTED_PROXIES 时由启动流程关闭）
+func (s *LoginRiskService) SetLocationEnabled(enabled bool) {
+	if s == nil {
+		return
+	}
+	s.locationEnabled = enabled
+}
+
+// LocationEnabled 当前是否启用异地维度，供健康检查 / 管理端展示
+func (s *LoginRiskService) LocationEnabled() bool {
+	return s != nil && s.locationEnabled
 }
 
 func loginDeviceKey(userID string) string   { return "auth:devices:" + userID }
@@ -73,7 +89,7 @@ func (s *LoginRiskService) Evaluate(ctx context.Context, userID string, meta inf
 	// 私网 / 回环 IP（反向代理地址、内网直连）解析不出地区，
 	// 只保留设备维度判定，避免整条提醒链路因为拿不到公网 IP 而完全静默
 	location := ""
-	if !parsed.IsLoopback() && !parsed.IsPrivate() && !parsed.IsLinkLocalUnicast() {
+	if s.locationEnabled && !parsed.IsLoopback() && !parsed.IsPrivate() && !parsed.IsLinkLocalUnicast() {
 		location = s.resolveLocation(ip)
 	}
 

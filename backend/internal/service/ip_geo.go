@@ -17,8 +17,6 @@ import (
 //
 // 文件通过 SECURITY_IP_DB_FILE 指定；未配置或加载失败时退化为 /16、/48 网段判定。
 
-var errInvalidIP = errors.New("invalid ip format")
-
 // ipLocationFinder 把 IPv4 地址解析成国家、省、市
 type ipLocationFinder interface {
 	find(ipStr string) (country, region, city string)

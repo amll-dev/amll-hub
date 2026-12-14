@@ -45,13 +45,12 @@ const (
 )
 
 var (
-	listBG      = color.RGBA{240, 241, 244, 255}  // 页面底色
-	listPanel   = color.NRGBA{255, 255, 255, 238} // 卡片面板
-	listInk     = color.RGBA{29, 29, 31, 255}
-	listInk2    = color.RGBA{83, 83, 89, 255}
-	listInk3    = color.RGBA{120, 120, 128, 255}
-	listDot     = color.RGBA{198, 200, 206, 255}
-	listDivider = color.RGBA{214, 216, 221, 255}
+	listBG    = color.RGBA{240, 241, 244, 255}  // 页面底色
+	listPanel = color.NRGBA{255, 255, 255, 238} // 卡片面板
+	listInk   = color.RGBA{29, 29, 31, 255}
+	listInk2  = color.RGBA{83, 83, 89, 255}
+	listInk3  = color.RGBA{120, 120, 128, 255}
+	listDot   = color.RGBA{198, 200, 206, 255}
 )
 
 type listCardRowData struct {

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -14,35 +15,60 @@ import (
 )
 
 // setupServiceTestDB 在独立 schema 里建表，测试结束自动清理。
+//
+// search_path 写进 DSN 而不是靠 `SET search_path`：后者只影响单条连接，
+// 连接池换连接（并发 goroutine / AutoMigrate 之后的查询）就会丢 schema。
 func setupServiceTestDB(t *testing.T, models ...any) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set TEST_DATABASE_URL to run PostgreSQL service tests")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+
+	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("connect test database: %v", err)
+	}
+	adminPool, err := admin.DB()
+	if err != nil {
+		t.Fatalf("get admin sql pool: %v", err)
+	}
+
+	schema := "service_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		admin.Exec("DROP SCHEMA " + schema + " CASCADE")
+		adminPool.Close()
+	})
+
+	db, err := gorm.Open(postgres.Open(withSearchPath(dsn, schema)), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("connect test schema: %v", err)
 	}
 	pool, err := db.DB()
 	if err != nil {
 		t.Fatalf("get sql pool: %v", err)
 	}
-	schema := "service_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if err := db.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() {
-		db.Exec("DROP SCHEMA " + schema + " CASCADE")
-		pool.Close()
-	})
-	if err := db.Exec("SET search_path TO " + schema).Error; err != nil {
-		t.Fatalf("set search_path: %v", err)
-	}
+	t.Cleanup(func() { pool.Close() })
+
 	if err := db.AutoMigrate(models...); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 	return db
+}
+
+// withSearchPath 把 search_path 写进连接串，保证池里每条连接都指向测试 schema
+func withSearchPath(dsn, schema string) string {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Scheme == "" {
+		return dsn + " search_path=" + schema
+	}
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // TestListFeedPaginationAndTotals 主页投稿列表：分支先排序取前 N 行再合并，

@@ -116,6 +116,10 @@ jobs:
           go vet ./...
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
+      # 版本固定，避免上游规则变化导致 CI 随机失败
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
       - name: 测试
         run: go test -v ./...
 

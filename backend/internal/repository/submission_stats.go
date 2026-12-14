@@ -9,9 +9,6 @@ import (
 
 // 创作中心 / 审核中心的看板聚合
 
-// cst 看板统计使用的时区
-var cst = time.FixedZone("CST", 8*3600)
-
 // DailyCount 按日聚合结果
 type DailyCount struct {
 	Day   string

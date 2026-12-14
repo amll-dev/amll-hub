@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -193,12 +194,18 @@ func Run() {
 		cfg.MFA.SetupEnabled,
 	)
 	// 新设备/异地登录站内提示
+	var loginRiskSvc *service.LoginRiskService
 	if cfg.Security.LoginNotifyEnabled {
-		authSvc.SetLoginRisk(service.NewLoginRiskService(redisClient, cfg.Security.IPDBFile))
-		if os.Getenv("TRUSTED_PROXIES") == "" {
-			// 不信任代理头时 ClientIP 是代理内网地址，解析不出地点
-			logrus.Warn("TRUSTED_PROXIES 未配置：无法获取真实客户端 IP，异地登录提醒不会生效（仅保留新设备提醒）")
+		// 不信任代理头时 ClientIP 是代理内网地址
+		trustedProxiesConfigured := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")) != ""
+		loginRiskSvc = service.NewLoginRiskService(redisClient, cfg.Security.IPDBFile)
+		loginRiskSvc.SetLocationEnabled(trustedProxiesConfigured)
+		if !trustedProxiesConfigured {
+			logrus.Warn("异地登录提醒未启用：TRUSTED_PROXIES 未配置，无法获取真实客户端 IP")
 		}
+		authSvc.SetLoginRisk(loginRiskSvc)
+	} else {
+		logrus.Info("登录安全提醒未启用（SECURITY_LOGIN_NOTIFY_ENABLED=false）")
 	}
 
 	// 阿里云号码认证（网页一键登录）：未配置凭据时功能关闭，前端隐藏入口
@@ -567,6 +574,7 @@ func Run() {
 
 		ReviewerCache: reviewerCache,
 		AdminCache:    adminCache,
+		LoginRisk:     loginRiskSvc,
 		JWTSecret:     cfg.Casdoor.JWTSecret,
 		ServiceToken:  cfg.ServiceToken,
 		Redis:         redisClient,

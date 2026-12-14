@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
 import RibbonBar from '@/editor/components/RibbonBar';
 import Sidebar from '@/editor/components/Sidebar/index.tsx';
 import SuspensePlaceHolder from '@/editor/components/SuspensePlaceHolder';
@@ -88,12 +88,36 @@ export function EditorWorkbench({ textOnly = false }: { textOnly?: boolean }) {
     return () => document.body.classList.remove('editor-body');
   }, []);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const bottomOverlayRef = useRef<HTMLDivElement>(null);
+
+  /** 底部播放面板是悬浮玻璃层 */
+  useEffect(() => {
+    const root = rootRef.current;
+    const overlay = bottomOverlayRef.current;
+    if (!root) return;
+    if (!overlay) {
+      root.style.removeProperty('--editor-bottom-inset');
+      return;
+    }
+    const syncInset = () => {
+      root.style.setProperty('--editor-bottom-inset', `${overlay.offsetHeight}px`);
+    };
+    syncInset();
+    const observer = new ResizeObserver(syncInset);
+    observer.observe(overlay);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--editor-bottom-inset');
+    };
+  }, [textOnly]);
+
   return (
     <EditorTheme>
       <AutosaveManager />
       <EditorKeyBindings textOnly={textOnly} />
       {!textOnly && toolMode === ToolMode.Sync && <SyncKeyBinding />}
-      <div className="relative flex h-full flex-col overflow-hidden">
+      <div ref={rootRef} className="relative flex h-full flex-col overflow-hidden">
         <RibbonBar />
 
         <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
@@ -117,24 +141,35 @@ export function EditorWorkbench({ textOnly = false }: { textOnly?: boolean }) {
           </div>
         </div>
 
-        {!textOnly && showTouchSyncPanel && toolMode === ToolMode.Sync && <TouchSyncPanel />}
-
         {!textOnly && (
-          <AnimatePresence initial={false}>
-            <motion.div
-              key="audio-controls"
-              style={{ flexShrink: 0, overflow: 'hidden' }}
-              initial={{ height: 0, opacity: 0, y: 20 }}
-              animate={{ height: 'auto', opacity: 1, y: 0 }}
-              exit={{ height: 0, opacity: 0, y: 20 }}
-              transition={{ duration: 0.22, ease: 'easeInOut' }}
-              data-audio-controls
-            >
-              <Suspense fallback={null}>
-                <AudioControls />
-              </Suspense>
-            </motion.div>
-          </AnimatePresence>
+          <div
+            ref={bottomOverlayRef}
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col"
+          >
+            {showTouchSyncPanel && toolMode === ToolMode.Sync && (
+              <div className="pointer-events-auto">
+                <TouchSyncPanel />
+              </div>
+            )}
+            <AnimatePresence initial={false}>
+              <motion.div
+                key="audio-controls"
+                style={{ flexShrink: 0, overflow: 'hidden' }}
+                initial={{ height: 0, opacity: 0, y: 20 }}
+                animate={{ height: 'auto', opacity: 1, y: 0 }}
+                exit={{ height: 0, opacity: 0, y: 20 }}
+                transition={{ duration: 0.22, ease: 'easeInOut' }}
+                data-audio-controls
+              >
+                {/* 只有卡片本身接管指针事件，两侧留白仍可点击 */}
+                <div className="pointer-events-auto">
+                  <Suspense fallback={null}>
+                    <AudioControls />
+                  </Suspense>
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
         )}
       </div>
 

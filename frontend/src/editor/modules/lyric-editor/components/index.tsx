@@ -217,7 +217,11 @@ export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
         <div
           className="flex-1"
           style={{
-            padding: toolMode === ToolMode.Sync ? '20vh 0' : undefined,
+            paddingTop: toolMode === ToolMode.Sync ? '20vh' : undefined,
+            // 底部悬浮播放条的高度（编辑器写入的 CSS 变量），让歌词能滚到玻璃条下面
+            paddingBottom: `calc(${
+              toolMode === ToolMode.Sync ? '20vh' : '0px'
+            } + var(--editor-bottom-inset, 0px))`,
             maxHeight: '100%',
             overflowY: 'auto',
             position: 'relative',
