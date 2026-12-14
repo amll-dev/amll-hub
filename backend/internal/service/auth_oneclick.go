@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -76,8 +77,12 @@ func (s *OneClickService) AuthToken(ctx context.Context, origin string) (*infras
 	token, err := s.pnvs.GetAuthToken(ctx, origin)
 	if err != nil {
 		// 凭据失效 / 场景码错误 / 网络异常都属于上游不可用，
-		// 带上 origin 一起落日志，避免只看到一个笼统的 500。
-		return nil, fmt.Errorf("%w: PNVS GetAuthToken failed (origin=%s): %v", ErrUpstreamUnavailable, origin, err)
+		// 带上来源域名一起落日志（只带 host，不带原始 header，避免日志注入）
+		host := origin
+		if u, parseErr := url.Parse(origin); parseErr == nil && u.Host != "" {
+			host = u.Host
+		}
+		return nil, fmt.Errorf("%w: PNVS GetAuthToken failed (host=%s): %v", ErrUpstreamUnavailable, host, err)
 	}
 	return token, nil
 }

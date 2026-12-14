@@ -1,0 +1,44 @@
+#:schema https://dystroy.org/bacon/.bacon.schema.json
+
+# bacon 项目配置：ttml-worker
+#
+# 默认 job 是 run-long —— 按 `bacon` 直接 `cargo run` 起 Worker。
+# 用内置的 `run` 会等进程退出才显示输出，而 Worker 是常驻消费者，所以用
+# background = false + kill_then_restart：输出实时可见，存盘自动重启进程。
+#
+# 注意：Cargo.toml 里 sea-orm 0.12 依赖 sqlx 0.7.4，在 rustc >= 1.93 下会
+#       E0277（never type fallback），本机固定 Rust 1.92.0，勿随手 rustup update。
+
+default_job = "run-long"
+env.CARGO_TERM_COLOR = "always"
+
+[jobs.run-long]
+command = ["cargo", "run"]
+need_stdout = true
+allow_warnings = true
+background = false
+on_change_strategy = "kill_then_restart"
+scroll_anchor = "auto"
+# src/config.rs 的 find_dotenv() 会向上逐级查找，从 worker/ 启动时实际加载的是
+# 仓库根目录的 .env（不在 worker/ 下，也在 .gitignore 里），故显式 watch ../.env
+watch = ["src", "Cargo.toml", "../.env"]
+
+[jobs.check]
+command = ["cargo", "check"]
+need_stdout = false
+
+[jobs.check-all]
+command = ["cargo", "check", "--all-targets"]
+need_stdout = false
+
+[jobs.clippy-all]
+command = ["cargo", "clippy", "--all-targets"]
+need_stdout = false
+
+[jobs.test]
+command = ["cargo", "test"]
+need_stdout = true
+
+[keybindings]
+c = "job:clippy-all"
+r = "job:run-long"

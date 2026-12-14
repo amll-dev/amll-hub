@@ -67,6 +67,9 @@ const SWITCH_ELEMENT_ID = 'amll-switch-login';
 /** 授权页挂载节点：固定定位、盖在站内登录弹窗之上 */
 const AUTH_ROOT_ID = 'amll-oneclick-root';
 
+/** 授权页空闲超时：只在长时间无操作时关闭，避免打断用户读协议 / 手输号码 */
+const AUTH_PAGE_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
 /** 授权页样式只注入一次 */
 const AUTH_STYLE_ID = 'amll-oneclick-style';
 
@@ -648,7 +651,18 @@ export async function requestSpToken(
         finish(null);
       }
     }, 400); // 兜底：极少数情况下 SDK 既不回调也不移除节点，避免登录弹窗一直等
-    safety.id = window.setTimeout(() => finish(null), 120_000);
+
+    // 空闲超时：用户可能在授权页慢慢读协议 / 手输中间四位号码，
+    // 固定 120 秒会把输入连同页面一起吞掉；改成「无操作才关」，时长也放宽到 10 分钟。
+    const scheduleSafety = () => {
+      if (settled) return;
+      if (safety.id !== undefined) window.clearTimeout(safety.id);
+      safety.id = window.setTimeout(() => finish(null), AUTH_PAGE_IDLE_TIMEOUT_MS);
+    };
+    scheduleSafety();
+    const authRoot = document.getElementById(AUTH_ROOT_ID);
+    authRoot?.addEventListener('pointerdown', scheduleSafety, true);
+    authRoot?.addEventListener('input', scheduleSafety, true);
 
     window.__amllOneClickSwitch = () => finish(null);
 

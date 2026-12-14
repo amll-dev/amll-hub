@@ -29,7 +29,7 @@ import {
 import { SUPPORTED_LANGUAGES } from '$/modules/segmentation/utils/hyphen-loader';
 import { segmentLyricLines } from '$/modules/segmentation/utils/segmentation.ts';
 import { advancedSegmentationDialogAtom } from '$/states/dialogs.ts';
-import { lyricLinesAtom } from '$/states/main.ts';
+import { lyricLineCountAtom, lyricLinesAtom } from '$/states/main.ts';
 import { type LyricWord, newLyricLine, newLyricWord } from '$/types/ttml';
 import { segmentationLogger } from '../logger';
 import { useSegmentationConfig } from '../utils/useSegmentationConfig';
@@ -57,7 +57,8 @@ export const AdvancedSegmentationDialog = memo(() => {
   const [manualSplitIndices, setManualSplitIndices] = useState(new Set<number>());
 
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
-  const currentLyric = useAtomValue(lyricLinesAtom);
+  // 只需要行数：订阅整棵树会让这个常驻弹窗在每次击键时重渲染
+  const lineCount = useAtomValue(lyricLineCountAtom);
 
   const [lang, setLang] = useAtom(segmentationLangAtom);
 
@@ -156,7 +157,7 @@ export const AdvancedSegmentationDialog = memo(() => {
   }, [testInput, segmentationConfig]);
 
   const onApply = useCallback(() => {
-    const maxLines = currentLyric.lyricLines.length;
+    const maxLines = lineCount;
     let startIndex = 0;
     let endIndex = maxLines;
 
@@ -174,15 +175,7 @@ export const AdvancedSegmentationDialog = memo(() => {
     });
 
     setOpen(false);
-  }, [
-    segmentationConfig,
-    scope,
-    rangeStart,
-    rangeEnd,
-    editLyricLines,
-    currentLyric.lyricLines.length,
-    setOpen,
-  ]);
+  }, [segmentationConfig, scope, rangeStart, rangeEnd, editLyricLines, lineCount, setOpen]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

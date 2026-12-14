@@ -39,6 +39,9 @@ type Config struct {
 	AliyunPNVS   AliyunPNVSConfig
 	Security     SecurityConfig
 	ServiceToken string
+	// SyncTriggerToken POST /api/v1/sync 的共享密钥（GitHub Action 调用）。
+	// 为空时回落到 ServiceToken；两者都为空则该入口直接拒绝。
+	SyncTriggerToken string
 }
 
 // AliyunPNVSConfig 阿里云号码认证服务（本机号码一键登录）配置
@@ -397,6 +400,8 @@ func Load() (*Config, error) {
 
 	// Sync
 	v.SetDefault("SYNC_CRON_INTERVAL_SEC", 600)
+	// 外部（GitHub Action）触发同步用的共享密钥；为空时回落到 SERVICE_TOKEN
+	v.SetDefault("SYNC_TRIGGER_TOKEN", "")
 
 	// OnlineSearch
 	v.SetDefault("ONLINE_SEARCH_TIMEOUT_SEC", 10)
@@ -550,7 +555,8 @@ func Load() (*Config, error) {
 		OnlineSearch: OnlineSearchConfig{
 			TimeoutSec: v.GetInt("ONLINE_SEARCH_TIMEOUT_SEC"),
 		},
-		ServiceToken: v.GetString("SERVICE_TOKEN"),
+		ServiceToken:     v.GetString("SERVICE_TOKEN"),
+		SyncTriggerToken: v.GetString("SYNC_TRIGGER_TOKEN"),
 		Casdoor: CasdoorConfig{
 			Endpoint:         v.GetString("CASDOOR_ENDPOINT"),
 			ClientID:         v.GetString("CASDOOR_CLIENT_ID"),

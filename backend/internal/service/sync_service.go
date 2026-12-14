@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
@@ -23,6 +24,10 @@ const (
 	platformMappingsRebuildVersion = "v2"
 )
 
+// remoteCommitCacheTTL fetchRemoteCommit 结果缓存时长。
+// 定时同步与外部触发会叠加调用，短时间内的重复触发没必要重复消耗 GitHub 配额。
+const remoteCommitCacheTTL = 30 * time.Second
+
 // SyncService 同步触发与状态查询
 type SyncService struct {
 	cfg          *config.Config
@@ -30,6 +35,10 @@ type SyncService struct {
 	progressRepo *repository.SyncProgressRepo
 	rabbitMQ     *infrastructure.RabbitMQ
 	httpClient   *http.Client
+
+	remoteMu  sync.Mutex
+	remoteSHA string
+	remoteAt  time.Time
 }
 
 func NewSyncService(
@@ -143,6 +152,14 @@ func (s *SyncService) enqueue(ctx context.Context, requestID, triggeredBy string
 }
 
 func (s *SyncService) fetchRemoteCommit(ctx context.Context) (string, error) {
+	s.remoteMu.Lock()
+	if s.remoteSHA != "" && time.Since(s.remoteAt) < remoteCommitCacheTTL {
+		sha := s.remoteSHA
+		s.remoteMu.Unlock()
+		return sha, nil
+	}
+	s.remoteMu.Unlock()
+
 	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/commits/%s",
 		s.cfg.GitHub.Repo, s.cfg.GitHub.Branch)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
@@ -178,6 +195,11 @@ func (s *SyncService) fetchRemoteCommit(ctx context.Context) (string, error) {
 	if data.SHA == "" {
 		return "", errors.New("empty commit sha")
 	}
+
+	s.remoteMu.Lock()
+	s.remoteSHA = data.SHA
+	s.remoteAt = time.Now()
+	s.remoteMu.Unlock()
 	return data.SHA, nil
 }
 

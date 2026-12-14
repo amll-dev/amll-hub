@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"strings"
 
@@ -14,15 +15,31 @@ import (
 // SyncHandler 同步相关 handler
 type SyncHandler struct {
 	svc *service.SyncService
+	// triggerToken POST /sync 的共享密钥；为空表示该入口禁用
+	triggerToken string
 }
 
-func NewSyncHandler(svc *service.SyncService) *SyncHandler {
-	return &SyncHandler{svc: svc}
+// SyncTokenHeader 外部触发同步时携带共享密钥的头
+const SyncTokenHeader = "X-Sync-Token"
+
+func NewSyncHandler(svc *service.SyncService, triggerToken string) *SyncHandler {
+	return &SyncHandler{svc: svc, triggerToken: triggerToken}
 }
 
 // Trigger POST /api/v1/sync
-// 触发同步任务
+// 触发同步任务。入口需要共享密钥：每次触发都会用服务端 GitHub Token 打一次上游，
+// 公开可调会被脚本刷空配额、连带 CI 同步一起失败。
 func (h *SyncHandler) Trigger(c *gin.Context) {
+	if h.triggerToken == "" {
+		logrus.Warn("POST /api/v1/sync 未配置 SYNC_TRIGGER_TOKEN / SERVICE_TOKEN，入口已禁用")
+		pkg.Forbidden(c)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(c.GetHeader(SyncTokenHeader)), []byte(h.triggerToken)) != 1 {
+		pkg.Forbidden(c)
+		return
+	}
+
 	// triggered_by 默认 api，可由 header X-Triggered-By 覆盖（github_action / cron）
 	triggeredBy := c.GetHeader("X-Triggered-By")
 	if triggeredBy == "" {

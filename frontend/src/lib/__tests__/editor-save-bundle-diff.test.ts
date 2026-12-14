@@ -1,4 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// editor-save-bundle 依赖 TTML 处理器的 WASM 模块，vitest 环境加载不了；
+// 这里只测纯函数，用空实现替掉即可（不调用 parse/generate）。
+vi.mock('@/editor/modules/ttml-processor/index.ts', () => ({
+  parseTTMLLyric: vi.fn(),
+  generateTTMLLyric: vi.fn(),
+}));
+
+import { findInvalidWordTimings } from '@/lib/review/editor-save-bundle';
 import {
   renderReviewReport,
   hasReviewReportContent,
@@ -99,6 +108,43 @@ describe('审核报告：时轴改动能否被检测到', () => {
 
     // 正确实现应按 id 对齐，只报新增/删除，不报 l1/l2 的时轴变化
     expect(changes).toHaveLength(0);
+  });
+});
+
+/**
+ * 零时长音节校验：TTML 里 span 之间的空格会被解析成独立的空白音节，
+ * 它们没有播放高亮语义，时间通常是 0/0。之前会把它们算成「时间无效」，
+ * 导致整份正常歌词无法提交（提示「有 72 个词时间无效（如…「 」）」）。
+ */
+describe('导出校验：空白音节不应拦截提交', () => {
+  const line = {
+    id: 'l1',
+    startTime: 0,
+    endTime: 2000,
+    isBG: false,
+    words: [
+      { id: 'w1', word: 'ラ', startTime: 0, endTime: 800 },
+      { id: 'w2', word: ' ', startTime: 0, endTime: 0 },
+      { id: 'w3', word: 'ヴィ', startTime: 800, endTime: 2000 },
+    ],
+  } as unknown as TTMLLyric['lyricLines'][number];
+
+  it('纯空白音节时间无效时不报错', () => {
+    expect(findInvalidWordTimings(makeLyric([line]))).toEqual([]);
+  });
+
+  it('有文字的零时长音节仍然会被拦下', () => {
+    const broken = {
+      ...line,
+      words: [
+        { id: 'w1', word: 'ラ', startTime: 500, endTime: 500 },
+        { id: 'w2', word: ' ', startTime: 0, endTime: 0 },
+      ],
+    } as unknown as TTMLLyric['lyricLines'][number];
+
+    const invalid = findInvalidWordTimings(makeLyric([broken]));
+    expect(invalid).toHaveLength(1);
+    expect(invalid[0]).toMatchObject({ lineNumber: 1, wordIndex: 1, word: 'ラ' });
   });
 });
 

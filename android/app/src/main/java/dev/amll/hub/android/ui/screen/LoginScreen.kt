@@ -70,9 +70,15 @@ fun LoginScreen(
     val activity = LocalActivity.current
 
     // 预取号成功即拉起运营商授权页：用户只需在授权页点一次「一键登录」。
-    // 稍等片刻再拉起，避免登录页还没进入前台就启动授权页 Activity 被系统忽略。
-    LaunchedEffect(state.mode, activity) {
-        if (state.mode == LoginMode.ONE_CLICK && activity != null && !state.oneClickLoading) {
+    // 用 activity != null 作为 key（而不是 activity 本身）：Activity 重建时实例会变，
+    // 以实例为 key 会让授权页在旋转屏幕 / 切深色模式后再弹一次。
+    LaunchedEffect(state.mode, activity != null) {
+        if (
+            state.mode == LoginMode.ONE_CLICK &&
+            activity != null &&
+            !state.oneClickLoading &&
+            viewModel.consumeAutoOneClickLaunch()
+        ) {
             delay(400)
             viewModel.loginOneClick(activity) { result -> onLoggedIn(result.user) }
         }

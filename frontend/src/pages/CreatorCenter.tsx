@@ -30,7 +30,6 @@ import { formatDateTime, formatGreeting } from '@/lib/format';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { parseMarkupText } from '@/lib/markup';
-import { useSubmissionListSync } from '@/hooks/useSubmissionListSync';
 import { useRecruitmentMe } from '@/hooks/useRecruitment';
 import { useRecruitmentSync } from '@/hooks/useRecruitmentSync';
 import { CreatorHome } from '@/components/center/CreatorHome';
@@ -38,7 +37,7 @@ import { NavItem } from '@/components/NavItem';
 import { PageContainer } from '@/components/PageContainer';
 import { NotificationBellResponsive } from '@/components/notification/NotificationBellResponsive';
 import { statusMeta } from '@/components/submission/status';
-import { SubmissionListRows } from '@/components/submission/SubmissionListRows';
+import { SubmissionListPanel } from '@/components/submission/SubmissionListPanel';
 import { SubmissionSquareList } from '@/components/submission/SubmissionSquareList';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -66,7 +65,6 @@ import { PlaceholderSubmitPanel } from '@/components/placeholder/PlaceholderSubm
 import { PlaceholderEditPanel } from '@/components/placeholder/PlaceholderEditPanel';
 import { PluginSubmissionList } from '@/components/plugin/PluginSubmissionList';
 import { PluginSubmitForm } from '@/components/plugin/PluginSubmitForm';
-import type { SubmissionListItem, SubmissionListResult } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -108,53 +106,7 @@ const lyricsStatusTabs: { key: LyricsStatusTab; label: string }[] = [
 /** 歌词管理列表（分页：每页 20 条） */
 function LyricsList() {
   const [statusTab, setStatusTab] = useState<LyricsStatusTab>('all');
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [page, setPage] = useState(1);
-  const listKey = queryKeys.submissions({
-    mode: 'creator',
-    status: statusTab,
-    limit: LIST_PAGE_SIZE,
-    page,
-  });
-
-  const listQuery = useQuery({
-    queryKey: listKey,
-    queryFn: () => api.listSubmissions({ status: statusTab, page, limit: LIST_PAGE_SIZE }),
-    placeholderData: keepPreviousData,
-    staleTime: 15_000,
-  });
-  const items = listQuery.data?.items ?? [];
-  const total = listQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / LIST_PAGE_SIZE));
-  const errorMsg =
-    listQuery.error instanceof Error ? listQuery.error.message : listQuery.error ? '加载失败' : '';
-
-  // 切换状态筛选时回到第一页
-  useEffect(() => {
-    setPage(1);
-  }, [statusTab]);
-
-  // 条目减少后当前页可能越界
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
-
-  // 订阅全局投稿状态变更：直接补丁当前页
-  useSubmissionListSync((payload) => {
-    const id = payload.id ?? payload.submissionId;
-    if (!id || !payload.status) return;
-    queryClient.setQueryData<SubmissionListResult>(listKey, (prev) =>
-      prev
-        ? {
-            ...prev,
-            items: (prev.items ?? []).map((it) =>
-              it.id === id ? { ...it, status: payload.status as SubmissionListItem['status'] } : it
-            ),
-          }
-        : prev
-    );
-  });
 
   const openDetail = (id: number) => {
     navigate(`/creator/lyrics/detail?id=${id}`);
@@ -180,22 +132,7 @@ function LyricsList() {
         ))}
       </motion.div>
 
-      {listQuery.isPending ? (
-        <ListSkeleton rows={6} />
-      ) : errorMsg ? (
-        <p className="py-12 text-center text-sm text-red-600">{errorMsg}</p>
-      ) : items.length === 0 ? (
-        <EmptyState icon={FolderOpen} title="暂无稿件" description="换个筛选条件试试" />
-      ) : (
-        <>
-          <p className="mb-3 text-xs text-ink-3">
-            共 {total} 条 · 第 {page} / {totalPages} 页
-          </p>
-          <SubmissionListRows items={items} onOpen={openDetail} />
-
-          <ListPagination page={page} totalPages={totalPages} onPageChange={setPage} />
-        </>
-      )}
+      <SubmissionListPanel mode="creator" status={statusTab} onOpen={openDetail} />
     </motion.div>
   );
 }

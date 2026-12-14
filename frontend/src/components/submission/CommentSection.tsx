@@ -522,7 +522,8 @@ export function CommentSection({
                     ? {
                         ...ACTION_META[key],
                         label: '接受',
-                        color: 'bg-blue-600 hover:bg-blue-700 text-white',
+                        color:
+                          'bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-500 dark:hover:bg-blue-400',
                       }
                     : ACTION_META[key];
                 const Icon = meta.icon;

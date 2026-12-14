@@ -219,6 +219,56 @@ export const outlineLinesAtom = selectAtom(
  */
 export const projectIdAtom = atom(uid());
 
+export interface LineMetaEntry {
+  id: string;
+  index: number;
+  isBG: boolean;
+  isDuet: boolean;
+}
+
+const lineMetaEqual = (a: LineMetaEntry[], b: LineMetaEntry[]) =>
+  a.length === b.length &&
+  a.every((entry, i) => {
+    const other = b[i];
+    return (
+      other !== undefined &&
+      entry.id === other.id &&
+      entry.index === other.index &&
+      entry.isBG === other.isBG &&
+      entry.isDuet === other.isDuet
+    );
+  });
+
+/** 行结构信息（id / 索引 / 背景 / 对唱）：改歌词文字时保持引用不变 */
+export const lineMetaAtom = selectAtom(
+  lyricLinesAtom,
+  (s): LineMetaEntry[] =>
+    s.lyricLines.map((line, index) => ({
+      id: line.id,
+      index,
+      isBG: Boolean(line.isBG),
+      isDuet: Boolean(line.isDuet),
+    })),
+  lineMetaEqual
+);
+
+/**
+ * 选中行的最大开始时间：音频频谱编辑「结束时间」时作为参照起点。
+ * 派生结果是一个数字，行内容变化但最大值不变时不会触发重渲染。
+ */
+export const selectionMaxStartTimeAtom = atom((get) => {
+  if (get(editingTimeFieldAtom)?.field !== 'endTime') return 0;
+  const selected = get(selectedLinesAtom);
+  if (selected.size === 0) return 0;
+  let maxStartTime = 0;
+  for (const line of get(lyricLinesAtom).lyricLines) {
+    if (selected.has(line.id) && line.startTime > maxStartTime) {
+      maxStartTime = line.startTime;
+    }
+  }
+  return maxStartTime;
+});
+
 /**
  * @description 当前项目的显示身份信息，主要用于在 UI 上显示项目名称
  * @readonly

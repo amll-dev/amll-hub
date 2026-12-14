@@ -12,7 +12,7 @@
 
 1. `docker compose up -d`：启动 PostgreSQL / Redis / MinIO / RabbitMQ / MeiliSearch。Casdoor 不在 compose 中，请按 `.env` 的 `CASDOOR_ENDPOINT` 连接到已有实例。
 2. `cd backend && make migrate-up && make dev`：执行数据库迁移并通过 [air](https://github.com/air-verse/air) 启动 Go API（代码变更自动重新编译重启；未安装 air 时先执行 `go install github.com/air-verse/air@latest`）。也可用 `make run` 直接运行。
-3. `cd worker && cargo run`：启动 Rust Worker。
+3. `cd worker && cargo run`：启动 Rust Worker。开发时可改用 `bacon run-long`（保存即重新编译并重启进程），静态检查用 `bacon` / `bacon clippy`；未安装 bacon 时先执行 `cargo install bacon --locked`。
 4. `cd frontend && pnpm install && pnpm dev`：启动 Vite 开发服务器 <http://localhost:5173>。
 
 Go API 与前端均支持热更新（后端由 air 监听）。基础设施用 `docker compose down` 停止（加 `-v` 会同时删除数据卷）。
@@ -62,6 +62,7 @@ Worker 层 Rust (Tokio) —— RabbitMQ 消费者 / 自动同步 / 索引更新
 - **留空（默认）**：不信任任何代理头，`ClientIP` 取直连地址，直连部署时最安全。
 - **前面挂了 nginx / CDN / 网关时必须配置**成代理的出口 IP，否则所有请求的 `ClientIP` 都会变成代理的内网 IP，导致无歌词上报按 IP 去重、排行榜防刷、请求日志 `client_ip` 和全站限流全部失真。
 - 只填写确实可信的代理地址；配得过宽会让客户端用伪造的转发头绕过 IP 维度限制。
+- **留空时「异地登录」提醒不会生效**：拿不到真实公网 IP 就解析不出登录地点，登录提醒只剩设备维度（新设备）。需要异地提醒的部署必须配置 `TRUSTED_PROXIES`，启动日志会显式提示这一点。
 
 完整环境变量清单与逐项说明见仓库根目录 `.env.example`。
 

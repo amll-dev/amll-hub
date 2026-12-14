@@ -219,4 +219,38 @@ mod tests {
         ]);
         assert_eq!(out.iter().find(|a| a.is_head).unwrap().song_id, 7);
     }
+
+    #[test]
+    fn multi_group_union_find_keeps_min_id_and_single_head() {
+        // 两条互不相交的链 + 一个孤立文件，验证并查集不会把不同组串在一起
+        let out = compute_groups(vec![
+            song(1, "a", &[], &[("ncm", "1")], Some(10)),
+            song(2, "b", &[], &[("ncm", "1"), ("qq", "2")], Some(20)),
+            song(3, "c", &[], &[("qq", "2")], Some(30)),
+            song(10, "d", &[], &[("ncm", "8"), ("am", "9")], Some(40)),
+            song(11, "e", &[], &[("am", "9")], Some(50)),
+            song(20, "f", &[], &[("ncm", "77")], None),
+        ]);
+
+        let group_of = |id: i64| out.iter().find(|a| a.song_id == id).unwrap().group_id;
+        assert_eq!(group_of(1), 1);
+        assert_eq!(group_of(2), 1);
+        assert_eq!(group_of(3), 1);
+        assert_eq!(group_of(10), 10);
+        assert_eq!(group_of(11), 10);
+        assert_eq!(group_of(20), 20);
+
+        // 每组恰好一个 head，且 head 是该组 commit_timestamp 最大的成员
+        assert_eq!(out.iter().filter(|a| a.is_head).count(), 3);
+        assert!(
+            out.iter()
+                .find(|a| a.group_id == 1 && a.is_head)
+                .is_some_and(|a| a.song_id == 3)
+        );
+        assert!(
+            out.iter()
+                .find(|a| a.group_id == 10 && a.is_head)
+                .is_some_and(|a| a.song_id == 11)
+        );
+    }
 }

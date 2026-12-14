@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useStore } from 'jotai';
 import { useSetImmerAtom } from 'jotai-immer';
 import { Info } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
@@ -35,7 +35,8 @@ import { ManualWordSplitter } from './ManualWordSplitter';
 export const SplitWordDialog = memo(() => {
   const [splitWordOpen, setSplitWordOpen] = useAtom(splitWordDialogAtom);
   const editingState = useAtomValue(editingWordStateAtom);
-  const lyricLines = useAtomValue(lyricLinesAtom);
+  // 弹窗常驻挂载：只在打开时按需读取整树，避免订阅 lyricLinesAtom 后每次击键都重渲染
+  const store = useStore();
   const editLyricLines = useSetImmerAtom(lyricLinesAtom);
 
   const [splitIndices, setSplitIndices] = useState(new Set<number>());
@@ -105,7 +106,7 @@ export const SplitWordDialog = memo(() => {
       return;
     }
 
-    const line = lyricLines.lyricLines[editingState.lineIndex];
+    const line = store.get(lyricLinesAtom).lyricLines[editingState.lineIndex];
     const word = line?.words[editingState.wordIndex];
 
     if (word) {
@@ -127,13 +128,7 @@ export const SplitWordDialog = memo(() => {
       setTargetWordText('');
       setSplitIndices(new Set());
     }
-  }, [
-    splitWordOpen,
-    editingState.lineIndex,
-    editingState.wordIndex,
-    lyricLines,
-    segmentationConfig,
-  ]);
+  }, [splitWordOpen, editingState.lineIndex, editingState.wordIndex, store, segmentationConfig]);
 
   const toggleSplitPoint = useCallback((index: number) => {
     setSplitIndices((prev) => {

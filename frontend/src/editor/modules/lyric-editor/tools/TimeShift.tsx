@@ -1,7 +1,7 @@
 /**
  * @description “平移时间” 模态框
  */
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Radio, RadioGroup } from '@/components/ui/radio-group';
 import { timeShiftDialogAtom } from '$/states/dialogs.ts';
 import {
+  lyricLineCountAtom,
   lyricLinesAtom,
   pushReviewOperationAtom,
   selectedLinesAtom,
@@ -32,8 +33,7 @@ type ShiftScope = 'all' | 'selected' | 'selected-following' | 'custom';
 
 export const TimeShiftDialog = () => {
   const [open, setOpen] = useAtom(timeShiftDialogAtom);
-  const lyricLines = useAtomValue(lyricLinesAtom);
-  useAtomValue(undoableLyricLinesAtom);
+  const store = useStore();
   const selectedLines = useAtomValue(selectedLinesAtom);
   const setLyricLines = useSetAtom(undoableLyricLinesAtom);
   const pushReviewOperation = useSetAtom(pushReviewOperationAtom);
@@ -48,7 +48,8 @@ export const TimeShiftDialog = () => {
   const [customEnd, setCustomEnd] = useState('1');
 
   const hasSelection = selectedLines.size > 0;
-  const totalLines = lyricLines.lyricLines.length;
+  // 只需要行数：订阅整棵树会让弹窗在每次击键时重渲染
+  const totalLines = useAtomValue(lyricLineCountAtom);
 
   const adjustOffset = (delta: number) => {
     const current = parseInt(offsetStr, 10);
@@ -76,28 +77,30 @@ export const TimeShiftDialog = () => {
 
     const finalOffset = direction === 'delay' ? amount : -amount;
 
+    // 确认时才读取整树：渲染期间无需订阅
+    const lines = store.get(lyricLinesAtom).lyricLines;
     const targetLineIds: string[] = [];
 
     /** 把 [from, to) 闭开区间的行加入目标集合。 */
     const addRange = (from: number, to: number) => {
-      for (let i = Math.max(0, from); i < Math.min(totalLines, to); i++) {
-        const line = lyricLines.lyricLines[i];
+      for (let i = Math.max(0, from); i < Math.min(lines.length, to); i++) {
+        const line = lines[i];
         if (!line) continue;
         targetLineIds.push(line.id);
       }
     };
 
     if (scope === 'all') {
-      addRange(0, totalLines);
+      addRange(0, lines.length);
     } else if (scope === 'selected') {
-      lyricLines.lyricLines.forEach((line) => {
+      lines.forEach((line) => {
         if (selectedLines.has(line.id)) {
           targetLineIds.push(line.id);
         }
       });
     } else if (scope === 'selected-following') {
       let firstSelectedIndex = -1;
-      lyricLines.lyricLines.forEach((line, index) => {
+      lines.forEach((line, index) => {
         if (selectedLines.has(line.id)) {
           if (firstSelectedIndex === -1 || index < firstSelectedIndex) {
             firstSelectedIndex = index;
@@ -105,7 +108,7 @@ export const TimeShiftDialog = () => {
         }
       });
       if (firstSelectedIndex !== -1) {
-        addRange(firstSelectedIndex, totalLines);
+        addRange(firstSelectedIndex, lines.length);
       }
     } else if (scope === 'custom') {
       const start = parseInt(customStart, 10);

@@ -1,5 +1,5 @@
 import { Check, Music, Pencil, Trash2 } from 'lucide-react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import {
   Component,
   useEffect,
@@ -422,7 +422,8 @@ export const ReviewReportDialog = ({
   const setReportFormat = isCreator ? setSubmitterFormat : setReviewFormat;
   const [action, setAction] = useAtom(reviewActionAtom);
   const [uploadTtml, setUploadTtml] = useAtom(reviewUploadTtmlAtom);
-  const lyricData = useAtomValue(lyricLinesAtom);
+  // 只在提交时按需读取整树：弹窗常驻挂载，订阅 lyricLinesAtom 会让它每次击键都重渲染
+  const store = useStore();
   const requirement = useAtomValue(reviewRequirementAtom);
   const setConfirmDialog = useSetAtom(confirmDialogAtom);
 
@@ -470,7 +471,7 @@ export const ReviewReportDialog = ({
 
   /** 投稿者提交前检查审核要求完成情况 */
   const handleCreatorSubmit = () => {
-    const incomplete = countIncompleteRequirements(requirement, lyricData);
+    const incomplete = countIncompleteRequirements(requirement, store.get(lyricLinesAtom));
     if (incomplete > 0) {
       setConfirmDialog({
         open: true,
@@ -749,7 +750,7 @@ export const ReviewReportDialog = ({
                       size="sm"
                       className={
                         recruitment && key === 'approve' && action === key
-                          ? 'bg-blue-600 text-white hover:bg-blue-700'
+                          ? 'bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400'
                           : action === key
                             ? className
                             : undefined
