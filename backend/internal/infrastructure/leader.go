@@ -18,6 +18,8 @@ const (
 	leaderRetryInterval = 10 * time.Second
 	// leaderRedisErrorThreshold 连续 Redis 错误达到该次数后降级为直跑
 	leaderRedisErrorThreshold = 3
+	// leaderRecoveryProbeInterval 降级直跑期间探测 Redis 是否恢复的间隔
+	leaderRecoveryProbeInterval = 30 * time.Second
 )
 
 // leaderRenewScript 只有仍持有租约的成员才能续期，避免旧主误续
@@ -41,7 +43,7 @@ return 0
 //
 // QQ Bot 与定时同步这类任务只能有一个实例在跑：多副本会重复回复群消息、
 // 重复消耗 GitHub 配额。抢不到租约的实例不启动任务，失去租约时任务 ctx 被取消；
-// Redis 连续不可用时降级为直跑（见 leaderRedisErrorThreshold），并在状态里标记降级。
+// Redis 连续不可用时降级为直跑，并在降级期间探测 Redis，恢复后自动回到选主。
 type LeaderElector struct {
 	rdb    *redis.Client
 	key    string
@@ -124,8 +126,17 @@ func (l *LeaderElector) Run(ctx context.Context, fn func(context.Context)) {
 		if !l.acquire(ctx) {
 			// Redis 连续报错：不再空转等待，直接降级运行，避免任务静默停摆
 			if l.markDegraded(fmt.Errorf("acquire 连续 %d 次失败", leaderRedisErrorThreshold)) {
-				fn(ctx)
-				return
+				// 降级期间保留低频探活：Redis 恢复后主动结束直跑，回到正常选主，
+				// 否则每个副本都会永久脱离选主，多副本长期重复执行。
+				degradedCtx, cancelDegraded := context.WithCancel(ctx)
+				go l.probeRecovery(degradedCtx, cancelDegraded)
+				fn(degradedCtx)
+				cancelDegraded()
+				if ctx.Err() != nil {
+					return
+				}
+				logrus.Infof("单副本任务 %s 结束降级直跑，重新参与选主", l.key)
+				continue
 			}
 			select {
 			case <-ctx.Done():
@@ -153,6 +164,31 @@ func (l *LeaderElector) Run(ctx context.Context, fn func(context.Context)) {
 	}
 }
 
+// probeRecovery 降级直跑期间低频探测 Redis；恢复后清除降级标记并结束直跑，
+// 由 Run 重新 acquire 回到带租约的正常运行。
+func (l *LeaderElector) probeRecovery(ctx context.Context, cancelDegraded context.CancelFunc) {
+	ticker := time.NewTicker(leaderRecoveryProbeInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			probeCtx, cancelProbe := context.WithTimeout(ctx, 3*time.Second)
+			err := l.rdb.Ping(probeCtx).Err()
+			cancelProbe()
+			if err != nil {
+				continue
+			}
+			l.resetDegraded()
+			logrus.Infof("Redis 已恢复，单副本任务 %s 停止直跑，回到选主", l.name)
+			cancelDegraded()
+			return
+		}
+	}
+}
+
 func (l *LeaderElector) acquire(ctx context.Context) bool {
 	ok, err := l.rdb.SetNX(ctx, l.key, l.member, l.ttl).Result()
 	if err != nil {
@@ -164,6 +200,7 @@ func (l *LeaderElector) acquire(ctx context.Context) bool {
 
 	l.mu.Lock()
 	l.redisErrors = 0
+	l.degraded = false
 	l.holding = ok
 	if ok {
 		l.lastRenew = time.Now()
@@ -252,6 +289,15 @@ func (l *LeaderElector) isDegraded() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.degraded
+}
+
+// resetDegraded Redis 恢复后清空降级状态，让任务回到正常选主流程
+func (l *LeaderElector) resetDegraded() {
+	l.mu.Lock()
+	l.degraded = false
+	l.redisErrors = 0
+	l.holding = false
+	l.mu.Unlock()
 }
 
 // markDegraded 连续 Redis 错误达到阈值时标记降级，返回本次是否刚进入降级
