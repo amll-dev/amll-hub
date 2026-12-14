@@ -696,8 +696,8 @@ export const ReviewReportDialog = ({
               </TabsContent>
 
               {/* 文本 */}
-              <TabsContent value="text" className="min-h-0 flex-1">
-                <ScrollArea className="min-h-0 flex-1 overflow-auto">
+              <TabsContent value="text" className="flex min-h-0 flex-1 flex-col">
+                <ScrollArea className="min-h-0 flex-1">
                   <div className="p-2">
                     <Textarea
                       value={renderedReport}
@@ -710,8 +710,8 @@ export const ReviewReportDialog = ({
               </TabsContent>
 
               {/* 预览 */}
-              <TabsContent value="preview" className="min-h-0 flex-1">
-                <ScrollArea className="min-h-0 flex-1 overflow-auto">
+              <TabsContent value="preview" className="flex min-h-0 flex-1 flex-col">
+                <ScrollArea className="min-h-0 flex-1">
                   <div className="p-2">
                     {renderedReport ? (
                       <div

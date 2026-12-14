@@ -84,7 +84,9 @@ func TestAutoRejectConcurrent(t *testing.T) {
 	const total = 40
 	cutoff := time.Now().Add(-time.Hour)
 	for i := 0; i < total; i++ {
-		requestedAt := cutoff.Add(-time.Duration(i) * time.Minute)
+		// 全部严格早于 cutoff：AutoReject 用 `< cutoff` 过滤，
+		// 恰好等于 cutoff 的记录不会被选中。
+		requestedAt := cutoff.Add(-time.Duration(i+1) * time.Minute)
 		sub := model.Submission{
 			Submitter:           "creator",
 			FileName:            fmt.Sprintf("auto-reject-%d.ttml", i),

@@ -164,9 +164,9 @@ func (l *LeaderElector) Run(ctx context.Context, fn func(context.Context)) {
 	}
 }
 
-// probeRecovery 降级直跑期间低频探测 Redis；恢复后清除降级标记并结束直跑，
-// 由 Run 重新 acquire 回到带租约的正常运行。
-func (l *LeaderElector) probeRecovery(ctx context.Context, cancelDegraded context.CancelFunc) {
+// probeRecovery 降级期间低频探测 Redis；恢复后清除降级标记并取消当前任务，
+// 由 Run 重新 acquire 回到带租约的正常运行。acquire 与 renew 两条降级路径共用。
+func (l *LeaderElector) probeRecovery(ctx context.Context, cancelTask context.CancelFunc) {
 	ticker := time.NewTicker(leaderRecoveryProbeInterval)
 	defer ticker.Stop()
 
@@ -182,8 +182,8 @@ func (l *LeaderElector) probeRecovery(ctx context.Context, cancelDegraded contex
 				continue
 			}
 			l.resetDegraded()
-			logrus.Infof("Redis 已恢复，单副本任务 %s 停止直跑，回到选主", l.name)
-			cancelDegraded()
+			logrus.Infof("Redis 已恢复，单副本任务 %s 结束降级运行，回到选主", l.name)
+			cancelTask()
 			return
 		}
 	}
@@ -229,7 +229,7 @@ func (l *LeaderElector) renew(ctx context.Context, cancel context.CancelFunc) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// 已降级：任务改用父 ctx 继续运行，这里不再续期
+			// 已降级：本协程不再续期，改由 probeRecovery 负责恢复后取消任务
 			if l.isDegraded() {
 				return
 			}
@@ -242,8 +242,12 @@ func (l *LeaderElector) renew(ctx context.Context, cancel context.CancelFunc) {
 
 			if err != nil {
 				l.noteRedisError(err)
-				// Redis 故障不该让任务停摆：达到阈值后只标记降级，继续运行
-				l.markDegraded(err)
+				// Redis 故障不该让任务停摆：达到阈值后只标记降级，任务继续运行
+				if l.markDegraded(err) {
+					// 持租约期间降级也要探活：恢复后取消任务 ctx，让 Run 回到选主，
+					// 否则本副本永久直跑，Redis 恢复后与抢到过期租约的副本重复执行。
+					go l.probeRecovery(ctx, cancel)
+				}
 				failures = 0
 				continue
 			}
