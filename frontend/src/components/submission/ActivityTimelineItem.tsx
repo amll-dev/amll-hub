@@ -1,4 +1,6 @@
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
+import { UserLink } from '@/components/user/UserLink';
 import type { ActivityEntry } from '@/components/submission/shared';
 import { formatDateTime } from '@/lib/format';
 
@@ -15,13 +17,23 @@ export function ActivityTimelineItem({ entry, isLast }: { entry: ActivityEntry; 
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2">
         <Icon className="h-3.5 w-3.5 shrink-0 text-primary" />
         {entry.actor && (
-          <UserAvatar avatar={entry.actor.avatar} name={entry.actor.displayName} size={16} />
-        )}
-        {entry.actor && (
-          <span className="text-sm font-medium text-foreground">
-            {entry.actor.displayName}
-            {entry.actor.displayName !== entry.actor.username ? `@${entry.actor.username}` : ''}
-          </span>
+          <UserLink
+            username={entry.actor.username}
+            className="inline-flex min-w-0 items-center gap-1.5"
+          >
+            <UserAvatar
+              avatar={entry.actor.avatar}
+              name={entry.actor.displayName}
+              size={16}
+              username={entry.actor.username}
+            />
+            <span className="text-sm font-medium text-foreground">
+              <UserDisplayName
+                displayName={entry.actor.displayName}
+                username={entry.actor.username}
+              />
+            </span>
+          </UserLink>
         )}
         <span className="text-sm text-ink-2">{entry.label}</span>
         <span className="ml-auto shrink-0 text-xs text-ink-3">

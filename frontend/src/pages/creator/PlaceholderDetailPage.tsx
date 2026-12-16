@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LyricDetailSkeleton } from '@/components/ui/Skeleton';
 import { PageContainer } from '@/components/PageContainer';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { DetailTopBar } from '@/components/detail/DetailTopBar';
 import { useViewers } from '@/hooks/useViewers';
 import { statusMeta } from '@/components/submission/status';
@@ -193,8 +194,15 @@ export function PlaceholderDetailPage() {
               <span className="text-base font-normal text-ink-3">#{ph.id}</span>
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-3">
-              <UserAvatar avatar={owner.avatar} name={owner.name} size={20} />
-              <strong className="text-ink-2">{owner.name}</strong>
+              <UserAvatar
+                avatar={owner.avatar}
+                name={owner.name}
+                size={20}
+                username={ph.ownerName}
+              />
+              <strong className="text-ink-2">
+                <UserDisplayName displayName={owner.name} username={ph.ownerName} />
+              </strong>
               <span>于 {formatDateTime(ph.createdAt)} 创建</span>
               {ph.status === 'closed' && ph.closedAt && (
                 <span>

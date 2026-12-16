@@ -1,24 +1,17 @@
 import type { ReviewerRankItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 
-/** 处理榜里的小头像：没有图片时退回首字母 */
+/** 处理榜里的小头像：由 UserAvatar 统一处理回退与身份蓝闪电 */
 function RankAvatar({ item }: { item: ReviewerRankItem }) {
-  if (item.avatar) {
-    return (
-      <img
-        src={item.avatar}
-        alt=""
-        width={20}
-        height={20}
-        className="h-5 w-5 shrink-0 rounded-full object-cover"
-        loading="lazy"
-      />
-    );
-  }
   return (
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-2 text-[10px] font-medium text-ink-2">
-      {(item.displayName || item.name).slice(0, 1).toUpperCase()}
-    </span>
+    <UserAvatar
+      avatar={item.avatar}
+      name={item.displayName || item.name}
+      size={20}
+      username={item.name}
+    />
   );
 }
 
@@ -49,7 +42,7 @@ export function RankList({ items }: { items: ReviewerRankItem[] }) {
                 item.isMe ? 'font-medium text-primary' : 'text-foreground'
               )}
             >
-              {item.displayName}
+              <UserDisplayName displayName={item.displayName} username={item.name} />
               {item.isMe && <span className="text-ink-3">（我）</span>}
             </span>
             <span className="shrink-0 text-xs font-medium tabular-nums text-ink-2">

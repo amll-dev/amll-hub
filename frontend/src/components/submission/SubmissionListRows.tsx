@@ -89,6 +89,7 @@ export function SubmissionListRows({
                           avatar={item.submitterInfo?.avatar}
                           name={item.submitterInfo?.displayName || item.submitter}
                           size={14}
+                          username={item.submitter}
                         />
                         <span className="shrink-0">投稿人</span>
                         <span className="truncate text-ink-2">
@@ -108,6 +109,7 @@ export function SubmissionListRows({
                           avatar={item.reviewerInfo?.avatar}
                           name={item.reviewerInfo?.displayName || item.reviewer}
                           size={14}
+                          username={item.reviewer}
                         />
                         <span className="shrink-0">审核人</span>
                         <UserDisplayName

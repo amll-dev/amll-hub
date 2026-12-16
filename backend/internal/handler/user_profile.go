@@ -104,6 +104,37 @@ func (h *UserProfileHandler) ListSubmissions(c *gin.Context) {
 	pkg.OK(c, list)
 }
 
+// ListGithubLyrics GET /api/v1/users/:name/github-lyrics
+// 公开主页展示该用户绑定的 GitHub 账号在曲库中投稿的歌词。
+func (h *UserProfileHandler) ListGithubLyrics(c *gin.Context) {
+	name, ok := profileNameParam(c)
+	if !ok {
+		return
+	}
+
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", strconv.Itoa(publicSubmissionPageSize)))
+	if limit < 1 {
+		limit = publicSubmissionPageSize
+	}
+	if limit > publicSubmissionMaxPageSize {
+		limit = publicSubmissionMaxPageSize
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	data, err := h.svc.ListGithubLyrics(ctx, name, page, limit)
+	if err != nil {
+		writeUserProfileErr(c, err)
+		return
+	}
+	pkg.OK(c, data)
+}
+
 // UpdateMe PUT /api/v1/users/me/profile
 func (h *UserProfileHandler) UpdateMe(c *gin.Context) {
 	username := middleware.GetUserName(c)

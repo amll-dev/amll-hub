@@ -138,7 +138,7 @@ export const ResizableSidebar = <Panel extends string>({
   );
 
   return (
-    <div className={styles.root} data-side={side}>
+    <div className={styles.root} data-side={side} data-open={isOpen}>
       {side === 'right' && resizer}
       <motion.div
         ref={sidebarRef}

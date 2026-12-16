@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
 import { useSetAtom } from 'jotai';
 import {
@@ -33,6 +34,7 @@ import { ProfileInfoCard } from '@/components/user/ProfileInfoCard';
 import { ProfileBannerButton } from '@/components/user/ProfileBannerButton';
 import { SignatureEditDialog } from '@/components/user/SignatureEditDialog';
 import { UserHeader } from './UserHeader';
+import { ProfileCertificationCard } from '@/components/user/ProfileCertificationCard';
 import { UserOverviewTab } from './UserOverviewTab';
 import { UserSubmissionsTab } from './UserSubmissionsTab';
 import { UserActivityTab } from './UserActivityTab';
@@ -155,155 +157,195 @@ export function UserProfilePage() {
 
   return (
     /* flex-col：避免 banner 与下方内容的外边距合并，把整页内容一起顶上去 */
-    <div className="flex flex-col pb-16">
-      {/* 背景图从页面最上沿开始，透明顶栏叠在它上面。
+    <MotionConfig reducedMotion="user">
+      <div className="flex flex-col pb-16">
+        {/* 背景图从页面最上沿开始，透明顶栏叠在它上面。
           高度与「个人中心 → 主页背景图」的 8:1 裁切保持一致，避免两边显示的构图不同。
           z-30：保证横幅内容压在吸顶标签栏之上 */}
-      <div className="relative z-30 -mt-16">
-        <div className="relative h-[180px] w-full overflow-hidden bg-surface-2 sm:h-[200px] lg:h-[210px]">
-          {showBanner ? (
-            <>
-              <img
-                src={api.uploadFileUrl(profile.bannerKey)}
-                alt=""
-                width={1600}
-                height={200}
-                className="h-full w-full object-cover"
-                onError={() => setBannerFailed(true)}
-              />
-              {/* 底部压暗，保证白色昵称/签名在任何背景图上都能读清 */}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-            </>
-          ) : (
-            <div className="h-full w-full bg-gradient-to-b from-primary/30 via-primary-tint to-surface-2 dark:from-primary/25 dark:via-primary/10 dark:to-background" />
-          )}
-        </div>
+        <motion.div
+          key={`header-${name}`}
+          className="relative z-30 -mt-16"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+        >
+          <div className="relative h-[180px] w-full overflow-hidden bg-surface-2 sm:h-[200px] lg:h-[210px]">
+            {showBanner ? (
+              <>
+                <img
+                  src={api.uploadFileUrl(profile.bannerKey)}
+                  alt=""
+                  width={1600}
+                  height={200}
+                  className="h-full w-full object-cover"
+                  onError={() => setBannerFailed(true)}
+                />
+                {/* 底部压暗，保证白色昵称/签名在任何背景图上都能读清 */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
+              </>
+            ) : (
+              <div className="h-full w-full bg-gradient-to-b from-primary/30 via-primary-tint to-surface-2 dark:from-primary/25 dark:via-primary/10 dark:to-background" />
+            )}
+          </div>
 
-        {/* 头像 / 昵称 / 签名完全落在背景图内，右下角是视角切换与装扮 */}
-        <div className="absolute inset-x-0 bottom-0">
-          <div className="mx-auto w-full max-w-[1200px] px-6 pb-4">
-            <UserHeader
-              profile={viewProfile}
-              anchorRef={avatarRowRef}
-              overlayText={showBanner}
-              readOnly={!isSelfView}
-              onEditBio={() => setSignatureOpen(true)}
-              actions={
-                profile.isSelf ? (
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <ViewModeSwitch
-                      value={previewAsVisitor ? 'visitor' : 'self'}
-                      overlay={showBanner}
-                      onChange={(v) => setPreviewAsVisitor(v === 'visitor')}
-                    />
-                    {isSelfView && (
-                      <ProfileBannerButton
-                        username={name}
-                        bannerKey={profile.bannerKey}
+          {/* 头像 / 昵称 / 签名完全落在背景图内，右下角是视角切换与装扮 */}
+          <div className="absolute inset-x-0 bottom-0">
+            <div className="mx-auto w-full max-w-[1200px] px-6 pb-4">
+              <UserHeader
+                profile={viewProfile}
+                anchorRef={avatarRowRef}
+                overlayText={showBanner}
+                readOnly={!isSelfView}
+                onEditBio={() => setSignatureOpen(true)}
+                actions={
+                  profile.isSelf ? (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <ViewModeSwitch
+                        value={previewAsVisitor ? 'visitor' : 'self'}
                         overlay={showBanner}
+                        onChange={(v) => setPreviewAsVisitor(v === 'visitor')}
                       />
-                    )}
-                  </div>
-                ) : undefined
-              }
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 全宽标签栏：与顶栏同宽，左侧 Tab（带投稿数），右侧设置入口 */}
-      <div className="sticky top-16 z-20 border-b border-line bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-[1200px] items-center gap-1 px-6">
-          <Tabs
-            value={tab}
-            onValueChange={(v) =>
-              setSearchParams(v === 'overview' ? {} : { tab: v }, { replace: true })
-            }
-            className="min-w-0"
-          >
-            <TabsList className="h-12 w-auto gap-1 border-b-0 bg-transparent p-0">
-              {TABS.map((t) => {
-                const Icon = t.icon;
-                return (
-                  <TabsTrigger
-                    key={t.value}
-                    value={t.value}
-                    className="h-12 gap-1.5 px-3 text-[13px] after:inset-x-2 after:bottom-0 after:h-0.5"
-                  >
-                    <Icon className="h-4 w-4" />
-                    {t.label}
-                    {t.value === 'submissions' && totalCount > 0 && (
-                      <span className="text-xs text-ink-3">{formatNumber(totalCount)}</span>
-                    )}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
-          </Tabs>
-
-          {/* 设置入口（对齐参考图）：跳到个人中心，预览访客视角时隐藏 */}
-          {isSelfView && (
-            <Link
-              to="/profile"
-              className="inline-flex h-12 shrink-0 items-center gap-1.5 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:text-primary"
-            >
-              <Settings className="h-4 w-4" />
-              设置
-            </Link>
-          )}
-        </div>
-      </div>
-
-      <PageContainer width="md" className="pb-16 pt-4">
-        {previewAsVisitor && (
-          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-line bg-card px-3 py-2 text-xs text-ink-2">
-            <Eye className="h-3.5 w-3.5 text-ink-3" />
-            访客视角预览：仅展示已通过审核的投稿，隐藏仅本人可见的信息
-            <button
-              type="button"
-              onClick={() => setPreviewAsVisitor(false)}
-              className="ml-auto font-medium text-primary hover:underline"
-            >
-              退出预览
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_288px]">
-          <div className="min-w-0">
-            {tab === 'overview' && <UserOverviewTab name={name} isSelf={isSelfView} />}
-            {tab === 'submissions' && <UserSubmissionsTab name={name} isSelf={isSelfView} />}
-            {tab === 'activity' && <UserActivityTab name={name} isSelf={isSelfView} />}
-          </div>
-
-          <aside
-            className="space-y-3 lg:sticky lg:self-start"
-            style={{ top: HEADER_HEIGHT + TAB_BAR_HEIGHT + 16 }}
-          >
-            {/* 统计行只占右栏，保证左栏内容与它同顶对齐 */}
-            <div className="flex items-start justify-between gap-4 px-1">
-              <HeaderStat label="投稿" value={formatCount(totalCount)} />
-              <HeaderStat label="已通过" value={formatCount(approvedCount)} />
-              {isSelfView && <HeaderStat label="待处理" value={formatCount(pendingCount)} />}
-              {joinedDays !== null && <HeaderStat label="加入" value={`${joinedDays} 天`} />}
+                      {isSelfView && (
+                        <ProfileBannerButton
+                          username={name}
+                          bannerKey={profile.bannerKey}
+                          overlay={showBanner}
+                        />
+                      )}
+                    </div>
+                  ) : undefined
+                }
+              />
             </div>
-            <ProfileInfoCard profile={viewProfile} />
-            {isSelfView && <CreatorShortcutsCard />}
-          </aside>
-        </div>
-      </PageContainer>
+          </div>
+        </motion.div>
 
-      {profile.isSelf && (
-        <SignatureEditDialog
-          open={signatureOpen}
-          onOpenChange={setSignatureOpen}
-          username={name}
-          bio={profile.bio}
-          birthday={profile.birthday}
-          gender={profile.gender}
-        />
-      )}
-    </div>
+        {/* 全宽标签栏：与顶栏同宽，左侧 Tab（带投稿数），右侧设置入口 */}
+        <div className="sticky top-16 z-20 border-b border-line bg-background/95 backdrop-blur-md">
+          <div className="mx-auto flex w-full max-w-[1200px] items-center gap-1 px-6">
+            <Tabs
+              value={tab}
+              onValueChange={(v) =>
+                setSearchParams(v === 'overview' ? {} : { tab: v }, { replace: true })
+              }
+              className="min-w-0"
+            >
+              <TabsList className="h-12 w-auto gap-1 border-b-0 bg-transparent p-0">
+                {TABS.map((t) => {
+                  const Icon = t.icon;
+                  return (
+                    <TabsTrigger
+                      key={t.value}
+                      value={t.value}
+                      className="h-12 gap-1.5 px-3 text-[13px] after:inset-x-2 after:bottom-0 after:h-0.5"
+                    >
+                      <Icon className="h-4 w-4" />
+                      {t.label}
+                      {t.value === 'submissions' && totalCount > 0 && (
+                        <span className="text-xs text-ink-3">{formatNumber(totalCount)}</span>
+                      )}
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </Tabs>
+
+            {/* 设置入口（对齐参考图）：跳到个人中心，预览访客视角时隐藏 */}
+            {isSelfView && (
+              <Link
+                to="/profile"
+                className="inline-flex h-12 shrink-0 items-center gap-1.5 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:text-primary"
+              >
+                <Settings className="h-4 w-4" />
+                设置
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <PageContainer width="md" className="pb-16 pt-4">
+          <AnimatePresence initial={false}>
+            {previewAsVisitor && (
+              <motion.div
+                key="visitor-preview-tip"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-line bg-card px-3 py-2 text-xs text-ink-2"
+              >
+                <Eye className="h-3.5 w-3.5 text-ink-3" />
+                访客视角预览：仅展示已通过审核的投稿，隐藏仅本人可见的信息
+                <button
+                  type="button"
+                  onClick={() => setPreviewAsVisitor(false)}
+                  className="ml-auto font-medium text-primary hover:underline"
+                >
+                  退出预览
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_288px]">
+            <motion.div
+              key={`${name}:${tab}:${isSelfView ? 'self' : 'visitor'}`}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+              className="min-w-0"
+            >
+              {tab === 'overview' && (
+                <UserOverviewTab
+                  name={name}
+                  isSelf={isSelfView}
+                  githubLogin={profile.githubLogin}
+                />
+              )}
+              {tab === 'submissions' && (
+                <UserSubmissionsTab
+                  name={name}
+                  isSelf={isSelfView}
+                  githubLogin={profile.githubLogin}
+                />
+              )}
+              {tab === 'activity' && <UserActivityTab name={name} isSelf={isSelfView} />}
+            </motion.div>
+
+            <motion.aside
+              key={`aside-${name}:${isSelfView ? 'self' : 'visitor'}`}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: 0.04, ease: [0.2, 0.8, 0.2, 1] }}
+              className="space-y-3 lg:sticky lg:self-start"
+              style={{ top: HEADER_HEIGHT + TAB_BAR_HEIGHT + 16 }}
+            >
+              {/* 统计行只占右栏，保证左栏内容与它同顶对齐 */}
+              <div className="flex items-start justify-between gap-4 px-1">
+                <HeaderStat label="投稿" value={formatCount(totalCount)} />
+                <HeaderStat label="已通过" value={formatCount(approvedCount)} />
+                {isSelfView && <HeaderStat label="待处理" value={formatCount(pendingCount)} />}
+                {joinedDays !== null && <HeaderStat label="加入" value={`${joinedDays} 天`} />}
+              </div>
+              <ProfileCertificationCard profile={viewProfile} />
+              <ProfileInfoCard profile={viewProfile} />
+              {isSelfView && <CreatorShortcutsCard />}
+            </motion.aside>
+          </div>
+        </PageContainer>
+
+        {profile.isSelf && (
+          <SignatureEditDialog
+            open={signatureOpen}
+            onOpenChange={setSignatureOpen}
+            username={name}
+            bio={profile.bio}
+            birthday={profile.birthday}
+            gender={profile.gender}
+          />
+        )}
+      </div>
+    </MotionConfig>
   );
 }
 

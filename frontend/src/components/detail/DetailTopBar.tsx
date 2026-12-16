@@ -3,6 +3,8 @@ import { ArrowLeft, Users, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { NotificationBellResponsive } from '@/components/notification/NotificationBellResponsive';
 import { UserMenu } from '@/components/UserMenu';
+import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { Separator } from '@/components/ui/separator';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -50,23 +52,15 @@ export function ViewersIndicator({
             <ul className="space-y-2 pr-2">
               {viewers.map((v) => (
                 <li key={v.username} className="flex items-center gap-2">
-                  {v.avatar ? (
-                    <img
-                      src={v.avatar}
-                      alt=""
-                      width={24}
-                      height={24}
-                      className="h-6 w-6 rounded-full object-cover"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = 'none';
-                      }}
-                    />
-                  ) : (
-                    <div className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-2 text-xs text-ink-3">
-                      {(v.displayName || v.username).slice(0, 1).toUpperCase()}
-                    </div>
-                  )}
-                  <span className="text-sm text-foreground">{v.displayName || v.username}</span>
+                  <UserAvatar
+                    avatar={v.avatar}
+                    name={v.displayName || v.username}
+                    size={24}
+                    username={v.username}
+                  />
+                  <span className="min-w-0 truncate text-sm text-foreground">
+                    <UserDisplayName displayName={v.displayName} username={v.username} />
+                  </span>
                 </li>
               ))}
             </ul>

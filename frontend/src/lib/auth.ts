@@ -172,3 +172,16 @@ export interface GithubBindInfo {
   githubEmail: string;
   githubAvatar: string;
 }
+
+// 后端 GET /api/v1/auth/security/devices 返回的登录设备
+export interface LoginDevice {
+  deviceId: string;
+  /** 设备名（如 "Samsung Galaxy S24 Ultra · Android 14 · Chrome"）；旧记录可能为空 */
+  name: string;
+  ip: string;
+  location: string;
+  /** RFC3339；旧记录可能为空串 */
+  lastSeen: string;
+  /** 是否为当前浏览器（按 X-Device-ID 匹配） */
+  current: boolean;
+}

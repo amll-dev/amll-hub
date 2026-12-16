@@ -6,6 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/amll-dev/amll-hub/backend/internal/model"
+	"github.com/amll-dev/amll-hub/backend/internal/repository"
+	logrus "github.com/sirupsen/logrus"
 )
 
 // 主页「投稿」页支持的投稿类型，与前端筛选条一一对应
@@ -42,6 +46,20 @@ type PublicFeedItem struct {
 	Slug      string    `json:"slug,omitempty"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// 以下字段仅歌词投稿（且曲库中存在对应歌曲时）返回，用于复用搜索卡片的展示与播放
+	RawLyricFile          string              `json:"rawLyricFile,omitempty"`
+	MusicNames            []string            `json:"musicNames,omitempty"`
+	Artists               []string            `json:"artists,omitempty"`
+	Albums                []string            `json:"albums,omitempty"`
+	PlatformIds           map[string][]string `json:"platformIds,omitempty"`
+	WordCount             int                 `json:"wordCount,omitempty"`
+	LineCount             int                 `json:"lineCount,omitempty"`
+	CommitTimestamp       *int64              `json:"commitTimestamp,omitempty"`
+	TtmlAuthorGithub      string              `json:"ttmlAuthorGithub,omitempty"`
+	TtmlAuthorGithubLogin string              `json:"ttmlAuthorGithubLogin,omitempty"`
+	TtmlAuthorUsername    string              `json:"ttmlAuthorUsername,omitempty"`
 }
 
 // PublicFeedList 统一投稿列表结果
@@ -168,7 +186,7 @@ func (s *UserHighlightService) ListFeed(
 	)
 
 	sql := fmt.Sprintf(`
-		SELECT kind, id, title, artist, album, extra, slug, status, created_at
+		SELECT kind, id, title, artist, album, extra, slug, status, created_at, updated_at
 		  FROM (%s) f
 		 WHERE ($1 = '' OR kind = $1)
 		   AND ($2 = '' OR status = $2)
@@ -187,6 +205,7 @@ func (s *UserHighlightService) ListFeed(
 		Slug      string
 		Status    string
 		CreatedAt time.Time
+		UpdatedAt time.Time
 	}
 	if err := s.db.WithContext(ctx).
 		Raw(sql, kind, status, language, limit, offset, username, isSelf, offset+limit).
@@ -219,8 +238,134 @@ func (s *UserHighlightService) ListFeed(
 			Slug:      r.Slug,
 			Status:    r.Status,
 			CreatedAt: r.CreatedAt,
+			UpdatedAt: r.UpdatedAt,
 		})
+	}
+	if err := s.enrichLyricFeed(ctx, items); err != nil {
+		logrus.WithError(err).Warn("enrich lyric feed items failed")
 	}
 
 	return &PublicFeedList{Total: total, Items: items}, nil
+}
+
+// enrichLyricFeed 为歌词投稿补充曲库歌曲信息（歌名/艺人/专辑/平台 ID/字数/作者），
+// 使其在主页列表中可以按搜索结果的卡片样式展示与播放。
+// 未通过审核或尚未进入曲库的投稿查不到歌曲，保持基础字段不变。
+func (s *UserHighlightService) enrichLyricFeed(ctx context.Context, items []PublicFeedItem) error {
+	ids := make([]int64, 0, len(items))
+	for i := range items {
+		if items[i].Type == FeedTypeLyric {
+			ids = append(ids, items[i].ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	type fileRow struct {
+		ID       int64  `gorm:"column:id"`
+		FileName string `gorm:"column:file_name"`
+	}
+	var fileRows []fileRow
+	if err := s.db.WithContext(ctx).
+		Table("submissions").
+		Select("id, file_name").
+		Where("id IN ?", ids).
+		Scan(&fileRows).Error; err != nil {
+		return err
+	}
+	fileByID := make(map[int64]string, len(fileRows))
+	files := make([]string, 0, len(fileRows))
+	seenFile := make(map[string]struct{}, len(fileRows))
+	for _, fr := range fileRows {
+		if fr.FileName == "" {
+			continue
+		}
+		fileByID[fr.ID] = fr.FileName
+		if _, ok := seenFile[fr.FileName]; !ok {
+			seenFile[fr.FileName] = struct{}{}
+			files = append(files, fr.FileName)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+
+	var songs []model.Song
+	if err := s.db.WithContext(ctx).
+		Where("raw_lyric_file IN ? AND is_deleted = false", files).
+		Find(&songs).Error; err != nil {
+		return err
+	}
+	songByFile := make(map[string]*model.Song, len(songs))
+	songIDs := make([]int64, 0, len(songs))
+	logins := make([]string, 0, len(songs))
+	for i := range songs {
+		songByFile[songs[i].RawLyricFile] = &songs[i]
+		songIDs = append(songIDs, songs[i].ID)
+		if songs[i].TtmlAuthorGithubLogin != "" {
+			logins = append(logins, songs[i].TtmlAuthorGithubLogin)
+		}
+	}
+	if len(songs) == 0 {
+		return nil
+	}
+
+	songRepo := repository.NewSongRepo(s.db)
+	artistsMap, err := songRepo.GetArtistsBySongIDs(ctx, songIDs)
+	if err != nil {
+		return err
+	}
+	mappingsMap, err := songRepo.GetPlatformMappingsBySongIDs(ctx, songIDs)
+	if err != nil {
+		return err
+	}
+	bindingMap := map[string]string{}
+	if len(logins) > 0 {
+		bindingMap, err = repository.NewGithubBindingRepo(s.db).MapUsernamesByGithubLogins(ctx, logins)
+		if err != nil {
+			logrus.WithError(err).Warn("resolve github usernames for feed failed")
+		}
+	}
+
+	for i := range items {
+		if items[i].Type != FeedTypeLyric {
+			continue
+		}
+		file := fileByID[items[i].ID]
+		song := songByFile[file]
+		if song == nil {
+			continue
+		}
+		item := &items[i]
+		item.RawLyricFile = song.RawLyricFile
+		item.MusicNames = append([]string(nil), song.MusicName...)
+		item.Albums = append([]string(nil), song.Album...)
+		artists := make([]string, 0, len(artistsMap[song.ID]))
+		for _, artist := range artistsMap[song.ID] {
+			artists = append(artists, artist.Name)
+		}
+		item.Artists = artists
+		if mappings := mappingsMap[song.ID]; len(mappings) > 0 {
+			platformIds := make(map[string][]string)
+			for _, pm := range mappings {
+				if pm.PlatformID == "" {
+					continue
+				}
+				platformIds[pm.Platform] = append(platformIds[pm.Platform], pm.PlatformID)
+			}
+			if len(platformIds) > 0 {
+				item.PlatformIds = platformIds
+			}
+		}
+		item.WordCount = song.WordCount
+		item.LineCount = song.LineCount
+		item.CommitTimestamp = song.CommitTimestamp
+		item.TtmlAuthorGithub = song.TtmlAuthorGithub
+		item.TtmlAuthorGithubLogin = song.TtmlAuthorGithubLogin
+		if song.TtmlAuthorGithubLogin != "" {
+			item.TtmlAuthorUsername = bindingMap[strings.ToLower(strings.TrimSpace(song.TtmlAuthorGithubLogin))]
+		}
+	}
+	return nil
 }

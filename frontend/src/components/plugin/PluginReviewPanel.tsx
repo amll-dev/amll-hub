@@ -155,6 +155,7 @@ export function PluginReviewPanel() {
                               avatar={v.submitterInfo?.avatar}
                               name={v.submitterInfo?.displayName || v.submittedBy}
                               size={14}
+                              username={v.submittedBy}
                             />
                             <span className="shrink-0">提交人</span>
                             <span className="truncate text-ink-2">

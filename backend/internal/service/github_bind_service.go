@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
@@ -31,6 +32,27 @@ type githubBindPayload struct {
 	GithubLogin  string `json:"github_login"`
 	GithubEmail  string `json:"github_email"`
 	GithubAvatar string `json:"github_avatar"`
+}
+
+// githubOAuthState Redis 中保存的 OAuth state 内容
+type githubOAuthState struct {
+	// Username 非空表示「已登录用户绑定」场景携带的站点用户名
+	Username string `json:"username,omitempty"`
+	// Meta 发起授权请求的浏览器信息；匿名登录回调时据此签发 Dev 与记录设备。
+	// 回调本身是 GitHub 重定向过来的整页跳转，拿不到 X-Device-ID / Client Hints，
+	// 所以只能在发起授权时存下来。
+	Meta infrastructure.LoginMeta `json:"meta"`
+}
+
+// parseGithubOAuthState 兼容滚动升级期间 Redis 里残留的旧格式（纯用户名或空串）
+func parseGithubOAuthState(raw string) (string, infrastructure.LoginMeta) {
+	if strings.HasPrefix(raw, "{") {
+		var st githubOAuthState
+		if err := json.Unmarshal([]byte(raw), &st); err == nil {
+			return st.Username, st.Meta
+		}
+	}
+	return raw, infrastructure.LoginMeta{}
 }
 
 // GithubBindInfo 绑定页展示用的预填信息
@@ -99,22 +121,26 @@ func randomToken(n int) string {
 }
 
 // StartLogin 生成 state 并返回 GitHub 授权地址（匿名登录/注册场景）
-func (s *GithubBindService) StartLogin(ctx context.Context) (string, error) {
-	return s.startAuth(ctx, "")
+func (s *GithubBindService) StartLogin(ctx context.Context, meta infrastructure.LoginMeta) (string, error) {
+	return s.startAuth(ctx, "", meta)
 }
 
 // StartBind 已登录用户主动绑定：state 中记录站点用户名，回调时直接写绑定
-func (s *GithubBindService) StartBind(ctx context.Context, username string) (string, error) {
-	return s.startAuth(ctx, username)
+func (s *GithubBindService) StartBind(ctx context.Context, username string, meta infrastructure.LoginMeta) (string, error) {
+	return s.startAuth(ctx, username, meta)
 }
 
-func (s *GithubBindService) startAuth(ctx context.Context, username string) (string, error) {
+func (s *GithubBindService) startAuth(ctx context.Context, username string, meta infrastructure.LoginMeta) (string, error) {
 	if !s.oauth.Enabled() {
 		return "", ErrGithubOAuthDisabled
 	}
 	state := randomToken(16)
-	// value 为空表示匿名登录；非空表示「已登录用户绑定」场景携带的站点用户名
-	if err := s.rdb.Set(ctx, githubOAuthStatePrefix+state, username, githubOAuthStateTTL).Err(); err != nil {
+	// Username 为空表示匿名登录；Meta 供回调签发 Dev / 记录登录设备
+	payload, err := json.Marshal(githubOAuthState{Username: username, Meta: meta})
+	if err != nil {
+		return "", fmt.Errorf("编码 OAuth state 失败: %w", err)
+	}
+	if err := s.rdb.Set(ctx, githubOAuthStatePrefix+state, payload, githubOAuthStateTTL).Err(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
 	}
 	return s.oauth.AuthorizeURL(state), nil
@@ -127,7 +153,7 @@ func (s *GithubBindService) HandleCallback(ctx context.Context, code, state stri
 	}
 	// 一次性校验 state
 	key := githubOAuthStatePrefix + state
-	username, err := s.rdb.GetDel(ctx, key).Result()
+	rawState, err := s.rdb.GetDel(ctx, key).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return "", ErrOAuthStateInvalid
@@ -135,6 +161,7 @@ func (s *GithubBindService) HandleCallback(ctx context.Context, code, state stri
 		// Redis 异常时 fail-closed，避免绕过 state 校验
 		return "", fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
 	}
+	username, meta := parseGithubOAuthState(rawState)
 
 	accessToken, err := s.oauth.ExchangeCode(ctx, code)
 	if err != nil {
@@ -163,9 +190,14 @@ func (s *GithubBindService) HandleCallback(ctx context.Context, code, state stri
 	} else if b != nil {
 		// 第三方登录不作为 MFA 门槛：账号开了 MFA 也直接放行，
 		// 改密 / 改绑邮箱手机号等敏感操作再现场做身份验证。
-		token, err := s.issueJWT(ctx, b.Username)
+		token, err := s.issueJWT(ctx, b.Username, meta)
 		if err != nil {
 			return "", err
+		}
+		// GitHub 登录同样记入登录设备列表并参与新设备/异地判定
+		if s.auth.loginRisk != nil {
+			fullID := s.org + "/" + b.Username
+			s.auth.notifySecurityNotices(ctx, fullID, s.auth.loginRisk.Evaluate(ctx, fullID, meta))
 		}
 		return fmt.Sprintf("%s/auth/github/callback#token=%s", s.siteURL, token), nil
 	}
@@ -349,7 +381,7 @@ func (s *GithubBindService) createBinding(ctx context.Context, b *model.UserGith
 // 已绑定不代表账号仍有效：middleware.Auth 只验签名、不回查 Casdoor，
 // 所以这里必须确认站点账号仍然可用。否则 Casdoor 侧被禁用/删除的账号，
 // 只要 user_github_bindings 那行还在，就能拿到一张 24 小时有效的免检 token。
-func (s *GithubBindService) issueJWT(ctx context.Context, username string) (string, error) {
+func (s *GithubBindService) issueJWT(ctx context.Context, username string, meta infrastructure.LoginMeta) (string, error) {
 	profile, err := s.auth.GetProfile(ctx, s.org+"/"+username)
 	if err != nil {
 		logrus.WithError(err).WithField("username", username).
@@ -363,6 +395,7 @@ func (s *GithubBindService) issueJWT(ctx context.Context, username string) (stri
 		Email:       profile.Email,
 		Avatar:      profile.Avatar,
 		Ver:         s.auth.currentSessionVersion(ctx, s.org+"/"+username),
+		Dev:         meta.DeviceID,
 	}, s.jwtSecret, s.jwtTTL)
 	if err != nil {
 		return "", fmt.Errorf("签发 token 失败: %w", err)

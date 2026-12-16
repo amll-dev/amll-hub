@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { formatDateTime } from '@/lib/format';
 import { fadeUp } from '@/lib/motion';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { PluginChannelBadge, PluginIcon, PluginReviewBadge } from '@/components/plugin/shared';
 import type { Plugin, PluginManagementVersion } from '@/lib/types';
 
@@ -43,8 +44,15 @@ export function PluginManageHeader({
               <span className="text-base font-normal text-ink-3">#{plugin.pluginKey}</span>
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-3">
-              <UserAvatar avatar={ownerAvatar} name={ownerDisplay} size={20} />
-              <strong className="text-ink-2">{ownerDisplay}</strong>
+              <UserAvatar
+                avatar={ownerAvatar}
+                name={ownerDisplay}
+                size={20}
+                username={plugin.ownerUsername}
+              />
+              <strong className="text-ink-2">
+                <UserDisplayName displayName={ownerDisplay} username={plugin.ownerUsername} />
+              </strong>
               <span>于 {formatDateTime(plugin.createdAt)} 创建</span>
               <span>· 更新于 {formatDateTime(plugin.updatedAt)}</span>
             </div>

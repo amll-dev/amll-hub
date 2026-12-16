@@ -56,6 +56,7 @@ type RouterDeps struct {
 	UserHighlight   *handler.UserHighlightHandler
 	UserPreference  *handler.UserPreferenceHandler
 	UserSearch      *handler.UserSearchHandler
+	UserRoles       *handler.UserRolesHandler
 	PluginStore     *handler.PluginStoreHandler
 	PluginReview    *handler.PluginReviewHandler
 	PluginAdmin     *handler.PluginAdminHandler
@@ -110,6 +111,7 @@ func New(deps RouterDeps) *gin.Engine {
 	userHighlightH := deps.UserHighlight
 	userPreferenceH := deps.UserPreference
 	userSearchH := deps.UserSearch
+	userRolesH := deps.UserRoles
 	pluginStoreH := deps.PluginStore
 	pluginReviewH := deps.PluginReview
 	pluginAdminH := deps.PluginAdmin
@@ -143,8 +145,13 @@ func New(deps RouterDeps) *gin.Engine {
 	r.Use(middleware.Logger())
 	r.Use(middleware.Recovery())
 	corsConfig := cors.Config{
-		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Authorization", "Content-Type", "X-Device-ID", "X-Request-ID"},
+		AllowMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowHeaders: []string{
+			"Authorization", "Content-Type", "X-Request-ID",
+			// 设备识别：ID 用于风险判定，其余是 Client Hints，用于把 UA 还原成型号
+			"X-Device-ID", "X-Device-Model", "X-Device-Platform",
+			"X-Device-Platform-Version", "X-Device-Form",
+		},
 		ExposeHeaders:    []string{"Content-Length", "ETag", "X-Request-ID"},
 		AllowCredentials: false,
 	}
@@ -294,6 +301,7 @@ func New(deps RouterDeps) *gin.Engine {
 
 			// GitHub OAuth 登录/绑定（公开部分）
 			auth.GET("/github/login", authGithubH.Login)
+			auth.POST("/github/login-url", authGithubH.LoginURL)
 			auth.GET("/github/callback", authGithubH.Callback)
 			auth.POST("/github/bind/info", authGithubH.BindInfo)
 			auth.POST("/github/bind/login", authGithubH.BindLogin)
@@ -307,6 +315,9 @@ func New(deps RouterDeps) *gin.Engine {
 			protected.POST("/change-password", authH.ChangePassword)
 			// 安全：退出所有设备（递增会话版本，已签发 JWT 立即失效）
 			protected.POST("/security/revoke", authH.RevokeSessions)
+			// 安全：登录设备管理（列表 / 单台下线）
+			protected.GET("/security/devices", authH.ListLoginDevices)
+			protected.DELETE("/security/devices/:deviceId", authH.RevokeLoginDevice)
 			protected.GET("/identity", authH.GetIdentityStatus)
 			protected.POST("/identity/code", authH.SendIdentityCode)
 			protected.POST("/identity/verify", authH.VerifyIdentity)
@@ -652,9 +663,11 @@ func New(deps RouterDeps) *gin.Engine {
 		{
 			// 静态段必须先于 :name，否则 gin 构建路由树时 panic
 			users.GET("/search", userSearchH.Search)
+			users.GET("/roles", userRolesH.Get)
 			users.GET("/:name", userProfileH.Get)
 			users.GET("/:name/submissions", userProfileH.ListSubmissions)
 			users.GET("/:name/feed", userHighlightH.ListFeed)
+			users.GET("/:name/github-lyrics", userProfileH.ListGithubLyrics)
 			users.GET("/:name/highlights", userHighlightH.ListPublic)
 			users.GET("/:name/activity", userActivityH.GetPublic)
 		}

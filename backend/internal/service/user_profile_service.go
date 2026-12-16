@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
+	"github.com/amll-dev/amll-hub/backend/internal/middleware"
 	"github.com/amll-dev/amll-hub/backend/internal/model"
 	"github.com/amll-dev/amll-hub/backend/internal/repository"
 	logrus "github.com/sirupsen/logrus"
@@ -22,7 +23,8 @@ const (
 
 // PublicProfile 公开主页聚合资料。
 //
-// 刻意不包含 email / phone / isAdmin / isReviewer——公开展示不需要也不应暴露。
+// 刻意不包含 email / phone——公开展示不需要也不应暴露；
+// isAdmin / isReviewer 为公开身份徽章展示所需（管理员/审核员）。
 type PublicProfile struct {
 	Name        string           `json:"name"`
 	DisplayName string           `json:"displayName"`
@@ -33,7 +35,17 @@ type PublicProfile struct {
 	Birthday    *string          `json:"birthday"`
 	Gender      string           `json:"gender"`
 	IsSelf      bool             `json:"isSelf"`
+	IsAdmin     bool             `json:"isAdmin"`
+	IsReviewer  bool             `json:"isReviewer"`
 	Stats       map[string]int64 `json:"stats"`
+	// GithubLogin 已绑定 GitHub 账号时返回，公开主页据此展示 GitHub 投稿歌词
+	GithubLogin string `json:"githubLogin,omitempty"`
+}
+
+// GithubLyricList 公开主页 GitHub 投稿歌词列表
+type GithubLyricList struct {
+	Total int64             `json:"total"`
+	Items []SearchHitResult `json:"items"`
 }
 
 // PublicSubmissionItem 公开主页的投稿列表项（裁剪过的 DTO，不含评审信息）
@@ -82,11 +94,15 @@ type MyProfileFields struct {
 
 // UserProfileService 公开用户主页业务逻辑
 type UserProfileService struct {
-	profiles *repository.UserProfileRepo
-	subs     *repository.SubmissionRepo
-	files    *FileService
-	casdoor  *infrastructure.CasdoorClient
-	org      string
+	profiles      *repository.UserProfileRepo
+	subs          *repository.SubmissionRepo
+	files         *FileService
+	casdoor       *infrastructure.CasdoorClient
+	bindings      *repository.GithubBindingRepo
+	search        *SearchService
+	reviewerCache *middleware.ReviewerCache
+	adminCache    *middleware.AdminCache
+	org           string
 }
 
 // NewUserProfileService 创建服务
@@ -95,14 +111,22 @@ func NewUserProfileService(
 	subs *repository.SubmissionRepo,
 	files *FileService,
 	casdoor *infrastructure.CasdoorClient,
+	bindings *repository.GithubBindingRepo,
+	search *SearchService,
+	reviewerCache *middleware.ReviewerCache,
+	adminCache *middleware.AdminCache,
 	org string,
 ) *UserProfileService {
 	return &UserProfileService{
-		profiles: profiles,
-		subs:     subs,
-		files:    files,
-		casdoor:  casdoor,
-		org:      org,
+		profiles:      profiles,
+		subs:          subs,
+		files:         files,
+		casdoor:       casdoor,
+		bindings:      bindings,
+		search:        search,
+		reviewerCache: reviewerCache,
+		adminCache:    adminCache,
+		org:           org,
 	}
 }
 
@@ -132,6 +156,35 @@ func (s *UserProfileService) GetPublicProfile(ctx context.Context, name, viewer 
 		return nil, err
 	}
 
+	var githubLogin string
+	if s.bindings != nil {
+		binding, err := s.bindings.GetByUsername(ctx, name)
+		if err != nil {
+			logrus.WithError(err).WithField("username", name).Warn("query github binding failed")
+		} else if binding != nil {
+			githubLogin = binding.GithubLogin
+		}
+	}
+
+	isAdmin := false
+	if s.adminCache != nil {
+		ok, err := s.adminCache.IsAdmin(ctx, name)
+		if err != nil {
+			logrus.WithError(err).WithField("username", name).Warn("query admin role failed")
+		} else {
+			isAdmin = ok
+		}
+	}
+	isReviewer := false
+	if s.reviewerCache != nil {
+		ok, err := s.reviewerCache.IsReviewer(ctx, name)
+		if err != nil {
+			logrus.WithError(err).WithField("username", name).Warn("query reviewer role failed")
+		} else {
+			isReviewer = ok
+		}
+	}
+
 	return &PublicProfile{
 		Name:        name,
 		DisplayName: u.DisplayName,
@@ -142,8 +195,99 @@ func (s *UserProfileService) GetPublicProfile(ctx context.Context, name, viewer 
 		Birthday:    formatBirthday(p.Birthday),
 		Gender:      normalizeGender(p.Gender),
 		IsSelf:      isSelf,
+		IsAdmin:     isAdmin,
+		IsReviewer:  isReviewer,
 		Stats:       statsMap(stats, isSelf),
+		GithubLogin: githubLogin,
 	}, nil
+}
+
+// ListGithubLyrics 查询公开主页绑定的 GitHub 账号在曲库中投稿的歌词。
+// 未绑定 GitHub 时返回空列表。
+func (s *UserProfileService) ListGithubLyrics(
+	ctx context.Context, name string, page, limit int,
+) (*GithubLyricList, error) {
+	empty := &GithubLyricList{Items: []SearchHitResult{}}
+	if s.bindings == nil || s.search == nil {
+		return empty, nil
+	}
+	binding, err := s.bindings.GetByUsername(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
+	}
+	if binding == nil {
+		return empty, nil
+	}
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	// 拉取该作者的全部命中后再剔除站内投稿：
+	// 站内投稿（含 GitHub 迁移创建的投稿）已经出现在投稿列表里，
+	// 即使对应文件在 GitHub 仓库/曲库中，也不应再算作「GitHub 投稿」。
+	// 单次 Meilisearch 查询上限 100，这里分页取全（最多 1000 条，与搜索索引上限一致）。
+	const fetchChunk = 100
+	const maxFetch = 1000
+	all := make([]SearchHitResult, 0)
+	var rawTotal int64
+	for offset := 0; offset < maxFetch; {
+		res, err := s.search.SearchByGithubAuthor(
+			ctx, binding.GithubLogin, binding.GithubID, fetchChunk, offset,
+		)
+		if err != nil {
+			return nil, err
+		}
+		rawTotal = res.TotalHits
+		all = append(all, res.Hits...)
+		if len(res.Hits) < fetchChunk || int64(len(all)) >= rawTotal {
+			break
+		}
+		offset += len(res.Hits)
+	}
+
+	submittedFiles := map[string]struct{}{}
+	if s.subs != nil && len(all) > 0 {
+		files := make([]string, 0, len(all))
+		for i := range all {
+			if all[i].RawLyricFile != "" {
+				files = append(files, all[i].RawLyricFile)
+			}
+		}
+		found, err := s.subs.SubmittedFileNames(ctx, files)
+		if err != nil {
+			logrus.WithError(err).Warn("filter submitted files from github lyrics failed")
+		} else {
+			submittedFiles = found
+		}
+	}
+
+	filtered := make([]SearchHitResult, 0, len(all))
+	for i := range all {
+		if _, fromSubmission := submittedFiles[all[i].RawLyricFile]; fromSubmission {
+			continue
+		}
+		filtered = append(filtered, all[i])
+	}
+
+	total := int64(len(filtered))
+	start := (page - 1) * limit
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	end := start + limit
+	if end > len(filtered) {
+		end = len(filtered)
+	}
+	items := filtered[start:end]
+	if items == nil {
+		items = []SearchHitResult{}
+	}
+	return &GithubLyricList{Total: total, Items: items}, nil
 }
 
 // ListPublicSubmissions 查询某用户的投稿列表。

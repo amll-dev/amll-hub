@@ -39,6 +39,9 @@ import { NotificationBellResponsive } from '@/components/notification/Notificati
 import { statusMeta } from '@/components/submission/status';
 import { SubmissionListPanel } from '@/components/submission/SubmissionListPanel';
 import { SubmissionSquareList } from '@/components/submission/SubmissionSquareList';
+import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
+import { UserLink } from '@/components/user/UserLink';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -247,6 +250,12 @@ function DailyRecommendDetail({ id, onBack }: { id: number; onBack: () => void }
   };
   const coverUrl = detail.coverKey ? api.dailyCoverUrl(detail.coverKey) : '';
   const commentHtml = parseMarkupText(detail.comment || '');
+  const submitterDisplayName =
+    typeof detail.submitterInfo?.displayName === 'string'
+      ? detail.submitterInfo.displayName
+      : undefined;
+  const submitterAvatar =
+    typeof detail.submitterInfo?.avatar === 'string' ? detail.submitterInfo.avatar : '';
 
   return (
     <div>
@@ -295,7 +304,20 @@ function DailyRecommendDetail({ id, onBack }: { id: number; onBack: () => void }
           />
         </div>
 
-        <p className="mt-4 text-xs text-ink-3">提交于 {formatDateTime(detail.createdAt)}</p>
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          <UserLink username={detail.submitter} className="inline-flex min-w-0 items-center gap-2">
+            <UserAvatar
+              avatar={submitterAvatar}
+              name={submitterDisplayName || detail.submitter}
+              size={20}
+              username={detail.submitter}
+            />
+            <span className="font-medium text-foreground">
+              <UserDisplayName displayName={submitterDisplayName} username={detail.submitter} />
+            </span>
+          </UserLink>
+          <span className="text-xs text-ink-3">提交于 {formatDateTime(detail.createdAt)}</span>
+        </div>
       </div>
     </div>
   );

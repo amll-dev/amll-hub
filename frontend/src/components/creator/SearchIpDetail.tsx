@@ -129,6 +129,7 @@ export function SearchIpDetail({
                   avatar={si.avatar}
                   name={si.displayName || si.name || String(detail.submitter)}
                   size={20}
+                  username={si.name}
                 />
                 <strong className="text-ink-2">
                   <UserDisplayName displayName={si.displayName} username={si.name} />

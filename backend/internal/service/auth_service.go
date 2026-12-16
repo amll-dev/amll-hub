@@ -471,6 +471,22 @@ func (s *AuthService) RevokeSessions(ctx context.Context, userID string) error {
 	return nil
 }
 
+// ListLoginDevices 账号安全页：当前用户的登录设备列表（currentDeviceID 用于标记本机）
+func (s *AuthService) ListLoginDevices(ctx context.Context, userID, currentDeviceID string) ([]LoginDevice, error) {
+	if s.loginRisk == nil {
+		return []LoginDevice{}, nil
+	}
+	return s.loginRisk.ListLoginDevices(ctx, userID, currentDeviceID)
+}
+
+// RevokeLoginDevice 账号安全页：单独下线一台设备
+func (s *AuthService) RevokeLoginDevice(ctx context.Context, userID, deviceID string) error {
+	if s.loginRisk == nil {
+		return ErrInvalidInput
+	}
+	return s.loginRisk.RevokeLoginDevice(ctx, userID, deviceID)
+}
+
 // completeLogin 查用户、缓存 Casdoor 会话、判定登录风险、签发本地 JWT
 func (s *AuthService) completeLogin(ctx context.Context, userID string, cookies []*http.Cookie, meta infrastructure.LoginMeta) (*LoginResult, error) {
 	user, err := s.getUserByID(ctx, userID)
@@ -493,6 +509,7 @@ func (s *AuthService) completeLogin(ctx context.Context, userID string, cookies 
 		Email:       user.Email,
 		Avatar:      user.Avatar,
 		Ver:         s.currentSessionVersion(ctx, fullID),
+		Dev:         meta.DeviceID,
 	}, s.jwtSecret, s.jwtTTL)
 	if err != nil {
 		return nil, fmt.Errorf("签发 token 失败: %w", err)
@@ -537,8 +554,16 @@ func (s *AuthService) notifySecurityNotices(ctx context.Context, userID string, 
 		title = "检测到您的账号在新地点登录"
 	}
 
+	intro := "您的账号刚刚在新设备上完成登录："
+	switch {
+	case hasDevice && hasLocation:
+		intro = "您的账号刚刚在新设备和新地点完成登录："
+	case hasLocation:
+		intro = "您的账号刚刚在新地点完成登录："
+	}
+
 	first := notices[0]
-	lines := []string{"您的账号刚刚在新设备和新地区登录："}
+	lines := []string{intro}
 	if first.Device != "" {
 		lines = append(lines, "设备："+first.Device)
 	}
@@ -726,12 +751,37 @@ func (s *AuthService) VerifyMfaLogin(ctx context.Context, challengeID, mfaType, 
 		if userID == "" {
 			userID = ch.UserID
 		}
-		finalMeta := meta
-		if finalMeta.DeviceID == "" {
-			finalMeta = ch.Meta
-		}
-		return s.completeLogin(ctx, userID, lr.Cookies, finalMeta)
+		// 逐字段合并：第二次请求可能只补了 Hints 而没带 X-Device-ID，
+		// 整体替换会把这份信息丢掉，导致 MFA 登录的设备名退化
+		return s.completeLogin(ctx, userID, lr.Cookies, mergeLoginMeta(meta, ch.Meta))
 	}
+}
+
+// mergeLoginMeta 以本次请求为准，缺字段时回落到 MFA 首次登录时保存的元信息
+func mergeLoginMeta(current, stored infrastructure.LoginMeta) infrastructure.LoginMeta {
+	merged := current
+	if merged.DeviceID == "" {
+		merged.DeviceID = stored.DeviceID
+	}
+	if merged.ClientIP == "" {
+		merged.ClientIP = stored.ClientIP
+	}
+	if merged.UserAgent == "" {
+		merged.UserAgent = stored.UserAgent
+	}
+	if merged.Hints.Model == "" {
+		merged.Hints.Model = stored.Hints.Model
+	}
+	if merged.Hints.Platform == "" {
+		merged.Hints.Platform = stored.Hints.Platform
+	}
+	if merged.Hints.PlatformVersion == "" {
+		merged.Hints.PlatformVersion = stored.Hints.PlatformVersion
+	}
+	if merged.Hints.Form == "" {
+		merged.Hints.Form = stored.Hints.Form
+	}
+	return merged
 }
 
 // SendMfaCode 给当前 MFA 会话发送邮箱/短信验证码

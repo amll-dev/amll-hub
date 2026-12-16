@@ -13,6 +13,7 @@ import { queryKeys } from '@/lib/query';
 import { resolvedThemeAtom } from '@/atoms/theme';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useAuth } from '@/hooks/useAuth';
+import { UserHoverCard } from '@/components/user/UserHoverCard';
 import { AspectRatio } from '@/components/ui/aspect-ratio';
 
 const MONTH_ABBR = [
@@ -421,14 +422,16 @@ export function RecommendCard({
               <div className="mt-2.5 text-right text-[13px] font-light text-ink-2">
                 --来自{' '}
                 {submitterName ? (
-                  <Link
-                    to={`/user/${encodeURIComponent(submitterName)}`}
-                    className="text-inherit underline-offset-2 hover:text-primary hover:underline"
-                  >
-                    @{username}
-                  </Link>
+                  <UserHoverCard username={submitterName}>
+                    <Link
+                      to={`/user/${encodeURIComponent(submitterName)}`}
+                      className="text-inherit underline-offset-2 hover:text-primary hover:underline"
+                    >
+                      {username}
+                    </Link>
+                  </UserHoverCard>
                 ) : (
-                  <>@{username}</>
+                  <>{username}</>
                 )}{' '}
                 的评论
               </div>

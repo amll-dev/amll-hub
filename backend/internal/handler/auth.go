@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
+	"github.com/amll-dev/amll-hub/backend/internal/infrastructure/device"
 	"github.com/amll-dev/amll-hub/backend/internal/middleware"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 	"github.com/amll-dev/amll-hub/backend/internal/service"
@@ -39,6 +40,12 @@ func loginMeta(c *gin.Context) infrastructure.LoginMeta {
 		DeviceID:  c.GetHeader("X-Device-ID"),
 		ClientIP:  loginClientIP(c),
 		UserAgent: c.GetHeader("User-Agent"),
+		Hints: device.Hints{
+			Model:           c.GetHeader("X-Device-Model"),
+			Platform:        c.GetHeader("X-Device-Platform"),
+			PlatformVersion: c.GetHeader("X-Device-Platform-Version"),
+			Form:            c.GetHeader("X-Device-Form"),
+		},
 	}
 }
 
@@ -575,6 +582,42 @@ func (h *AuthHandler) RevokeSessions(c *gin.Context) {
 		return
 	}
 	pkg.OKWithMsg(c, nil, "已退出所有设备")
+}
+
+// ListLoginDevices 账号安全：当前用户登录过的设备列表（本机按 X-Device-ID 匹配）
+func (h *AuthHandler) ListLoginDevices(c *gin.Context) {
+	userID := middleware.GetUserID(c)
+	if userID == "" {
+		pkg.Unauthorized(c)
+		return
+	}
+	devices, err := h.svc.ListLoginDevices(c.Request.Context(), userID, c.GetHeader("X-Device-ID"))
+	if err != nil {
+		logrus.WithError(err).Warn("list login devices failed")
+		pkg.InternalError(c, "获取登录设备失败，请稍后重试")
+		return
+	}
+	pkg.OK(c, gin.H{"items": devices})
+}
+
+// RevokeLoginDevice 账号安全：单独下线指定设备（该设备已签发的 token 立即失效）
+func (h *AuthHandler) RevokeLoginDevice(c *gin.Context) {
+	userID := middleware.GetUserID(c)
+	if userID == "" {
+		pkg.Unauthorized(c)
+		return
+	}
+	deviceID := strings.TrimSpace(c.Param("deviceId"))
+	if deviceID == "" || len(deviceID) > 128 {
+		pkg.BadRequest(c, "设备标识无效")
+		return
+	}
+	if err := h.svc.RevokeLoginDevice(c.Request.Context(), userID, deviceID); err != nil {
+		logrus.WithError(err).Warn("revoke login device failed")
+		pkg.InternalError(c, "下线设备失败，请稍后重试")
+		return
+	}
+	pkg.OKWithMsg(c, nil, "已将该设备下线")
 }
 
 func (h *AuthHandler) UploadAvatar(c *gin.Context) {

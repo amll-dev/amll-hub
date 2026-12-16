@@ -1175,10 +1175,21 @@ export function AuthDialog() {
                         </span>
                       </div>
                       <div className="flex items-center justify-center gap-6">
-                        {/* GitHub 登录：整页跳转到后端 OAuth 授权入口 */}
+                        {/* GitHub 登录：先取授权地址（带上设备头）再整页跳转；失败退回无设备信息的直跳 */}
                         <a
                           href={api.githubLoginURL()}
-                          onClick={() => handleClose()}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            handleClose();
+                            void api
+                              .githubLoginStartURL()
+                              .then((url) => {
+                                window.location.href = url;
+                              })
+                              .catch(() => {
+                                window.location.href = api.githubLoginURL();
+                              });
+                          }}
                           className="flex flex-col items-center gap-1 text-ink-3 transition-colors hover:text-primary"
                         >
                           <Github className="h-6 w-6" />

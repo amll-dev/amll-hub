@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, ListMusic } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { formatRelativeTime } from '@/lib/format';
 import type { LyricPlaceholder } from '@/lib/types';
 import { placeholderDisplayStatus, placeholderOwnerIdentity } from './shared';
@@ -71,8 +72,15 @@ export function PlaceholderCard({
       {!compact && (
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
           <div className="flex min-w-0 items-center gap-2">
-            <UserAvatar avatar={owner.avatar} name={owner.name} size={20} />
-            <span className="truncate text-xs text-ink-3">{owner.name}</span>
+            <UserAvatar
+              avatar={owner.avatar}
+              name={owner.name}
+              size={20}
+              username={placeholder.ownerName}
+            />
+            <span className="min-w-0 truncate text-xs text-ink-3">
+              <UserDisplayName displayName={owner.name} username={placeholder.ownerName} />
+            </span>
             <span className="text-xs text-ink-3">
               · {formatRelativeTime(placeholder.createdAt)}
             </span>

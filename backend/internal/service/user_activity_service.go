@@ -117,9 +117,10 @@ func (s *UserActivityService) GetActivity(ctx context.Context, username string, 
 	return s.getActivity(ctx, username, year, activitySelf)
 }
 
-// GetPublicActivity 访客视角的活动统计：全部投稿（不限审核状态），不含审核行为。
+// GetPublicActivity 公开主页活动统计：与个人中心保持同一口径，
+// 统计投稿（不限审核状态）与审核行为，贡献墙展示完整数据。
 func (s *UserActivityService) GetPublicActivity(ctx context.Context, username string, year int) (*UserActivity, error) {
-	return s.getActivity(ctx, username, year, activityPublic)
+	return s.getActivity(ctx, username, year, activitySelf)
 }
 
 func (s *UserActivityService) getActivity(ctx context.Context, username string, year int, scope activityScope) (*UserActivity, error) {

@@ -186,6 +186,19 @@ export interface UserSearchItem {
   bio: string;
   approvedCount: number;
   createdTime?: string;
+  isAdmin?: boolean;
+  isReviewer?: boolean;
+}
+
+/** 用户公开身份标识（管理员 / 审核员） */
+export interface UserRoleFlags {
+  isAdmin: boolean;
+  isReviewer: boolean;
+}
+
+/** GET /api/v1/users/roles?names=a,b */
+export interface UserRolesResult {
+  roles: Record<string, UserRoleFlags>;
 }
 
 export interface UserSearchResult {
@@ -210,6 +223,8 @@ export interface SearchHit {
   lyricSnippet?: string;
   ttmlAuthorGithub?: string;
   ttmlAuthorGithubLogin?: string;
+  /** GitHub 已绑定站内账号时解析出的站点用户名 */
+  ttmlAuthorUsername?: string;
 }
 
 export interface SearchResult {
@@ -1177,6 +1192,17 @@ export interface PublicUserProfile {
   isSelf: boolean;
   /** 访客只有 approved；本人含全部状态 */
   stats: Partial<Record<SubmissionStatus, number>>;
+  /** 公开身份：管理员 / 审核员（用于蓝闪电与身份标识展示） */
+  isAdmin?: boolean;
+  isReviewer?: boolean;
+  /** 已绑定 GitHub 账号时返回，用于展示 GitHub 投稿歌词 */
+  githubLogin?: string;
+}
+
+/** GET /api/v1/users/:name/github-lyrics */
+export interface GithubLyricList {
+  total: number;
+  items: SearchHit[];
 }
 
 /** 公开主页的投稿列表项（后端裁剪过，不含评审信息） */
@@ -1232,6 +1258,19 @@ export interface PublicFeedItem {
   slug?: string;
   status: string;
   createdAt: string;
+  updatedAt?: string;
+  /** 以下仅歌词投稿且曲库中存在对应歌曲时返回 */
+  rawLyricFile?: string;
+  musicNames?: string[];
+  artists?: string[];
+  albums?: string[];
+  platformIds?: Record<string, string[]>;
+  wordCount?: number;
+  lineCount?: number;
+  commitTimestamp?: number | null;
+  ttmlAuthorGithub?: string;
+  ttmlAuthorGithubLogin?: string;
+  ttmlAuthorUsername?: string;
 }
 
 export interface PublicFeedList {

@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	logrus "github.com/sirupsen/logrus"
 
+	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 )
 
@@ -39,6 +40,9 @@ type QRTicketState struct {
 	UserID string       `json:"userId,omitempty"` // 扫码并确认的用户
 	Token  string       `json:"token,omitempty"`  // confirmed 时下发给网页端的 JWT
 	User   *UserProfile `json:"user,omitempty"`
+	// Meta 申请票据的网页端信息（设备标识 / UA / Hints）。
+	// 扫码确认后 token 是发给网页端用的，所以设备归属记申请方，不是扫码的手机。
+	Meta infrastructure.LoginMeta `json:"meta,omitempty"`
 }
 
 // QRTicketCreateResult 创建票据的返回
@@ -57,13 +61,13 @@ type QRTicketStatusResult struct {
 
 // CreateQRTicket 生成一个扫码登录票据。
 // 二维码内容是 deep link（amllhub://qrlogin?ticket=xxx），App 扫码后直接唤起并确认。
-func (s *AuthService) CreateQRTicket(ctx context.Context) (*QRTicketCreateResult, error) {
+func (s *AuthService) CreateQRTicket(ctx context.Context, meta infrastructure.LoginMeta) (*QRTicketCreateResult, error) {
 	ticket, err := randomTicket()
 	if err != nil {
 		return nil, err
 	}
 
-	state := &QRTicketState{Status: QRStatusPending}
+	state := &QRTicketState{Status: QRStatusPending, Meta: meta}
 	payload, err := json.Marshal(state)
 	if err != nil {
 		return nil, err
@@ -185,9 +189,15 @@ func (s *AuthService) ConfirmQRTicket(ctx context.Context, ticket, userID string
 		Email:       user.Email,
 		Avatar:      user.Avatar,
 		Ver:         s.currentSessionVersion(ctx, userID),
+		Dev:         state.Meta.DeviceID,
 	}, s.jwtSecret, s.jwtTTL)
 	if err != nil {
 		return fmt.Errorf("签发 token 失败: %w", err)
+	}
+
+	// 扫码登录同样记入设备列表并参与新设备/异地判定
+	if s.loginRisk != nil {
+		s.notifySecurityNotices(ctx, userID, s.loginRisk.Evaluate(ctx, userID, state.Meta))
 	}
 
 	profile := toUserProfile(user)

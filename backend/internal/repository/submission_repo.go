@@ -355,6 +355,37 @@ func (r *SubmissionRepo) List(ctx context.Context, q ListQuery) (*ListResult, er
 	return &ListResult{Total: total, Items: items}, nil
 }
 
+// SubmittedFileNames 返回给定文件名中已存在于站内投稿记录（含 GitHub 迁移创建的投稿）的文件名集合。
+//
+// 审核通过的投稿会被推送到 GitHub 仓库并进入曲库，GitHub 迁移也会在站内创建投稿记录，
+// 这些文件已经作为站内投稿展示，不应在「GitHub 投稿」列表里重复出现。
+func (r *SubmissionRepo) SubmittedFileNames(
+	ctx context.Context, files []string,
+) (map[string]struct{}, error) {
+	out := make(map[string]struct{})
+	if len(files) == 0 {
+		return out, nil
+	}
+	type fileRow struct {
+		FileName string `gorm:"column:file_name"`
+	}
+	var rows []fileRow
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT DISTINCT t.file_name
+		  FROM (
+			SELECT s.file_name FROM submissions s WHERE s.file_name IN ?
+			UNION
+			SELECT v.file_name FROM submission_file_versions v WHERE v.file_name IN ?
+		  ) t`, files, files).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.FileName] = struct{}{}
+	}
+	return out, nil
+}
+
 // CountApprovedBySubmitters 批量统计一批用户的已通过投稿数，返回 submitter → count
 func (r *SubmissionRepo) CountApprovedBySubmitters(ctx context.Context, submitters []string) (map[string]int64, error) {
 	out := make(map[string]int64, len(submitters))

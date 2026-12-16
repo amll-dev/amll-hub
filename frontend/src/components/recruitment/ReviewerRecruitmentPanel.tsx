@@ -15,6 +15,7 @@ import { langText } from '@/components/submission/status';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 
 export function ReviewerRecruitmentPanel() {
   const [creating, setCreating] = useState(false);
@@ -114,12 +115,15 @@ export function ReviewerRecruitmentPanel() {
                           name={member.displayName || member.username}
                           avatar={member.avatar}
                           size={40}
+                          username={member.username}
                         />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-foreground">
-                            {member.displayName || member.username}
+                            <UserDisplayName
+                              displayName={member.displayName}
+                              username={member.username}
+                            />
                           </p>
-                          <p className="mt-1 truncate text-xs text-ink-3">@{member.username}</p>
                         </div>
                       </li>
                     ))}

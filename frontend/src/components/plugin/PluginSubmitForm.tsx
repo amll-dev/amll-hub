@@ -63,7 +63,7 @@ export function PluginSubmitForm({
   existingPlugin,
 }: {
   onSuccess: () => void;
-  /** 传入后为「更新插件」模式：沿用已有资料，只上传新版本 ZIP */
+  /** 传入后为「更新插件」模式：展示信息回填原有资料，可修改后随新版本一起提交 */
   existingPlugin?: ExistingPluginInfo;
 }) {
   const versionOnly = Boolean(existingPlugin);
@@ -90,10 +90,15 @@ export function PluginSubmitForm({
     null
   );
 
+  // 更新模式不复用「新投稿」草稿，避免两边互相覆盖
+  const saveDraft = (next: DraftState) => {
+    if (!versionOnly) setDraft(next);
+  };
+
   const updateForm = (patch: Partial<FormState>) => {
     const next = { ...form, ...patch };
     setForm(next);
-    setDraft({ ...next, tags });
+    saveDraft({ ...next, tags });
   };
 
   // TagInput 粘贴「流行,摇滚」时会连续调用 onAdd，此刻组件还没重渲染、props.tags 是旧值，
@@ -106,14 +111,14 @@ export function PluginSubmitForm({
     const next = [...tagsRef.current, tag];
     tagsRef.current = next;
     setTags(next);
-    setDraft({ ...form, tags: next });
+    saveDraft({ ...form, tags: next });
   };
 
   const removeTag = (tag: string) => {
     const next = tagsRef.current.filter((t) => t !== tag);
     tagsRef.current = next;
     setTags(next);
-    setDraft({ ...form, tags: next });
+    saveDraft({ ...form, tags: next });
   };
 
   const buildForm = (targetFile?: File | null, omitFile = false) => {
@@ -210,8 +215,21 @@ export function PluginSubmitForm({
   const reset = () => {
     setFile(null);
     setValidatedSha('');
-    setForm(emptyForm);
-    setTags([]);
+    if (existingPlugin) {
+      // 更新模式：重置回插件原有资料
+      setForm({
+        summary: existingPlugin.summary,
+        descriptionMd: existingPlugin.descriptionMd,
+        repoUrl: existingPlugin.repoUrl,
+        license: existingPlugin.license,
+      });
+      tagsRef.current = existingPlugin.tags;
+      setTags(existingPlugin.tags);
+    } else {
+      setForm(emptyForm);
+      setTags([]);
+      clearDraft();
+    }
     setIssues([]);
     setManifest(null);
     setKind('');
@@ -219,7 +237,6 @@ export function PluginSubmitForm({
     setIconPreview('');
     setSubmitMsg(null);
     validateMutation.reset();
-    clearDraft();
   };
 
   const busy = validateMutation.isPending || submitMutation.isPending;
@@ -372,62 +389,58 @@ export function PluginSubmitForm({
         )}
       </motion.div>
 
-      {formReady && (
+      {(formReady || versionOnly) && (
         <>
-          {/* 展示信息 */}
-          {!versionOnly && (
-            <>
-              <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-sm sm:col-span-2">
-                  <span className="text-ink-2">简介</span>
-                  <Input
-                    value={form.summary}
-                    maxLength={512}
-                    placeholder="一句话介绍这个插件"
-                    onChange={(e) => updateForm({ summary: e.target.value })}
-                  />
-                </label>
-                <label className="grid gap-1.5 text-sm sm:col-span-2">
-                  <span className="text-ink-2">详情（Markdown）</span>
-                  <Textarea
-                    rows={7}
-                    value={form.descriptionMd}
-                    placeholder="详细说明功能、使用方式、注意事项"
-                    onChange={(e) => updateForm({ descriptionMd: e.target.value })}
-                  />
-                </label>
-                <label className="grid gap-1.5 text-sm">
-                  <span className="text-ink-2">仓库地址</span>
-                  <Input
-                    value={form.repoUrl}
-                    placeholder="https://github.com/..."
-                    onChange={(e) => updateForm({ repoUrl: e.target.value })}
-                  />
-                </label>
-                <label className="grid gap-1.5 text-sm">
-                  <span className="text-ink-2">许可证</span>
-                  <Input
-                    value={form.license}
-                    maxLength={128}
-                    placeholder="MIT / Apache-2.0"
-                    onChange={(e) => updateForm({ license: e.target.value })}
-                  />
-                </label>
-              </motion.div>
+          {/* 展示信息（更新模式回填已有资料，可直接修改或提交） */}
+          <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1.5 text-sm sm:col-span-2">
+              <span className="text-ink-2">简介</span>
+              <Input
+                value={form.summary}
+                maxLength={512}
+                placeholder="一句话介绍这个插件"
+                onChange={(e) => updateForm({ summary: e.target.value })}
+              />
+            </label>
+            <label className="grid gap-1.5 text-sm sm:col-span-2">
+              <span className="text-ink-2">详情（Markdown）</span>
+              <Textarea
+                rows={7}
+                value={form.descriptionMd}
+                placeholder="详细说明功能、使用方式、注意事项"
+                onChange={(e) => updateForm({ descriptionMd: e.target.value })}
+              />
+            </label>
+            <label className="grid gap-1.5 text-sm">
+              <span className="text-ink-2">仓库地址</span>
+              <Input
+                value={form.repoUrl}
+                placeholder="https://github.com/..."
+                onChange={(e) => updateForm({ repoUrl: e.target.value })}
+              />
+            </label>
+            <label className="grid gap-1.5 text-sm">
+              <span className="text-ink-2">许可证</span>
+              <Input
+                value={form.license}
+                maxLength={128}
+                placeholder="MIT / Apache-2.0"
+                onChange={(e) => updateForm({ license: e.target.value })}
+              />
+            </label>
+          </motion.div>
 
-              {/* 标签 */}
-              <motion.div variants={fadeUp}>
-                <label className="mb-1.5 block text-sm font-medium text-ink-2">标签（可选）</label>
-                <TagInput
-                  tags={tags}
-                  onAdd={addTag}
-                  onRemove={removeTag}
-                  maxTags={12}
-                  hint="最多 12 个标签，每个标签最长 32 个字符"
-                />
-              </motion.div>
-            </>
-          )}
+          {/* 标签 */}
+          <motion.div variants={fadeUp}>
+            <label className="mb-1.5 block text-sm font-medium text-ink-2">标签（可选）</label>
+            <TagInput
+              tags={tags}
+              onAdd={addTag}
+              onRemove={removeTag}
+              maxTags={12}
+              hint="最多 12 个标签，每个标签最长 32 个字符"
+            />
+          </motion.div>
         </>
       )}
 

@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { Pencil } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { AvatarLightningBadge, isStaffRole } from '@/components/user/UserIdentityBadge';
 import { cn } from '@/lib/utils';
 import type { PublicUserProfile } from '@/lib/types';
 
@@ -40,15 +41,30 @@ export function UserHeader({
   return (
     <div ref={anchorRef} className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex min-w-0 items-end gap-4">
-        <Avatar
-          className={cn(
-            'h-16 w-16 shrink-0 ring-4 sm:h-20 sm:w-20',
-            overlayText ? 'ring-white/80' : 'ring-background'
+        <div className="relative shrink-0">
+          <Avatar
+            className={cn(
+              'h-16 w-16 shrink-0 ring-4 sm:h-20 sm:w-20',
+              overlayText ? 'ring-white/80' : 'ring-background'
+            )}
+          >
+            {profile.avatar && <AvatarImage src={profile.avatar} alt="" />}
+            <AvatarFallback className="text-xl">{initial}</AvatarFallback>
+          </Avatar>
+          {isStaffRole(profile) && (
+            <AvatarLightningBadge
+              label={
+                profile.isAdmin && profile.isReviewer
+                  ? '管理员 · 审核员'
+                  : profile.isAdmin
+                    ? '管理员'
+                    : '审核员'
+              }
+              className={overlayText ? 'ring-white/80' : undefined}
+              size={16}
+            />
           )}
-        >
-          {profile.avatar && <AvatarImage src={profile.avatar} alt="" />}
-          <AvatarFallback className="text-xl">{initial}</AvatarFallback>
-        </Avatar>
+        </div>
 
         <div className={cn('min-w-0', shadowClass)}>
           <h1 className={cn('truncate text-lg font-bold tracking-tight', nameClass)}>

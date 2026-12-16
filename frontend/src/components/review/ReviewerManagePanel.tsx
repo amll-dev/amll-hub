@@ -28,6 +28,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import type { ReviewerListResult } from '@/lib/types';
 
 /** 审核员管理面板 */
@@ -170,14 +171,12 @@ export function ReviewerManagePanel() {
                         avatar={item.avatar}
                         name={item.displayName || item.name}
                         size={32}
+                        username={item.name}
                       />
                       <div className="min-w-0">
                         <p className="truncate font-medium text-foreground">
-                          {item.displayName || item.name}
+                          <UserDisplayName displayName={item.displayName} username={item.name} />
                         </p>
-                        {item.displayName && (
-                          <p className="truncate text-xs text-ink-3">@{item.name}</p>
-                        )}
                       </div>
                       {item.name === user.name && (
                         <Badge variant="secondary" className="shrink-0">
