@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -103,7 +104,22 @@ type UserProfileService struct {
 	reviewerCache *middleware.ReviewerCache
 	adminCache    *middleware.AdminCache
 	org           string
+
+	githubLyricsMu      sync.Mutex
+	githubLyricsCache   map[string]githubLyricsCacheEntry
+	githubLyricsLoading map[string]chan struct{}
 }
+
+type githubLyricsCacheEntry struct {
+	hits      []SearchHitResult
+	total     int64
+	expiresAt time.Time
+}
+
+const (
+	githubLyricsCacheTTL = 5 * time.Minute
+	githubLyricsMaxItems = 128
+)
 
 // NewUserProfileService 创建服务
 func NewUserProfileService(
@@ -118,15 +134,17 @@ func NewUserProfileService(
 	org string,
 ) *UserProfileService {
 	return &UserProfileService{
-		profiles:      profiles,
-		subs:          subs,
-		files:         files,
-		casdoor:       casdoor,
-		bindings:      bindings,
-		search:        search,
-		reviewerCache: reviewerCache,
-		adminCache:    adminCache,
-		org:           org,
+		profiles:            profiles,
+		subs:                subs,
+		files:               files,
+		casdoor:             casdoor,
+		bindings:            bindings,
+		search:              search,
+		reviewerCache:       reviewerCache,
+		adminCache:          adminCache,
+		org:                 org,
+		githubLyricsCache:   make(map[string]githubLyricsCacheEntry),
+		githubLyricsLoading: make(map[string]chan struct{}),
 	}
 }
 
@@ -230,6 +248,90 @@ func (s *UserProfileService) ListGithubLyrics(
 	// 拉取该作者的全部命中后再剔除站内投稿：
 	// 站内投稿（含 GitHub 迁移创建的投稿）已经出现在投稿列表里，
 	// 即使对应文件在 GitHub 仓库/曲库中，也不应再算作「GitHub 投稿」。
+	// 过滤后的完整结果按 GitHub 绑定缓存 5 分钟，分页请求直接复用，避免每次全量扫描。
+	all, total, err := s.cachedGithubLyrics(ctx, binding)
+	if err != nil {
+		return nil, err
+	}
+
+	start := (page - 1) * limit
+	if start > len(all) {
+		start = len(all)
+	}
+	end := start + limit
+	if end > len(all) {
+		end = len(all)
+	}
+	items := make([]SearchHitResult, end-start)
+	copy(items, all[start:end])
+	if len(items) > 0 {
+		// 只解析当前页命中的站内作者用户名
+		s.search.ResolveAuthorUsernames(ctx, items)
+	}
+	return &GithubLyricList{Total: total, Items: items}, nil
+}
+
+// cachedGithubLyrics 返回按 GitHub 绑定缓存后的完整过滤结果（含单飞加载，避免并发重复扫描）。
+func (s *UserProfileService) cachedGithubLyrics(
+	ctx context.Context, binding *model.UserGithubBinding,
+) ([]SearchHitResult, int64, error) {
+	key := fmt.Sprintf("%d:%s", binding.GithubID, strings.ToLower(strings.TrimSpace(binding.GithubLogin)))
+	for {
+		s.githubLyricsMu.Lock()
+		if entry, ok := s.githubLyricsCache[key]; ok && time.Now().Before(entry.expiresAt) {
+			s.githubLyricsMu.Unlock()
+			return entry.hits, entry.total, nil
+		}
+		if wait, ok := s.githubLyricsLoading[key]; ok {
+			s.githubLyricsMu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
+			}
+		}
+		wait := make(chan struct{})
+		s.githubLyricsLoading[key] = wait
+		s.githubLyricsMu.Unlock()
+
+		hits, total, err := s.loadGithubLyrics(ctx, binding)
+
+		s.githubLyricsMu.Lock()
+		if err == nil {
+			if len(s.githubLyricsCache) >= githubLyricsMaxItems {
+				now := time.Now()
+				for k, entry := range s.githubLyricsCache {
+					if !now.Before(entry.expiresAt) {
+						delete(s.githubLyricsCache, k)
+					}
+				}
+				if len(s.githubLyricsCache) >= githubLyricsMaxItems {
+					for k := range s.githubLyricsCache {
+						delete(s.githubLyricsCache, k)
+						break
+					}
+				}
+			}
+			s.githubLyricsCache[key] = githubLyricsCacheEntry{
+				hits:      hits,
+				total:     total,
+				expiresAt: time.Now().Add(githubLyricsCacheTTL),
+			}
+		}
+		if s.githubLyricsLoading[key] == wait {
+			delete(s.githubLyricsLoading, key)
+			close(wait)
+		}
+		s.githubLyricsMu.Unlock()
+		return hits, total, err
+	}
+}
+
+// loadGithubLyrics 从 Meilisearch 取全该作者的命中并剔除已有站内投稿记录的文件。
+func (s *UserProfileService) loadGithubLyrics(
+	ctx context.Context, binding *model.UserGithubBinding,
+) ([]SearchHitResult, int64, error) {
 	// 单次 Meilisearch 查询上限 100，这里分页取全（最多 1000 条，与搜索索引上限一致）。
 	const fetchChunk = 100
 	const maxFetch = 1000
@@ -240,7 +342,7 @@ func (s *UserProfileService) ListGithubLyrics(
 			ctx, binding.GithubLogin, binding.GithubID, fetchChunk, offset,
 		)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		rawTotal = res.TotalHits
 		all = append(all, res.Hits...)
@@ -273,21 +375,7 @@ func (s *UserProfileService) ListGithubLyrics(
 		}
 		filtered = append(filtered, all[i])
 	}
-
-	total := int64(len(filtered))
-	start := (page - 1) * limit
-	if start > len(filtered) {
-		start = len(filtered)
-	}
-	end := start + limit
-	if end > len(filtered) {
-		end = len(filtered)
-	}
-	items := filtered[start:end]
-	if items == nil {
-		items = []SearchHitResult{}
-	}
-	return &GithubLyricList{Total: total, Items: items}, nil
+	return filtered, int64(len(filtered)), nil
 }
 
 // ListPublicSubmissions 查询某用户的投稿列表。

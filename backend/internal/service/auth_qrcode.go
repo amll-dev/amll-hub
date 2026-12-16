@@ -136,8 +136,11 @@ func (s *AuthService) MarkQRTicketScanned(ctx context.Context, ticket, userID st
 		return ErrQRTicketAlreadyScanned
 	}
 
-	next := &QRTicketState{Status: QRStatusScanned, UserID: userID}
-	payload, err := json.Marshal(next)
+	// 原地更新状态，保留客户端申请票据时记录的 Meta（设备/IP/UA/Hints），
+	// 否则确认登录时签出的 token 会丢失 Dev，设备列表与异地判定全部失效。
+	state.Status = QRStatusScanned
+	state.UserID = userID
+	payload, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
@@ -206,6 +209,7 @@ func (s *AuthService) ConfirmQRTicket(ctx context.Context, ticket, userID string
 		UserID: userID,
 		Token:  token,
 		User:   &profile,
+		Meta:   state.Meta,
 	}
 	payload, err := json.Marshal(next)
 	if err != nil {
