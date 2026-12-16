@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAtom } from 'jotai';
 import {
@@ -40,29 +40,36 @@ import type { ReactNode } from 'react';
 import { PageContainer } from '@/components/PageContainer';
 import { ImageCropDialog } from '@/components/shared/ImageCropDialog';
 
-/** 注册表单 schema：字段必填 + 密码长度 + 两次密码一致 */
-const registerSchema = z
-  .object({
-    username: z.string().trim().min(1, '请输入用户名'),
-    displayName: z.string().trim().min(1, '请输入昵称'),
-    password: z
-      .string()
-      .min(8, '密码长度必须至少为 8 个字符')
-      .refine(
-        (v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v),
-        '密码必须包含至少一个大写字母、一个小写字母和一个数字'
-      ),
-    confirmPassword: z.string().min(1, '请再次输入密码'),
-    phone: z.string().trim().min(1, '请输入手机号'),
-    phoneCode: z.string().trim().min(1, '请输入手机验证码'),
-    email: z.string().trim().min(1, '请输入邮箱').email('邮箱格式不正确'),
-    emailCode: z.string().trim().min(1, '请输入邮箱验证码'),
-  })
-  .refine((d) => d.password === d.confirmPassword, {
-    message: '两次输入的密码不一致',
-    path: ['confirmPassword'],
-  });
-type RegisterValues = z.infer<typeof registerSchema>;
+/** 注册表单 schema：字段必填 + 密码长度 + 两次密码一致；一键注册时手机号已验证，免手机验证码 */
+const makeRegisterSchema = (oneClickMode: boolean) =>
+  z
+    .object({
+      username: z.string().trim().min(1, '请输入用户名'),
+      displayName: z.string().trim().min(1, '请输入昵称'),
+      password: z
+        .string()
+        .min(8, '密码长度必须至少为 8 个字符')
+        .refine(
+          (v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v),
+          '密码必须包含至少一个大写字母、一个小写字母和一个数字'
+        ),
+      confirmPassword: z.string().min(1, '请再次输入密码'),
+      phone: z.string().trim().min(1, '请输入手机号'),
+      phoneCode: oneClickMode ? z.string() : z.string().trim().min(1, '请输入手机验证码'),
+      email: z.string().trim().min(1, '请输入邮箱').email('邮箱格式不正确'),
+      emailCode: z.string().trim().min(1, '请输入邮箱验证码'),
+    })
+    .refine((d) => d.password === d.confirmPassword, {
+      message: '两次输入的密码不一致',
+      path: ['confirmPassword'],
+    });
+type RegisterValues = z.infer<ReturnType<typeof makeRegisterSchema>>;
+
+/** 一键登录跳转注册页时携带的注册状态 */
+interface OneClickSignupState {
+  ticket: string;
+  phone: string;
+}
 
 /** 表单输入框统一样式（在 Input 基础上加表单高度） */
 const fieldClass = 'h-11 bg-card px-4';
@@ -72,7 +79,18 @@ const codeLabelClass = 'mb-2 block text-sm font-normal text-ink-2';
 
 export function Register() {
   const navigate = useNavigate();
-  const { login, openLogin } = useAuth();
+  const location = useLocation();
+  const { login, openLogin, loginRedirect, clearLoginRedirect } = useAuth();
+  // 一键登录命中未注册手机号后跳来本页：携带一次性注册票据与已验证手机号
+  const oneClickSignup = useMemo<OneClickSignupState | null>(() => {
+    const state = location.state as { oneClickSignup?: unknown } | null;
+    const raw = state?.oneClickSignup;
+    if (!raw || typeof raw !== 'object') return null;
+    const { ticket, phone } = raw as { ticket?: unknown; phone?: unknown };
+    if (typeof ticket !== 'string' || !ticket.trim()) return null;
+    return { ticket, phone: typeof phone === 'string' ? phone : '' };
+  }, [location.state]);
+  const oneClickMode = oneClickSignup !== null;
   // 来自 GitHub 绑定流程的凭证（/register#token=<uuid>，放在 fragment 中避免入日志）
   const bindToken = useMemo(() => {
     const hash = window.location.hash.replace(/^#/, '');
@@ -103,6 +121,7 @@ export function Register() {
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
   const [avatarProcessing, setAvatarProcessing] = useState(false);
 
+  const registerSchema = useMemo(() => makeRegisterSchema(oneClickMode), [oneClickMode]);
   const form = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
@@ -110,12 +129,18 @@ export function Register() {
       displayName: '',
       password: '',
       confirmPassword: '',
-      phone: '',
+      phone: oneClickSignup?.phone ?? '',
       phoneCode: '',
       email: '',
       emailCode: '',
     },
   });
+
+  // 一键注册：手机号以已验证号码为准，同步写回表单（并保持只读）
+  useEffect(() => {
+    if (!oneClickSignup) return;
+    form.setValue('phone', oneClickSignup.phone);
+  }, [oneClickSignup, form]);
   const password = form.watch('password');
   const confirmPassword = form.watch('confirmPassword');
   const phone = form.watch('phone');
@@ -324,10 +349,11 @@ export function Register() {
         username: vars.username,
         password: vars.password,
         phone: vars.phone,
-        code: vars.phoneCode,
+        code: oneClickMode ? '' : vars.phoneCode,
         email: vars.email,
         emailCode: vars.emailCode,
         displayName: vars.displayName,
+        ...(oneClickSignup ? { oneClickTicket: oneClickSignup.ticket } : {}),
       });
       try {
         return await api.login(vars.username, vars.password);
@@ -370,6 +396,11 @@ export function Register() {
           toast.error(`GitHub 绑定未完成：${msg}`);
           navigate('/profile/migration');
         }
+        return;
+      }
+      if (loginRedirect) {
+        navigate(loginRedirect);
+        clearLoginRedirect();
         return;
       }
       navigate('/profile');
@@ -423,6 +454,13 @@ export function Register() {
                 <p className="truncate text-xs text-ink-3">{bindInfo.githubEmail}</p>
               )}
             </div>
+          </div>
+        )}
+
+        {oneClickSignup && (
+          <div className="mb-6 rounded-lg border border-line bg-primary-soft px-4 py-3 text-sm text-ink-2">
+            <span className="font-medium text-primary">{oneClickSignup.phone}</span>{' '}
+            已通过本机号码验证，注册时无需重新验证手机号。
           </div>
         )}
 
@@ -517,36 +555,59 @@ export function Register() {
               />
             </div>
 
-            {/* 手机号 + 手机验证码 */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormFieldPhone
+            {/* 手机号 + 手机验证码（一键登录注册时手机号已验证，只读展示并免验证码） */}
+            {oneClickSignup ? (
+              <FormField
                 control={form.control}
                 name="phone"
-                label="手机号"
-                fieldClass={fieldClass}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-sm font-normal text-ink-2">手机号</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        type="text"
+                        readOnly
+                        aria-readonly="true"
+                        className={`${fieldClass} cursor-not-allowed bg-surface-2 text-ink-2`}
+                      />
+                    </FormControl>
+                    <p className="mt-1.5 text-xs text-ink-3">已通过本机号码验证，无需重新验证</p>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-              <div>
-                <label className={codeLabelClass}>手机验证码</label>
-                <div className="flex gap-2">
-                  <FormFields
-                    control={form.control}
-                    name="phoneCode"
-                    placeholder="短信验证码"
-                    inputMode="numeric"
-                    fieldClass={`${fieldClass} flex-1`}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={phoneCountdown.running || sendingPhoneCode || !phone.trim()}
-                    onClick={() => handleSendCode('phone')}
-                    className="h-11 shrink-0 px-4 font-medium"
-                  >
-                    {phoneBtnLabel}
-                  </Button>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <FormFieldPhone
+                  control={form.control}
+                  name="phone"
+                  label="手机号"
+                  fieldClass={fieldClass}
+                />
+                <div>
+                  <label className={codeLabelClass}>手机验证码</label>
+                  <div className="flex gap-2">
+                    <FormFields
+                      control={form.control}
+                      name="phoneCode"
+                      placeholder="短信验证码"
+                      inputMode="numeric"
+                      fieldClass={`${fieldClass} flex-1`}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={phoneCountdown.running || sendingPhoneCode || !phone.trim()}
+                      onClick={() => handleSendCode('phone')}
+                      className="h-11 shrink-0 px-4 font-medium"
+                    >
+                      {phoneBtnLabel}
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* 邮箱 + 邮箱验证码 */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

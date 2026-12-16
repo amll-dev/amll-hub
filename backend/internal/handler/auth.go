@@ -209,7 +209,14 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		pkg.BadRequest(c, "参数错误")
 		return
 	}
-	if req.Username == "" || req.Password == "" || req.Phone == "" || req.Code == "" || req.Email == "" || req.EmailCode == "" || req.DisplayName == "" {
+	oneClickTicket := strings.TrimSpace(req.OneClickTicket)
+	if oneClickTicket != "" {
+		// 一键注册：手机号已通过运营商校验，手机验证码可省略
+		if req.Username == "" || req.Password == "" || req.Email == "" || req.EmailCode == "" || req.DisplayName == "" {
+			pkg.BadRequest(c, "用户名、昵称、密码、邮箱、邮箱验证码必填")
+			return
+		}
+	} else if req.Username == "" || req.Password == "" || req.Phone == "" || req.Code == "" || req.Email == "" || req.EmailCode == "" || req.DisplayName == "" {
 		pkg.BadRequest(c, "用户名、昵称、密码、手机号、手机验证码、邮箱、邮箱验证码必填")
 		return
 	}
@@ -217,9 +224,27 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), longTimeout)
 	defer cancel()
 
+	if oneClickTicket != "" {
+		payload, err := h.oneClick.ResolveSignupTicket(ctx, oneClickTicket)
+		if err != nil {
+			writeAuthErr(c, err)
+			return
+		}
+		// 手机号以票据中已验证号码为准，不接受客户端篡改
+		req.Phone = payload.Phone
+		req.Code = ""
+		req.CasdoorSignupToken = payload.CasdoorSignupToken
+		req.OneClickTicket = ""
+	}
+
 	if err := h.svc.Register(ctx, req); err != nil {
 		writeAuthErr(c, err)
 		return
+	}
+	if oneClickTicket != "" {
+		if err := h.oneClick.ConsumeSignupTicket(ctx, oneClickTicket); err != nil {
+			logrus.WithError(err).Warn("consume one-click signup ticket failed")
+		}
 	}
 	pkg.OKWithMsg(c, nil, "注册成功")
 }
@@ -662,7 +687,18 @@ func (h *AuthHandler) UploadAvatar(c *gin.Context) {
 
 // writeAuthErr 统一处理认证服务错误
 func writeAuthErr(c *gin.Context, err error) {
+	// 一键登录命中未注册手机号：附带注册票据与已验证手机号，供前端跳注册页免手机验证
+	var signupRequired *service.OneClickSignupRequired
+	if errors.As(err, &signupRequired) {
+		pkg.FailWithData(c, http.StatusUnauthorized, pkg.CodeOneClickUserNotFound, "该手机号尚未注册，请先完成注册", gin.H{
+			"signupTicket": signupRequired.SignupTicket,
+			"phone":        signupRequired.Phone,
+		})
+		return
+	}
 	switch {
+	case errors.Is(err, service.ErrOneClickSignupTicketInvalid):
+		pkg.Fail(c, http.StatusBadRequest, pkg.CodeOneClickSignupTicketInvalid, "注册凭证已失效，请重新使用一键登录")
 	case errors.Is(err, service.ErrAccountLocked):
 		pkg.Fail(c, http.StatusTooManyRequests, http.StatusTooManyRequests, "账户已锁定，请稍后再试")
 	case errors.Is(err, service.ErrInvalidCredentials):

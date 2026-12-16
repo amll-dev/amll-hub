@@ -933,6 +933,10 @@ type RegisterRequest struct {
 	Phone       string `json:"phone"`
 	Code        string `json:"code"`
 	DisplayName string `json:"displayName"`
+	// OneClickTicket 一键登录未注册手机号签发的注册票据（凭它免手机验证码）
+	OneClickTicket string `json:"oneClickTicket"`
+	// CasdoorSignupToken 由 handler 校验注册票据后注入，不接受客户端直接提交
+	CasdoorSignupToken string `json:"-"`
 }
 
 // validatePassword 本地密码强度校验：长度 8~128，且至少含一个大写字母、一个小写字母和一个数字。
@@ -964,13 +968,14 @@ func (s *AuthService) Register(ctx context.Context, req RegisterRequest) error {
 	}
 	phone := toE164(req.Phone)
 	if err := s.casdoor.Signup(ctx, infrastructure.SignupRequest{
-		Username:    req.Username,
-		Password:    req.Password,
-		Email:       req.Email,
-		EmailCode:   req.EmailCode,
-		Phone:       phone,
-		PhoneCode:   req.Code,
-		DisplayName: req.DisplayName,
+		Username:            req.Username,
+		Password:            req.Password,
+		Email:               req.Email,
+		EmailCode:           req.EmailCode,
+		Phone:               phone,
+		PhoneCode:           req.Code,
+		DisplayName:         req.DisplayName,
+		OneClickSignupToken: req.CasdoorSignupToken,
 	}); err != nil {
 		logrus.WithFields(logrus.Fields{"username": req.Username, "error": err}).Warn("casdoor signup failed")
 		norm := normalizeCasdoorErr(err)
