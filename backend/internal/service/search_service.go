@@ -116,6 +116,11 @@ func (s *SearchService) Search(ctx context.Context, req SearchRequest) (*SearchR
 	return res, nil
 }
 
+// ResolveAuthorUsernames 批量补齐命中项的站内作者用户名（供调用方在分页后只解析当前页）
+func (s *SearchService) ResolveAuthorUsernames(ctx context.Context, hits []SearchHitResult) {
+	s.resolveAuthorUsernames(ctx, hits)
+}
+
 // resolveAuthorUsernames 批量把命中的 GitHub login 解析为已绑定的站内用户名，
 // 供前端在搜索结果中把已绑定的 GitHub 用户名链到其站内主页。
 func (s *SearchService) resolveAuthorUsernames(ctx context.Context, hits []SearchHitResult) {
@@ -200,7 +205,6 @@ func (s *SearchService) SearchByGithubAuthor(
 	for _, raw := range resp.Hits {
 		hits = append(hits, convertHit(raw))
 	}
-	s.resolveAuthorUsernames(ctx, hits)
 	return &SearchResult{
 		Hits:             hits,
 		TotalHits:        resp.EstimatedTotalHits,
