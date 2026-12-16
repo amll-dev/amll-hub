@@ -2,8 +2,12 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +15,8 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
+	"github.com/amll-dev/amll-hub/backend/internal/infrastructure/device"
+	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 )
 
 const (
@@ -67,7 +73,6 @@ func (s *LoginRiskService) LocationEnabled() bool {
 	return s != nil && s.locationEnabled
 }
 
-func loginDeviceKey(userID string) string   { return "auth:devices:" + userID }
 func loginLocationKey(userID string) string { return "auth:locations:" + userID }
 
 // Evaluate 判断本次登录是否属于新设备/新地点，并把本次登录记录到 Redis。
@@ -98,7 +103,7 @@ func (s *LoginRiskService) Evaluate(ctx context.Context, userID string, meta inf
 		return nil
 	}
 
-	deviceKey := loginDeviceKey(userID)
+	deviceKey := pkg.LoginDevicesKey(userID)
 	locationKey := loginLocationKey(userID)
 
 	deviceCount, err := s.rdb.HLen(ctx, deviceKey).Result()
@@ -134,7 +139,7 @@ func (s *LoginRiskService) Evaluate(ctx context.Context, userID string, meta inf
 	}
 
 	now := time.Now()
-	deviceName := describeUserAgent(meta.UserAgent)
+	deviceName := device.Describe(meta.UserAgent, meta.Hints)
 
 	var notices []SecurityNotice
 	if !firstLogin {
@@ -159,9 +164,19 @@ func (s *LoginRiskService) Evaluate(ctx context.Context, userID string, meta inf
 	}
 
 	if deviceID != "" {
-		if err := s.rdb.HSet(ctx, deviceKey, deviceID, now.Unix()).Err(); err == nil {
-			_ = s.rdb.Expire(ctx, deviceKey, loginRiskTTL).Err()
+		// 设备记录存 JSON 详情，账号安全页直接读这份数据
+		if payload, err := json.Marshal(loginDeviceRecord{
+			Name:     deviceName,
+			IP:       ip,
+			Location: location,
+			LastSeen: now.Unix(),
+		}); err == nil {
+			if err := s.rdb.HSet(ctx, deviceKey, deviceID, payload).Err(); err == nil {
+				_ = s.rdb.Expire(ctx, deviceKey, loginRiskTTL).Err()
+			}
 		}
+		// 同一设备重新登录时解除此前的单独下线标记，否则新签发的 token 会被立刻拒掉
+		_ = s.rdb.HDel(ctx, pkg.RevokedDevicesKey(userID), deviceID).Err()
 	}
 	if location != "" {
 		if err := s.rdb.SAdd(ctx, locationKey, location).Err(); err == nil {
@@ -207,47 +222,103 @@ func normalizeClientIP(raw string) string {
 	return strings.Trim(raw, "[]")
 }
 
-// describeUserAgent 生成便于展示的设备名称，如 "Chrome / Windows"
-func describeUserAgent(ua string) string {
-	if ua == "" {
-		return "未知设备"
-	}
-	browser := ""
-	switch {
-	case strings.Contains(ua, "Edg/"):
-		browser = "Edge"
-	case strings.Contains(ua, "OPR/") || strings.Contains(ua, "Opera"):
-		browser = "Opera"
-	case strings.Contains(ua, "Firefox/"):
-		browser = "Firefox"
-	case strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Chromium"):
-		browser = "Chrome"
-	case strings.Contains(ua, "Safari/"):
-		browser = "Safari"
+// loginDeviceRecord 存进 Redis 的单台设备详情（auth:devices:{uid} 的 hash value）
+type loginDeviceRecord struct {
+	Name     string `json:"name"`
+	IP       string `json:"ip"`
+	Location string `json:"location"`
+	LastSeen int64  `json:"lastSeen"`
+}
+
+// LoginDevice 账号安全页展示的一台登录设备
+type LoginDevice struct {
+	DeviceID string `json:"deviceId"`
+	Name     string `json:"name"`
+	IP       string `json:"ip"`
+	Location string `json:"location"`
+	LastSeen string `json:"lastSeen"` // RFC3339；旧记录缺失时为空串
+	Current  bool   `json:"current"`
+}
+
+// ListLoginDevices 列出用户的登录设备，按最后登录时间倒序。
+// 扩展前的旧值只是 unix 时间戳，解析时降级为「只有最后登录时间」。
+func (s *LoginRiskService) ListLoginDevices(ctx context.Context, userID, currentDeviceID string) ([]LoginDevice, error) {
+	devices := make([]LoginDevice, 0)
+	if s == nil || s.rdb == nil || userID == "" {
+		return devices, nil
 	}
 
-	osName := ""
-	switch {
-	case strings.Contains(ua, "Windows"):
-		osName = "Windows"
-	case strings.Contains(ua, "Android"):
-		osName = "Android"
-	case strings.Contains(ua, "iPhone") || strings.Contains(ua, "iPad") || strings.Contains(ua, "iOS"):
-		osName = "iOS"
-	case strings.Contains(ua, "Mac OS X") || strings.Contains(ua, "Macintosh"):
-		osName = "macOS"
-	case strings.Contains(ua, "Linux"):
-		osName = "Linux"
+	raw, err := s.rdb.HGetAll(ctx, pkg.LoginDevicesKey(userID)).Result()
+	if err != nil {
+		return nil, err
 	}
 
-	switch {
-	case browser != "" && osName != "":
-		return browser + " / " + osName
-	case osName != "":
-		return osName
-	case browser != "":
-		return browser
-	default:
-		return "未知设备"
+	type entry struct {
+		id  string
+		rec loginDeviceRecord
 	}
+	entries := make([]entry, 0, len(raw))
+	for id, value := range raw {
+		entries = append(entries, entry{id: id, rec: parseLoginDeviceRecord(value)})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].rec.LastSeen != entries[j].rec.LastSeen {
+			return entries[i].rec.LastSeen > entries[j].rec.LastSeen
+		}
+		return entries[i].id < entries[j].id
+	})
+
+	for _, e := range entries {
+		lastSeen := ""
+		if e.rec.LastSeen > 0 {
+			lastSeen = time.Unix(e.rec.LastSeen, 0).Format(time.RFC3339)
+		}
+		devices = append(devices, LoginDevice{
+			DeviceID: e.id,
+			Name:     e.rec.Name,
+			IP:       e.rec.IP,
+			Location: e.rec.Location,
+			LastSeen: lastSeen,
+			Current:  currentDeviceID != "" && e.id == currentDeviceID,
+		})
+	}
+	return devices, nil
+}
+
+// RevokeLoginDevice 单独下线一台设备：立即失效该设备已签发的 token，并从设备列表移除。
+// 该设备再次登录时 Evaluate 会清掉这里的标记。
+func (s *LoginRiskService) RevokeLoginDevice(ctx context.Context, userID, deviceID string) error {
+	if s == nil || s.rdb == nil {
+		return errors.New("设备服务不可用")
+	}
+	userID = strings.TrimSpace(userID)
+	deviceID = strings.TrimSpace(deviceID)
+	if userID == "" || deviceID == "" {
+		return ErrInvalidInput
+	}
+
+	pipe := s.rdb.TxPipeline()
+	pipe.HSet(ctx, pkg.RevokedDevicesKey(userID), deviceID, time.Now().Unix())
+	pipe.Expire(ctx, pkg.RevokedDevicesKey(userID), loginRiskTTL)
+	pipe.HDel(ctx, pkg.LoginDevicesKey(userID), deviceID)
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+// parseLoginDeviceRecord 兼容扩展前的旧值（纯 unix 时间戳字符串）
+func parseLoginDeviceRecord(value string) loginDeviceRecord {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return loginDeviceRecord{}
+	}
+	if strings.HasPrefix(value, "{") {
+		var rec loginDeviceRecord
+		if err := json.Unmarshal([]byte(value), &rec); err == nil {
+			return rec
+		}
+	}
+	if ts, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return loginDeviceRecord{LastSeen: ts}
+	}
+	return loginDeviceRecord{}
 }

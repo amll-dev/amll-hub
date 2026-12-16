@@ -175,7 +175,7 @@ func Run() {
 	// 4. 初始化 service
 	syncSvc := service.NewSyncService(cfg, syncRepo, progressRepo, mq)
 	lyricsSvc := service.NewLyricsService(cfg, songRepo, minioClient, redisClient)
-	searchSvc := service.NewSearchService(cfg, meiliClient, redisClient)
+	searchSvc := service.NewSearchService(cfg, meiliClient, redisClient, githubBindingRepo)
 	amllAPISvc := service.NewAMLLAPIService(cfg, meiliClient, songRepo, lyricsSvc, redisClient)
 	communitySearchSvc := service.NewCommunitySearchService(communitySearchRepo)
 	statsSvc := service.NewStatsService(songRepo, artistRepo, syncRepo, redisClient)
@@ -319,12 +319,19 @@ func Run() {
 	reviewSvc.SetValidateService(validateSvc)
 	revisionSvc.SetValidateService(validateSvc)
 
+	// 审核员/超级管理员名单缓存（主页身份、用户搜索与权限中间件共用）
+	reviewerCache := middleware.NewReviewerCache(reviewerRepo, cfg.Submission.ReviewerCacheTTL)
+	adminCache := middleware.NewAdminCache(adminRepo, cfg.Submission.ReviewerCacheTTL)
+
 	// 公开用户主页（本地扩展资料表）
 	userProfileRepo := repository.NewUserProfileRepo(db)
 	userProfileSvc := service.NewUserProfileService(
-		userProfileRepo, subRepo, fileSvc, casdoorClient, cfg.Casdoor.Organization,
+		userProfileRepo, subRepo, fileSvc, casdoorClient, githubBindingRepo, searchSvc,
+		reviewerCache, adminCache, cfg.Casdoor.Organization,
 	)
-	userSearchSvc := service.NewUserSearchService(casdoorClient, userProfileRepo, subRepo)
+	userSearchSvc := service.NewUserSearchService(
+		casdoorClient, userProfileRepo, subRepo, reviewerCache, adminCache,
+	)
 	userHighlightSvc := service.NewUserHighlightService(db)
 
 	// 个性化配置（AMLL 样式 / 编辑器背景）
@@ -445,9 +452,7 @@ func Run() {
 		syncElector.Run(appCtx, func(ctx context.Context) { syncScheduler.Run(ctx) })
 	})
 
-	// 4.4 审核员/超级管理员缓存
-	reviewerCache := middleware.NewReviewerCache(reviewerRepo, cfg.Submission.ReviewerCacheTTL)
-	adminCache := middleware.NewAdminCache(adminRepo, cfg.Submission.ReviewerCacheTTL)
+	// 4.4 审核员/超级管理员缓存失效订阅（缓存在 service 初始化前已创建）
 	// 名单变更通过 Redis 广播到其它副本，避免多副本下撤权最长延迟一个 TTL
 	reviewerCache.SubscribeInvalidation(appCtx, redisClient)
 
@@ -521,6 +526,7 @@ func Run() {
 	userHighlightH := handler.NewUserHighlightHandler(userHighlightSvc)
 	userPreferenceH := handler.NewUserPreferenceHandler(userPreferenceSvc)
 	userSearchH := handler.NewUserSearchHandler(userSearchSvc)
+	userRolesH := handler.NewUserRolesHandler(reviewerCache, adminCache)
 	pluginStoreH := handler.NewPluginStoreHandler(
 		pluginStoreSvc, pluginFileSvc, pluginCatalogSvc, cfg, reviewerCache, adminCache,
 	)
@@ -566,6 +572,7 @@ func Run() {
 		UserHighlight:   userHighlightH,
 		UserPreference:  userPreferenceH,
 		UserSearch:      userSearchH,
+		UserRoles:       userRolesH,
 		PluginStore:     pluginStoreH,
 		PluginReview:    pluginReviewH,
 		PluginAdmin:     pluginAdminH,

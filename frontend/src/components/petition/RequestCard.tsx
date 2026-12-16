@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Heart, MessageSquare } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { formatCount, formatRelativeTime } from '@/lib/format';
 import type { LyricRequest } from '@/lib/types';
 import { providedPlatforms, requesterIdentity, requestDisplayStatus } from './shared';
@@ -71,8 +72,15 @@ export function RequestCard({
       {!compact && (
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
           <div className="flex min-w-0 items-center gap-2">
-            <UserAvatar avatar={requesterAvatar} name={requesterName} size={20} />
-            <span className="truncate text-xs text-ink-3">{requesterName}</span>
+            <UserAvatar
+              avatar={requesterAvatar}
+              name={requesterName}
+              size={20}
+              username={request.requesterName}
+            />
+            <span className="min-w-0 truncate text-xs text-ink-3">
+              <UserDisplayName displayName={requesterName} username={request.requesterName} />
+            </span>
             <span className="text-xs text-ink-3">· {formatRelativeTime(request.createdAt)}</span>
           </div>
           {request.supporters.length > 0 && (

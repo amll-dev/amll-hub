@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserHoverCard } from '@/components/user/UserHoverCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import type { UserSearchItem } from '@/lib/types';
@@ -27,13 +28,17 @@ function UserResultCard({ item, compact = false }: { item: UserSearchItem; compa
         avatar={item.avatar}
         name={item.displayName || item.name}
         size={compact ? 36 : 44}
+        username={item.name}
+        isAdmin={item.isAdmin}
+        isReviewer={item.isReviewer}
       />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="truncate font-semibold text-foreground">
-            {item.displayName || item.name}
-          </span>
-          <span className="truncate text-xs text-ink-3">@{item.name}</span>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <UserHoverCard username={item.name}>
+            <span className="min-w-0 truncate font-semibold text-foreground">
+              {item.displayName || item.name}
+            </span>
+          </UserHoverCard>
         </div>
         {item.bio && (
           <p className={cn('mt-1 text-sm text-ink-2', compact ? 'line-clamp-1' : 'line-clamp-2')}>

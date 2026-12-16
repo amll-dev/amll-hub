@@ -72,6 +72,8 @@ import type {
   PublicHighlights,
   PublicFeedList,
   PublicUserProfile,
+  GithubLyricList,
+  UserRolesResult,
   UpdateMyProfilePayload,
   UpdateUserPreferencesPayload,
   UserPreferences,
@@ -107,6 +109,7 @@ import type {
 import type {
   CaptchaConfig,
   GithubBindInfo,
+  LoginDevice,
   LoginResult,
   LoginSuccess,
   MfaSetupResult,
@@ -118,7 +121,7 @@ import type {
 } from './auth';
 import { clearAuth, getToken } from './auth';
 import { triggerDownload } from './blob-download';
-import { getDeviceId } from './device';
+import { getDeviceHints, getDeviceId } from './device';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 
@@ -194,6 +197,15 @@ async function baseRequest<T>(
   const deviceId = getDeviceId();
   if (deviceId) {
     headers['X-Device-ID'] = deviceId;
+  }
+  // Client Hints：把 UA 还原成可读型号（Chrome on Android 的 UA 已不含机型）
+  const hints = getDeviceHints();
+  if (hints) {
+    headers['X-Device-Form'] = hints.form;
+    if (hints.platform) headers['X-Device-Platform'] = hints.platform;
+    if (hints.platformVersion) headers['X-Device-Platform-Version'] = hints.platformVersion;
+    // header 值只能是 ISO-8859-1，型号里可能出现空格等字符
+    if (hints.model) headers['X-Device-Model'] = encodeURIComponent(hints.model);
   }
 
   const controller = new AbortController();
@@ -527,6 +539,18 @@ export const api = {
   /** 退出所有设备 POST /api/v1/auth/security/revoke */
   revokeSessions(): Promise<void> {
     return request<void>('/api/v1/auth/security/revoke', { method: 'POST' });
+  },
+
+  /** 登录设备列表 GET /api/v1/auth/security/devices */
+  listLoginDevices(): Promise<{ items: LoginDevice[] }> {
+    return request<{ items: LoginDevice[] }>('/api/v1/auth/security/devices');
+  },
+
+  /** 单独下线一台设备 DELETE /api/v1/auth/security/devices/:deviceId */
+  revokeLoginDevice(deviceId: string): Promise<void> {
+    return request<void>(`/api/v1/auth/security/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE',
+    });
   },
 
   /** 完成登录二次验证 POST /api/v1/auth/login/mfa */
@@ -957,6 +981,20 @@ export const api = {
       limit: params.limit,
     });
     return request<PublicFeedList>(`/api/v1/users/${encodeURIComponent(name)}/feed${qs}`);
+  },
+
+  /** 公开主页绑定的 GitHub 账号投稿歌词 GET /api/v1/users/:name/github-lyrics */
+  getUserGithubLyrics(
+    name: string,
+    params: { page?: number; limit?: number } = {}
+  ): Promise<GithubLyricList> {
+    const qs = buildQuery({ page: params.page, limit: params.limit });
+    return request<GithubLyricList>(`/api/v1/users/${encodeURIComponent(name)}/github-lyrics${qs}`);
+  },
+
+  /** 批量查询用户身份（管理员 / 审核员）GET /api/v1/users/roles?names=a,b */
+  getUserRoles(names: string[]): Promise<UserRolesResult> {
+    return request<UserRolesResult>(`/api/v1/users/roles${buildQuery({ names: names.join(',') })}`);
   },
 
   /** 公开贡献墙 GET /api/v1/users/:name/activity?year=（仅 approved） */
@@ -1676,6 +1714,17 @@ export const api = {
   /** GitHub 授权跳转地址（匿名登录/注册，整页跳转） */
   githubLoginURL(): string {
     return `${API_BASE}/api/v1/auth/github/login`;
+  },
+
+  /**
+   * 获取 GitHub 授权地址（匿名登录/注册）：用 fetch 发起才能带上设备头，
+   * 回调时后端据此把本次登录记入登录设备列表、签发设备标识
+   */
+  async githubLoginStartURL(): Promise<string> {
+    const res = await request<{ url: string }>('/api/v1/auth/github/login-url', {
+      method: 'POST',
+    });
+    return res.url;
   },
 
   /** 取已登录用户绑定 GitHub 的授权地址（前端取到后整页跳转，避免 JWT 入 URL） */

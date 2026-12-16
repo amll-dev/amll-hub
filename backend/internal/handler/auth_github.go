@@ -30,12 +30,27 @@ func (h *AuthGithubHandler) Login(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	authorizeURL, err := h.svc.StartLogin(ctx)
+	authorizeURL, err := h.svc.StartLogin(ctx, loginMeta(c))
 	if err != nil {
 		writeGithubErr(c, err)
 		return
 	}
 	c.Redirect(http.StatusFound, authorizeURL)
+}
+
+// LoginURL POST /api/v1/auth/github/login-url
+// 与 GET /github/login 等价，但由前端 fetch 发起，能带上 X-Device-ID / Client Hints：
+// 回调是 GitHub 重定向的整页跳转，这些头只存在于发起授权的请求上。
+func (h *AuthGithubHandler) LoginURL(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	authorizeURL, err := h.svc.StartLogin(ctx, loginMeta(c))
+	if err != nil {
+		writeGithubErr(c, err)
+		return
+	}
+	pkg.OK(c, gin.H{"url": authorizeURL})
 }
 
 // BindURL GET /api/v1/auth/github/bind-url
@@ -49,7 +64,7 @@ func (h *AuthGithubHandler) BindURL(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	authorizeURL, err := h.svc.StartBind(ctx, username)
+	authorizeURL, err := h.svc.StartBind(ctx, username, loginMeta(c))
 	if err != nil {
 		writeGithubErr(c, err)
 		return

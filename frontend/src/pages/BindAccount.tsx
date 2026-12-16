@@ -120,6 +120,15 @@ function BindAccountContent() {
     onError: (e: Error) => setError(e.message || '绑定失败'),
   });
 
+  /** GitHub 登录：先 fetch 取授权地址（带上设备头）再整页跳转，失败退回无设备信息的直跳 */
+  const startGithubLogin = useCallback(async () => {
+    try {
+      window.location.href = await api.githubLoginStartURL();
+    } catch {
+      window.location.href = api.githubLoginURL();
+    }
+  }, []);
+
   return (
     <PageContainer width="form">
       <div className="rounded-xl border border-line bg-card p-8 shadow-sm">
@@ -141,7 +150,14 @@ function BindAccountContent() {
           <div className="flex flex-col items-center gap-4 py-6 text-center">
             <AlertCircle className="h-8 w-8 text-error" />
             <p className="text-sm text-error">授权已过期，请重新登录</p>
-            <a href={api.githubLoginURL()} className={buttonVariants()}>
+            <a
+              href={api.githubLoginURL()}
+              onClick={(e) => {
+                e.preventDefault();
+                void startGithubLogin();
+              }}
+              className={buttonVariants()}
+            >
               重新使用 GitHub 登录
             </a>
           </div>
@@ -151,7 +167,14 @@ function BindAccountContent() {
           <div className="flex flex-col items-center gap-4 py-6 text-center">
             <AlertCircle className="h-8 w-8 text-error" />
             <p className="text-sm text-error">缺少绑定凭证，请重新发起 GitHub 登录</p>
-            <a href={api.githubLoginURL()} className={buttonVariants()}>
+            <a
+              href={api.githubLoginURL()}
+              onClick={(e) => {
+                e.preventDefault();
+                void startGithubLogin();
+              }}
+              className={buttonVariants()}
+            >
               使用 GitHub 登录
             </a>
           </div>

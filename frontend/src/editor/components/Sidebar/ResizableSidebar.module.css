@@ -3,14 +3,16 @@
   height: 100%;
   flex-shrink: 0;
   box-sizing: border-box;
+  /* 与侧边栏宽度动画同步，开合时边距不跳变 */
+  transition: padding 0.25s cubic-bezier(0.12, 0.84, 0.27, 0.98);
 }
 
-/* 悬浮卡片 */
-.root[data-side='left'] {
+/* 悬浮卡片：只在展开时留边距，关闭时随 width: 0 一起归零，避免留空带 */
+.root[data-side='left'][data-open='true'] {
   padding: 8px 0 8px 8px;
 }
 
-.root[data-side='right'] {
+.root[data-side='right'][data-open='true'] {
   padding: 8px 8px 8px 0;
 }
 

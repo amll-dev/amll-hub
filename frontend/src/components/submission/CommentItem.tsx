@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { UserAvatar } from '@/components/submission/UserAvatar';
 import { UserDisplayName } from '@/components/submission/UserDisplayName';
+import { UserLink } from '@/components/user/UserLink';
 import { renderMarkdown } from '@/components/submission/shared';
 import { formatDateTime } from '@/lib/format';
 import type { CommentBase } from '@/lib/types';
@@ -19,14 +20,19 @@ export function CommentItem({ c, isLast }: { c: CommentBase; isLast: boolean }) 
       <div className="absolute left-0 top-3 z-10 h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-card bg-ink-3 shadow-[0_0_0_1px_var(--amll-line)]" />
       <div className="rounded-md border border-line bg-surface-2 p-3">
         <div className="mb-2 flex items-center gap-2">
-          <UserAvatar
-            avatar={c.author.avatar}
-            name={c.author.displayName || c.author.username}
-            size={32}
-          />
-          <div className="flex-1">
+          <UserLink username={c.author.username} className="shrink-0">
+            <UserAvatar
+              avatar={c.author.avatar}
+              name={c.author.displayName || c.author.username}
+              size={32}
+              username={c.author.username}
+            />
+          </UserLink>
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold text-foreground">
-              <UserDisplayName displayName={c.author.displayName} username={c.author.username} />
+              <UserLink username={c.author.username}>
+                <UserDisplayName displayName={c.author.displayName} username={c.author.username} />
+              </UserLink>
             </div>
             <div className="text-xs text-ink-3">{formatDateTime(c.createdAt)}</div>
           </div>

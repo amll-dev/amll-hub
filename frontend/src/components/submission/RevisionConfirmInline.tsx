@@ -74,7 +74,12 @@ export function RevisionConfirmInline({ detail, isSubmitter, onDone }: RevisionC
 
       <div className="rounded-md border border-line bg-surface-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <UserAvatar avatar={detail.revisionReviewerInfo?.avatar} name={reviewerName} size={16} />
+          <UserAvatar
+            avatar={detail.revisionReviewerInfo?.avatar}
+            name={reviewerName}
+            size={16}
+            username={detail.revisionReviewer ?? ''}
+          />
           <span className="text-sm font-medium text-foreground">
             <UserDisplayName
               displayName={detail.revisionReviewerInfo?.displayName}

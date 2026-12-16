@@ -304,6 +304,17 @@ func (s *PluginStoreService) CreateSubmission(
 			if err := s.plugins.Create(ctx, tx, plugin); err != nil {
 				return err
 			}
+		} else if in.TargetPluginKey != "" {
+			// 更新插件：同步本次表单里的展示信息（未修改则与原值一致）
+			if err := s.plugins.UpdateFields(ctx, tx, plugin.ID, map[string]any{
+				"summary":        truncateRunes(in.Summary, 512),
+				"description_md": in.DescriptionMD,
+				"repo_url":       repoURL,
+				"license":        in.License,
+				"tags":           model.JSONStringArray(normalizePluginTags(in.Tags)),
+			}); err != nil {
+				return err
+			}
 		}
 
 		// 更新模式允许相同版本号与相同插件包，追加一条历史记录
@@ -334,6 +345,9 @@ func (s *PluginStoreService) CreateSubmission(
 			_ = s.files.DeleteArtifact(ctx, sha)
 		}
 		return nil, txErr
+	}
+	if existing != nil && in.TargetPluginKey != "" && s.catalog != nil {
+		s.catalog.Invalidate(ctx)
 	}
 
 	return &PluginSubmissionResult{

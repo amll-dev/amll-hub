@@ -54,6 +54,7 @@ type ReviewResultParams struct {
 	Accent       string // 结果主色
 	BadgeBG      string
 	BadgeFG      string
+	BadgeKey     string // 深色模式徽章/强调色的语义 class 后缀（approved/rejected/warn/revised/closed/brand）
 	ButtonText   string
 	Year         int
 }
@@ -85,6 +86,7 @@ type resultStyle struct {
 	Accent    string
 	BadgeBG   string
 	BadgeFG   string
+	BadgeKey  string
 }
 
 var resultStyles = map[string]resultStyle{
@@ -98,6 +100,7 @@ var resultStyles = map[string]resultStyle{
 		Accent:    "#1a9e5e",
 		BadgeBG:   "#e8f6ef",
 		BadgeFG:   "#1a9e5e",
+		BadgeKey:  "approved",
 	},
 	"rejected": {
 		Label:     "未通过",
@@ -109,6 +112,7 @@ var resultStyles = map[string]resultStyle{
 		Accent:    "#d12d2d",
 		BadgeBG:   "#fbeaea",
 		BadgeFG:   "#d12d2d",
+		BadgeKey:  "rejected",
 	},
 	"need_revision": {
 		Label:     "需要修改",
@@ -120,6 +124,7 @@ var resultStyles = map[string]resultStyle{
 		Accent:    "#c97a0e",
 		BadgeBG:   "#fdf3e3",
 		BadgeFG:   "#c97a0e",
+		BadgeKey:  "warn",
 	},
 	"missing_audio": {
 		Label:     "缺少音频",
@@ -131,6 +136,7 @@ var resultStyles = map[string]resultStyle{
 		Accent:    "#c97a0e",
 		BadgeBG:   "#fdf3e3",
 		BadgeFG:   "#c97a0e",
+		BadgeKey:  "warn",
 	},
 	// revised：审核员已改好，等投稿者确认。
 	"revised": {
@@ -143,6 +149,7 @@ var resultStyles = map[string]resultStyle{
 		Accent:    "#7c4dbe",
 		BadgeBG:   "#f1ebfa",
 		BadgeFG:   "#7c4dbe",
+		BadgeKey:  "revised",
 	},
 	"closed": {
 		Label:     "已关闭",
@@ -154,6 +161,7 @@ var resultStyles = map[string]resultStyle{
 		Accent:    "#8a8a90",
 		BadgeBG:   "#f2f2f4",
 		BadgeFG:   "#535359",
+		BadgeKey:  "closed",
 	},
 }
 
@@ -168,6 +176,7 @@ var fallbackStyle = resultStyle{
 	Accent:    "#e0303f",
 	BadgeBG:   "#fbe7e9",
 	BadgeFG:   "#e0303f",
+	BadgeKey:  "brand",
 }
 
 const (
@@ -265,6 +274,7 @@ func (r *Renderer) RenderReviewResult(p ReviewResultParams) (string, string, str
 	p.Accent = st.Accent
 	p.BadgeBG = st.BadgeBG
 	p.BadgeFG = st.BadgeFG
+	p.BadgeKey = st.BadgeKey
 	if p.DisplayName == "" {
 		p.DisplayName = p.Username
 	}

@@ -32,7 +32,12 @@ export function SupporterAvatars({
           title={s.displayName || s.name}
           className={`rounded-full ${overlapping ? 'ring-2 ring-card' : 'ring-1 ring-line'}`}
         >
-          <UserAvatar avatar={s.avatar} name={s.displayName || s.name} size={size} />
+          <UserAvatar
+            avatar={s.avatar}
+            name={s.displayName || s.name}
+            size={size}
+            username={s.name}
+          />
         </span>
       ))}
       {remaining > 0 &&

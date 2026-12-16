@@ -27,6 +27,11 @@ import {
   SquareUser,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  AvatarLightningBadge,
+  isStaffRole,
+  roleLabelOf,
+} from '@/components/user/UserIdentityBadge';
 import { themeAtom, type ThemePreference } from '@/atoms/theme';
 import { preloadRoute } from '@/routes';
 
@@ -73,7 +78,11 @@ export function UserMenu() {
           {user.avatar && <AvatarImage src={user.avatar} alt={user.displayName || user.name} />}
           <AvatarFallback>{initial}</AvatarFallback>
         </Avatar>
-        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-background bg-success" />
+        {isStaffRole(user) ? (
+          <AvatarLightningBadge label={roleLabelOf(user.isAdmin, user.isReviewer)} size={14} />
+        ) : (
+          <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-background bg-success" />
+        )}
       </DropdownMenuTrigger>
 
       <DropdownMenuContent

@@ -104,6 +104,8 @@ export const queryKeys = {
   identity: ['auth', 'identity'] as const,
   /** 当前用户 MFA 状态（账号安全页） */
   mfaStatus: ['auth', 'mfa-status'] as const,
+  /** 当前用户登录设备（账号安全页） */
+  loginDevices: ['auth', 'login-devices'] as const,
 
   // 投稿（creator 模式用无限滚动，page 不进 key；review 模式按页查询，page 进 key）
   submissions: (params: {
@@ -135,6 +137,8 @@ export const queryKeys = {
 
   // 公开用户主页（与本人的 ['user-activity', year] 区分开）
   userProfile: (name: string) => ['user-profile', name] as const,
+  /** 用户公开身份（管理员 / 审核员） */
+  userRole: (name: string) => ['user-role', name] as const,
   /** 个性化配置（AMLL 样式 / 编辑器背景） */
   userPreferences: ['user-preferences'] as const,
   userSubmissions: (
@@ -149,6 +153,9 @@ export const queryKeys = {
     name: string,
     params: { type?: string; status?: string; language?: string; sort?: string; limit?: number }
   ) => ['user-feed', name, params] as const,
+  /** 公开主页 GitHub 账号投稿歌词 */
+  userGithubLyrics: (name: string, params: { page?: number; limit?: number } = {}) =>
+    ['user-github-lyrics', name, params] as const,
 
   // 搜索IP投稿
   searchIpSubmissions: (scope: 'mine' | 'all', status?: string, page?: number) =>

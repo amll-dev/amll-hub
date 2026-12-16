@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LyricDetailSkeleton } from '@/components/ui/Skeleton';
 import { PageContainer } from '@/components/PageContainer';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { DetailTopBar } from '@/components/detail/DetailTopBar';
 import { useViewers } from '@/hooks/useViewers';
 import {
@@ -208,8 +209,15 @@ export function RequestDetailPage() {
             </h1>
 
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-3">
-              <UserAvatar avatar={requesterAvatar} name={requesterName} size={20} />
-              <strong className="text-ink-2">{requesterName}</strong>
+              <UserAvatar
+                avatar={requesterAvatar}
+                name={requesterName}
+                size={20}
+                username={req.requesterName}
+              />
+              <strong className="text-ink-2">
+                <UserDisplayName displayName={requesterName} username={req.requesterName} />
+              </strong>
               <span>于 {formatDateTime(req.createdAt)} 发起</span>
               {req.requestCount > 1 && <span>· 被请愿 {req.requestCount} 次</span>}
             </div>

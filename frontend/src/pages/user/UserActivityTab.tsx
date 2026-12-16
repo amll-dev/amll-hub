@@ -8,7 +8,7 @@ export function UserActivityTab({ name, isSelf }: { name: string; isSelf: boolea
     <SectionCard
       icon={<CalendarRange />}
       title="活动记录"
-      description={isSelf ? '投稿与审核的每日活跃情况' : '该用户全部投稿的每日活跃情况'}
+      description={isSelf ? '投稿与审核的每日活跃情况' : '该用户投稿与审核的每日活跃情况'}
     >
       <ContributionWall username={name} scope={isSelf ? 'me' : 'user'} />
     </SectionCard>

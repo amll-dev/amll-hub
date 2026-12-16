@@ -1,12 +1,24 @@
-import type { ComponentType } from 'react';
+import { useMemo, type ComponentType } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, FileText, ListMusic, Package, ScrollText, Search } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  CalendarDays,
+  FileText,
+  Github,
+  ListMusic,
+  Package,
+  ScrollText,
+  Search,
+} from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { formatDate } from '@/lib/format';
+import { fadeUp, listItem, staggerContainer } from '@/lib/motion';
+import { useSearchIpMatch } from '@/hooks/useSearchIpMatch';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListSkeleton } from '@/components/ui/Skeleton';
+import { LyricResultCard } from '@/components/search/LyricResultCard';
 import { cn } from '@/lib/utils';
 import type { PublicHighlightGroup, PublicHighlightItem, PublicHighlightType } from '@/lib/types';
 
@@ -23,13 +35,36 @@ const TYPE_META: Record<
   plugin: { label: '插件投稿', icon: Package },
 };
 
-/** 主页 Tab：各类投稿按类型分行展示（仅已通过内容） */
-export function UserOverviewTab({ name, isSelf }: { name: string; isSelf: boolean }) {
+const GITHUB_PREVIEW_LIMIT = 5;
+
+/** 主页 Tab：各类投稿按类型分行展示（仅已通过内容）+ 绑定的 GitHub 账号投稿歌词 */
+export function UserOverviewTab({
+  name,
+  isSelf,
+  githubLogin,
+}: {
+  name: string;
+  isSelf: boolean;
+  githubLogin?: string;
+}) {
   const highlightsQuery = useQuery({
     queryKey: queryKeys.userHighlights(name),
     queryFn: () => api.getUserHighlights(name),
     staleTime: 60_000,
   });
+
+  const githubQuery = useQuery({
+    queryKey: queryKeys.userGithubLyrics(name, { limit: GITHUB_PREVIEW_LIMIT }),
+    queryFn: () => api.getUserGithubLyrics(name, { limit: GITHUB_PREVIEW_LIMIT }),
+    enabled: !!githubLogin,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const githubItems = useMemo(() => githubQuery.data?.items ?? [], [githubQuery.data]);
+  const githubTotal = githubQuery.data?.total ?? 0;
+  const githubArtists = useMemo(() => githubItems.flatMap((hit) => hit.artists), [githubItems]);
+  const ipMatch = useSearchIpMatch(githubArtists);
 
   if (highlightsQuery.isPending) {
     return <ListSkeleton rows={6} />;
@@ -37,27 +72,40 @@ export function UserOverviewTab({ name, isSelf }: { name: string; isSelf: boolea
 
   if (highlightsQuery.error) {
     return (
-      <p className="rounded-lg border border-line bg-card px-4 py-8 text-center text-sm text-error">
-        {highlightsQuery.error instanceof Error ? highlightsQuery.error.message : '加载失败'}
-      </p>
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+      >
+        <p className="rounded-lg border border-line bg-card px-4 py-8 text-center text-sm text-error">
+          {highlightsQuery.error instanceof Error ? highlightsQuery.error.message : '加载失败'}
+        </p>
+      </motion.div>
     );
   }
 
   const groups = highlightsQuery.data?.groups ?? [];
-  if (groups.length === 0) {
+  const hasGithub = githubLogin !== undefined && githubLogin !== '' && githubItems.length > 0;
+  if (groups.length === 0 && !hasGithub) {
     return (
-      <EmptyState
-        icon={FileText}
-        title={isSelf ? '还没有通过审核的投稿' : '暂无公开投稿'}
-        description={
-          isSelf ? '投稿通过审核后，会按类型展示在这里' : '该用户还没有通过审核的公开投稿'
-        }
-      />
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+      >
+        <EmptyState
+          icon={FileText}
+          title={isSelf ? '还没有通过审核的投稿' : '暂无公开投稿'}
+          description={
+            isSelf ? '投稿通过审核后，会按类型展示在这里' : '该用户还没有通过审核的公开投稿'
+          }
+        />
+      </motion.div>
     );
   }
 
   return (
-    <div className="space-y-7">
+    <motion.div className="space-y-7" variants={staggerContainer} initial="hidden" animate="show">
       {groups.map((group) => (
         <HighlightSection
           key={group.type}
@@ -68,7 +116,37 @@ export function UserOverviewTab({ name, isSelf }: { name: string; isSelf: boolea
           }
         />
       ))}
-    </div>
+
+      {hasGithub && (
+        <motion.section variants={fadeUp}>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
+              <Github className="h-4 w-4 shrink-0 text-ink-3" />
+              <span className="truncate">GitHub 投稿</span>
+              <span className="shrink-0 text-xs font-normal text-ink-3">· {githubTotal}</span>
+            </h2>
+            <Link
+              to={`/user/${encodeURIComponent(name)}?tab=submissions&type=github`}
+              className="shrink-0 text-xs text-ink-3 transition-colors hover:text-primary"
+            >
+              查看更多 ›
+            </Link>
+          </div>
+          <motion.ul
+            className="space-y-2"
+            variants={staggerContainer}
+            initial="hidden"
+            animate="show"
+          >
+            {githubItems.map((hit) => (
+              <motion.li key={hit.id} variants={listItem}>
+                <LyricResultCard hit={hit} ipMatch={ipMatch} />
+              </motion.li>
+            ))}
+          </motion.ul>
+        </motion.section>
+      )}
+    </motion.div>
   );
 }
 
@@ -86,7 +164,7 @@ function HighlightSection({
   const Icon = meta.icon;
 
   return (
-    <section>
+    <motion.section variants={fadeUp}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
           <Icon className="h-4 w-4 shrink-0 text-ink-3" />
@@ -104,7 +182,7 @@ function HighlightSection({
         )}
       </div>
 
-      <ul className="space-y-2">
+      <motion.ul className="space-y-2" variants={staggerContainer} initial="hidden" animate="show">
         {group.items.map((item) => (
           <HighlightRow
             key={`${group.type}-${item.id}`}
@@ -113,8 +191,8 @@ function HighlightSection({
             isSelf={isSelf}
           />
         ))}
-      </ul>
-    </section>
+      </motion.ul>
+    </motion.section>
   );
 }
 
@@ -149,7 +227,7 @@ function HighlightRow({
     'flex w-full items-center justify-between gap-3 rounded-md border border-line bg-background px-4 py-2.5 text-left transition-colors';
 
   return (
-    <li>
+    <motion.li variants={listItem}>
       {href ? (
         <Link to={href} className={cn(rowClass, 'hover:bg-surface-2')}>
           {content}
@@ -157,6 +235,6 @@ function HighlightRow({
       ) : (
         <div className={rowClass}>{content}</div>
       )}
-    </li>
+    </motion.li>
   );
 }

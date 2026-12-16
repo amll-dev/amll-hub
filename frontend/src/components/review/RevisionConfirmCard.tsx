@@ -179,6 +179,7 @@ export function RevisionConfirmCard({ detail, isSubmitter, onDone }: RevisionCon
               avatar={detail.revisionReviewerInfo?.avatar}
               name={reviewerName}
               size={16}
+              username={detail.revisionReviewer ?? ''}
             />
             <UserDisplayName
               displayName={detail.revisionReviewerInfo?.displayName}

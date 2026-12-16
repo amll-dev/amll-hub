@@ -32,11 +32,29 @@
     .em-card  { background:#1a1a1f !important; border-color:#2c2c33 !important; }
     .em-ink   { color:#f5f5f7 !important; }
     .em-ink2  { color:#a8a8b0 !important; }
-    .em-ink3  { color:#71717a !important; }
+    .em-ink3  { color:#8b8b94 !important; }
     .em-line  { background:#2c2c33 !important; }
     .em-bd    { border-color:#2c2c33 !important; }
-    .em-soft  { background:#232329 !important; }
+    .em-soft  { background:#232329 !important; border-color:#2c2c33 !important; }
     .em-brand { color:#ff6673 !important; }
+    .em-badge-brand     { background:#3a1f24 !important; color:#ff8b95 !important; }
+    .em-fg-brand        { color:#ff8b95 !important; }
+    .em-accent-brand    { border-left-color:#ff8b95 !important; }
+    .em-badge-approved  { background:#173326 !important; color:#3dd68c !important; }
+    .em-fg-approved     { color:#3dd68c !important; }
+    .em-accent-approved { border-left-color:#3dd68c !important; }
+    .em-badge-rejected  { background:#3a1e20 !important; color:#ff8a8a !important; }
+    .em-fg-rejected     { color:#ff8a8a !important; }
+    .em-accent-rejected { border-left-color:#ff8a8a !important; }
+    .em-badge-warn      { background:#382a17 !important; color:#f5bd6a !important; }
+    .em-fg-warn         { color:#f5bd6a !important; }
+    .em-accent-warn     { border-left-color:#f5bd6a !important; }
+    .em-badge-revised   { background:#27213b !important; color:#c4b5fd !important; }
+    .em-fg-revised      { color:#c4b5fd !important; }
+    .em-accent-revised  { border-left-color:#c4b5fd !important; }
+    .em-badge-closed    { background:#26262c !important; color:#b4b4bd !important; }
+    .em-fg-closed       { color:#b4b4bd !important; }
+    .em-accent-closed   { border-left-color:#b4b4bd !important; }
   }
 </style>
 <!--[if mso]>
@@ -44,7 +62,7 @@
 <![endif]-->
 </head>
 
-<body style="margin:0;padding:0;background:#fbfbfd;">
+<body class="em-page" style="margin:0;padding:0;background:#fbfbfd;">
 
 <!-- 预览文本 preheader -->
 <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;visibility:hidden;">
@@ -95,7 +113,7 @@
           <!-- 结果徽章 -->
           <table role="presentation" border="0" cellpadding="0" cellspacing="0">
             <tr>
-              <td style="background:{{.BadgeBG}};border-radius:999px;padding:7px 15px;font-family:Inter,'PingFang SC','Noto Sans SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:13px;font-weight:600;color:{{.BadgeFG}};line-height:20px;">
+              <td class="em-badge em-badge-{{.BadgeKey}}" style="background:{{.BadgeBG}};border-radius:999px;padding:7px 15px;font-family:Inter,'PingFang SC','Noto Sans SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:13px;font-weight:600;color:{{.BadgeFG}};line-height:20px;">
                 {{.ResultLabel}}
               </td>
             </tr>
@@ -135,7 +153,7 @@
                     </td>
                     <td width="30%" class="em-ink3" style="font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:12px;line-height:18px;color:#8a8a90;">
                       审核结果
-                      <span style="display:block;margin-top:3px;font-family:Inter,'PingFang SC','Noto Sans SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:14px;font-weight:600;color:{{.BadgeFG}};">{{.ResultLabel}}</span>
+                      <span class="em-fg em-fg-{{.BadgeKey}}" style="display:block;margin-top:3px;font-family:Inter,'PingFang SC','Noto Sans SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:14px;font-weight:600;color:{{.BadgeFG}};">{{.ResultLabel}}</span>
                     </td>
                     <td width="44%" class="em-ink3" style="font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:12px;line-height:18px;color:#8a8a90;">
                       审核时间
@@ -156,7 +174,7 @@
         <tr>
         <td class="em-pad" style="padding:22px 40px 0 40px;">
           <div class="em-ink3" style="margin-bottom:8px;font-family:Inter,'PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:12px;line-height:18px;letter-spacing:.5px;color:#8a8a90;">审核意见</div>
-          <div style="border-left:3px solid {{.Accent}};border-radius:0 8px 8px 0;padding:2px 0 2px 16px;">
+          <div class="em-accent-{{.BadgeKey}}" style="border-left:3px solid {{.Accent}};border-radius:0 8px 8px 0;padding:2px 0 2px 16px;">
             <div class="em-ink" style="font-family:Inter,'PingFang SC','Noto Sans SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;font-size:15px;line-height:26px;color:#1d1d1f;white-space:pre-wrap;">{{.Comment}}</div>
           </div>
         </td>

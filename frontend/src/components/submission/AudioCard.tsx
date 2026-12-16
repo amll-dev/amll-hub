@@ -1,5 +1,7 @@
 import { Play } from 'lucide-react';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
+import { UserLink } from '@/components/user/UserLink';
 import { usePlayer } from '@/hooks/usePlayer';
 import type { SubmissionAudio, UserInfo } from '@/lib/types';
 
@@ -60,13 +62,24 @@ export function AudioCard({
         )}
         {audio.album && <div className="text-ink-3">专辑：{audio.album}</div>}
         {/* 标注音频上传者 */}
-        <div className="flex items-center gap-1.5 pt-1 text-xs text-ink-3">
-          <UserAvatar
-            avatar={submitterInfo?.avatar || ''}
-            name={submitterInfo?.displayName || submitter || audio.uploadedBy}
-            size={14}
-          />
-          <span>由投稿者 {submitterInfo?.displayName || submitter || audio.uploadedBy} 上传</span>
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-ink-3">
+          <span>由投稿者</span>
+          <UserLink
+            username={submitter || audio.uploadedBy}
+            className="inline-flex min-w-0 items-center gap-1.5"
+          >
+            <UserAvatar
+              avatar={submitterInfo?.avatar || ''}
+              name={submitterInfo?.displayName || submitter || audio.uploadedBy}
+              size={14}
+              username={submitter || audio.uploadedBy}
+            />
+            <UserDisplayName
+              displayName={(submitterInfo?.displayName as string) || submitter || audio.uploadedBy}
+              username={submitter || audio.uploadedBy}
+            />
+          </UserLink>
+          <span>上传</span>
         </div>
       </div>
       {audioUrl && (

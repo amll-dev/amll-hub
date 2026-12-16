@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { UserAvatar } from '@/components/submission/UserAvatar';
 import { UserDisplayName } from '@/components/submission/UserDisplayName';
+import { UserLink } from '@/components/user/UserLink';
 import type { SubmissionFileVersion } from '@/lib/types';
 
 function versionOptionLabel(v: SubmissionFileVersion): string {
@@ -254,15 +255,21 @@ export function FileVersionList({
                     </button>
                   )}
                   <span className="flex items-center gap-1.5 text-xs text-ink-2">
-                    <UserAvatar
-                      avatar={v.uploaderInfo?.avatar}
-                      name={v.uploaderInfo?.displayName || v.uploader}
-                      size={16}
-                    />
-                    <UserDisplayName
-                      displayName={v.uploaderInfo?.displayName}
+                    <UserLink
                       username={v.uploader}
-                    />
+                      className="inline-flex min-w-0 items-center gap-1.5"
+                    >
+                      <UserAvatar
+                        avatar={v.uploaderInfo?.avatar}
+                        name={v.uploaderInfo?.displayName || v.uploader}
+                        size={16}
+                        username={v.uploader}
+                      />
+                      <UserDisplayName
+                        displayName={v.uploaderInfo?.displayName}
+                        username={v.uploader}
+                      />
+                    </UserLink>
                     <span className="text-ink-3">· {formatDateTime(v.createdAt)}</span>
                   </span>
                   {isCurrent ? (

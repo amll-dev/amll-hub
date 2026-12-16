@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { statusMeta } from '@/components/submission/status';
 import { listItem } from '@/lib/motion';
 import { formatCount, formatRelativeTime } from '@/lib/format';
@@ -107,8 +108,10 @@ function CommunityHitCard({ hit, user }: { hit: CommunityHit; user: UserProfile 
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
-        <UserAvatar avatar={hit.ownerAvatar} name={ownerName} size={18} />
-        <span className="truncate">{ownerName}</span>
+        <UserAvatar avatar={hit.ownerAvatar} name={ownerName} size={18} username={hit.ownerName} />
+        <span className="min-w-0 truncate">
+          <UserDisplayName displayName={hit.ownerDisplayName} username={hit.ownerName} />
+        </span>
         <span>· {formatRelativeTime(hit.createdAt)}</span>
         <span>· #{hit.id}</span>
         {hit.kind === 'submission' && !href && (

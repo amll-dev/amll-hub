@@ -4,6 +4,7 @@ import { formatDate } from '@/lib/format';
 import { useRecruitmentDashboard } from '@/hooks/useRecruitment';
 import type { RecruitmentDashboard } from '@/lib/types';
 import { langText, statusMeta } from '@/components/submission/status';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { conditionFields } from './types';
 
 export function RecruitmentProgress({
@@ -88,7 +89,12 @@ export function RecruitmentProgress({
                 key={member.username}
                 className="flex flex-wrap justify-between gap-2 rounded border border-line p-3 text-sm"
               >
-                <span>{member.userInfo.displayName || member.username}</span>
+                <span>
+                  <UserDisplayName
+                    displayName={member.userInfo.displayName}
+                    username={member.username}
+                  />
+                </span>
                 <span className="text-ink-3">
                   有效投稿 {member.validSubmissions} / {member.requiredSubmissions} · 迭代{' '}
                   {member.attempts}

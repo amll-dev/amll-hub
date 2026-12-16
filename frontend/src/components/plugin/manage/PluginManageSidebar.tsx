@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { formatDateTime } from '@/lib/format';
 import { fadeUp } from '@/lib/motion';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { PluginChannelBadge, PluginReviewBadge } from '@/components/plugin/shared';
 import type { Plugin, PluginManagementVersion } from '@/lib/types';
 
@@ -35,9 +36,16 @@ export function PluginManageSidebar({
         <h3 className="mb-3 text-sm font-semibold text-foreground">投稿信息</h3>
         <div className="space-y-3 text-sm">
           <div className="flex items-center gap-2">
-            <UserAvatar avatar={ownerAvatar} name={ownerDisplay} size={32} />
+            <UserAvatar
+              avatar={ownerAvatar}
+              name={ownerDisplay}
+              size={32}
+              username={plugin.ownerUsername}
+            />
             <div className="min-w-0">
-              <div className="font-medium text-foreground">{ownerDisplay}</div>
+              <div className="font-medium text-foreground">
+                <UserDisplayName displayName={ownerDisplay} username={plugin.ownerUsername} />
+              </div>
               <div className="text-xs text-ink-3">发布者</div>
             </div>
           </div>
@@ -103,9 +111,13 @@ export function PluginManageSidebar({
                         avatar={v.reviewerInfo?.avatar}
                         name={v.reviewerInfo?.displayName || v.reviewer || '审核员'}
                         size={16}
+                        username={v.reviewer}
                       />
                       <span className="font-medium text-ink-2">
-                        {v.reviewerInfo?.displayName || v.reviewer || '审核员'}
+                        <UserDisplayName
+                          displayName={v.reviewerInfo?.displayName}
+                          username={v.reviewer}
+                        />
                       </span>
                       <PluginReviewBadge status={v.reviewStatus} />
                       <span className="ml-auto shrink-0 text-ink-3">

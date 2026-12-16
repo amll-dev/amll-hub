@@ -111,6 +111,8 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const isPublic = scope === 'user';
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [metrics, setMetrics] = useState({ cell: 11, gap: 3 });
 
   const { data, isPending } = useQuery({
     queryKey: isPublic
@@ -146,11 +148,36 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
   }, [grid]);
 
   const years = data?.years?.length ? data.years : [thisYear];
-  const CELL = 11; // 格子边长 px
-  const GAP = 3; // 间距 px
+  const weekCount = grid.length;
+
+  // 按容器可用宽度自适应格子尺寸，保证整年贡献墙完整显示（与个人中心观感一致）
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const compute = () => {
+      const width = el.clientWidth;
+      if (!width) return;
+      const avail = Math.max(0, width - 32); // 左侧周几标签列约 32px
+      let gap = 3;
+      let cell = Math.floor((avail - gap * Math.max(0, weekCount - 1)) / weekCount);
+      if (cell < 9) {
+        gap = 2;
+        cell = Math.floor((avail - gap * Math.max(0, weekCount - 1)) / weekCount);
+      }
+      cell = Math.min(11, Math.max(5, cell));
+      setMetrics((prev) => (prev.cell === cell && prev.gap === gap ? prev : { cell, gap }));
+    };
+    compute();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [weekCount]);
+
+  const { cell: cellSize, gap } = metrics;
 
   return (
-    <div className="min-w-0">
+    <div ref={containerRef} className="w-full min-w-0">
       {/* 标题行 */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
@@ -184,12 +211,15 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
         <div className="overflow-x-auto pb-1">
           <div className="inline-block min-w-full">
             {/* 月份标签行 */}
-            <div className="relative ml-8 h-4" style={{ width: grid.length * (CELL + GAP) }}>
+            <div
+              className="relative ml-8 h-4"
+              style={{ width: weekCount * (cellSize + gap) - gap }}
+            >
               {monthMarks.map((m) => (
                 <span
                   key={`${m.label}-${m.week}`}
                   className="absolute top-0 text-[11px] text-ink-3"
-                  style={{ left: m.week * (CELL + GAP) }}
+                  style={{ left: m.week * (cellSize + gap) }}
                 >
                   {m.label}
                 </span>
@@ -200,13 +230,13 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
               {/* 周几标签列 */}
               <div
                 className="mr-1 flex shrink-0 flex-col text-[11px] text-ink-3"
-                style={{ height: 7 * (CELL + GAP) }}
+                style={{ height: 7 * (cellSize + gap) }}
               >
                 {WEEKDAY_LABELS.map((label, i) => (
                   <span
                     key={i}
                     className="flex items-center"
-                    style={{ height: CELL + GAP, width: 28 }}
+                    style={{ height: cellSize + gap, width: 28 }}
                   >
                     {label}
                   </span>
@@ -214,11 +244,11 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
               </div>
 
               {/* 格子网格：列=周 */}
-              <div className="flex" style={{ gap: GAP }}>
+              <div className="flex" style={{ gap }}>
                 {grid.map((week, wi) => (
-                  <div key={wi} className="flex flex-col" style={{ gap: GAP }}>
+                  <div key={wi} className="flex flex-col" style={{ gap }}>
                     {week.map((cell) => (
-                      <CellBox key={cell.date} cell={cell} />
+                      <CellBox key={cell.date} cell={cell} size={cellSize} />
                     ))}
                   </div>
                 ))}
@@ -235,7 +265,7 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
           <span
             key={lv}
             className={clsx('inline-block rounded-[3px]', LEVEL_CLASS[lv])}
-            style={{ width: CELL, height: CELL }}
+            style={{ width: cellSize, height: cellSize }}
           />
         ))}
         <span>多</span>
@@ -245,7 +275,7 @@ export function ContributionWall({ username, scope = 'me' }: ContributionWallPro
 }
 
 /** 单个格子 */
-function CellBox({ cell }: { cell: Cell }) {
+function CellBox({ cell, size }: { cell: Cell; size: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ top: number; left: number; below: boolean } | null>(null);
   const level = levelOf(cell.count);
@@ -284,7 +314,7 @@ function CellBox({ cell }: { cell: Cell }) {
     <div
       ref={ref}
       className="relative"
-      style={{ width: 11, height: 11 }}
+      style={{ width: size, height: size }}
       onMouseEnter={openTip}
       onMouseLeave={() => setTip(null)}
     >

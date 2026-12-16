@@ -53,6 +53,7 @@ import { RevisionBadge } from '@/components/submission/RevisionBadge';
 import { RevisionDiffPreview } from '@/components/creator/RevisionDiffPreview';
 import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { UserAvatar } from '@/components/submission/UserAvatar';
+import { UserLink } from '@/components/user/UserLink';
 import { CommentSection } from '@/components/submission/CommentSection';
 import { useAuth } from '@/hooks/useAuth';
 import { UpdateLyricArea } from '@/components/submission/UpdateLyricArea';
@@ -402,18 +403,24 @@ function SubmissionDetailContent({
             {detail.status === 'reviewing' && detail.reviewer && (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs text-ink-2">
                 <Users className="h-3.5 w-3.5 text-primary" />
-                <UserAvatar
-                  avatar={detail.reviewerInfo?.avatar}
-                  name={detail.reviewerInfo?.displayName || detail.reviewer}
-                  size={16}
-                />
-                <span className="text-ink-3">审核人</span>
-                <span className="text-ink-2">
-                  <UserDisplayName
-                    displayName={detail.reviewerInfo?.displayName}
+                <UserLink
+                  username={detail.reviewer}
+                  className="inline-flex min-w-0 items-center gap-1.5"
+                >
+                  <UserAvatar
+                    avatar={detail.reviewerInfo?.avatar}
+                    name={detail.reviewerInfo?.displayName || detail.reviewer}
+                    size={16}
                     username={detail.reviewer}
                   />
-                </span>
+                  <span className="text-ink-3">审核人</span>
+                  <span className="text-ink-2">
+                    <UserDisplayName
+                      displayName={detail.reviewerInfo?.displayName}
+                      username={detail.reviewer}
+                    />
+                  </span>
+                </UserLink>
               </span>
             )}
             <Badge
@@ -435,6 +442,7 @@ function SubmissionDetailContent({
               avatar={detail.submitterInfo?.avatar}
               name={detail.submitterInfo?.displayName || detail.submitter}
               size={20}
+              username={detail.submitter}
             />
             <strong className="text-ink-2">
               <UserDisplayName
@@ -654,7 +662,10 @@ function SubmissionDetailContent({
                     label="Spotify ID"
                     value={platformIds.spotify.join(', ') || detail.spotifyId}
                   />
-                  <MetaItem label="投稿人" value={detail.submitter} />
+                  <MetaItem
+                    label="投稿人"
+                    value={<UserLink username={detail.submitter}>{detail.submitter}</UserLink>}
+                  />
                   <MetaItem label="语言" value={langListText(detail.languages, detail.language)} />
                   <MetaItem label="创建时间" value={formatDateTime(detail.createdAt)} />
                   {detail.fileUpdatedAt && (
@@ -892,19 +903,23 @@ function SubmissionDetailContent({
             <h3 className="mb-3 text-sm font-semibold text-foreground">投稿信息</h3>
             <div className="space-y-3 text-sm">
               {/* 投稿人 */}
-              <div className="flex items-center gap-2">
+              <UserLink
+                username={detail.submitter}
+                className="flex w-fit max-w-full items-center gap-2"
+              >
                 <UserAvatar
                   avatar={detail.submitterInfo?.avatar}
                   name={detail.submitterInfo?.displayName || detail.submitter}
                   size={32}
+                  username={detail.submitter}
                 />
-                <div className="font-medium text-foreground">
+                <div className="min-w-0 font-medium text-foreground">
                   <UserDisplayName
                     displayName={detail.submitterInfo?.displayName}
                     username={detail.submitter}
                   />
                 </div>
-              </div>
+              </UserLink>
               <div className="border-t border-line pt-2">
                 <div className="text-xs text-ink-3">创建时间</div>
                 <div className="text-foreground">{formatDateTime(detail.createdAt)}</div>
@@ -971,14 +986,23 @@ function SubmissionDetailContent({
                         return (
                           <li key={h.id} className="text-xs">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <UserAvatar avatar={h.reviewerInfo?.avatar} name={name} size={20} />
-                              <span className="font-medium text-foreground">
-                                {name}
-                                {h.reviewerInfo?.displayName &&
-                                h.reviewerInfo.displayName !== h.reviewer
-                                  ? `@${h.reviewer}`
-                                  : ''}
-                              </span>
+                              <UserLink
+                                username={h.reviewer}
+                                className="inline-flex min-w-0 items-center gap-1.5"
+                              >
+                                <UserAvatar
+                                  avatar={h.reviewerInfo?.avatar}
+                                  name={name}
+                                  size={20}
+                                  username={h.reviewer}
+                                />
+                                <span className="font-medium text-foreground">
+                                  <UserDisplayName
+                                    displayName={h.reviewerInfo?.displayName || h.reviewer}
+                                    username={h.reviewer}
+                                  />
+                                </span>
+                              </UserLink>
                               <Badge
                                 variant="outline"
                                 className={`inline-flex items-center rounded px-1.5 py-0.5 ${m.className} border-transparent`}

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
+	"github.com/amll-dev/amll-hub/backend/internal/middleware"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 	"github.com/amll-dev/amll-hub/backend/internal/repository"
 )
@@ -26,6 +27,8 @@ type UserSearchItem struct {
 	Bio           string `json:"bio"`
 	ApprovedCount int64  `json:"approvedCount"`
 	CreatedTime   string `json:"createdTime,omitempty"`
+	IsAdmin       bool   `json:"isAdmin"`
+	IsReviewer    bool   `json:"isReviewer"`
 }
 
 // UserSearchResult 用户搜索结果
@@ -42,9 +45,11 @@ type UserSearchResult struct {
 // 账号权威数据在 Casdoor（昵称、头像、注册时间），主页资料（签名）在 user_profiles，
 // 投稿数从 submissions 聚合，三者按 username 合并。
 type UserSearchService struct {
-	casdoor  *infrastructure.CasdoorClient
-	profiles *repository.UserProfileRepo
-	subs     *repository.SubmissionRepo
+	casdoor       *infrastructure.CasdoorClient
+	profiles      *repository.UserProfileRepo
+	subs          *repository.SubmissionRepo
+	reviewerCache *middleware.ReviewerCache
+	adminCache    *middleware.AdminCache
 }
 
 // NewUserSearchService 创建服务
@@ -52,8 +57,31 @@ func NewUserSearchService(
 	casdoor *infrastructure.CasdoorClient,
 	profiles *repository.UserProfileRepo,
 	subs *repository.SubmissionRepo,
+	reviewerCache *middleware.ReviewerCache,
+	adminCache *middleware.AdminCache,
 ) *UserSearchService {
-	return &UserSearchService{casdoor: casdoor, profiles: profiles, subs: subs}
+	return &UserSearchService{
+		casdoor:       casdoor,
+		profiles:      profiles,
+		subs:          subs,
+		reviewerCache: reviewerCache,
+		adminCache:    adminCache,
+	}
+}
+
+// roleFlags 查询用户是否为管理员 / 审核员（查询失败按无身份处理）
+func (s *UserSearchService) roleFlags(ctx context.Context, username string) (isAdmin, isReviewer bool) {
+	if s.adminCache != nil {
+		if ok, err := s.adminCache.IsAdmin(ctx, username); err == nil {
+			isAdmin = ok
+		}
+	}
+	if s.reviewerCache != nil {
+		if ok, err := s.reviewerCache.IsReviewer(ctx, username); err == nil {
+			isReviewer = ok
+		}
+	}
+	return isAdmin, isReviewer
 }
 
 // Search 搜索用户，返回已聚合签名与已通过投稿数的结果
@@ -107,6 +135,7 @@ func (s *UserSearchService) Search(ctx context.Context, keyword string, limit in
 			item.Bio = p.Bio
 		}
 		item.ApprovedCount = counts[u.Name]
+		item.IsAdmin, item.IsReviewer = s.roleFlags(ctx, u.Name)
 		items = append(items, item)
 	}
 
@@ -147,11 +176,13 @@ func (s *UserSearchService) GetInfos(
 					return
 				}
 				mu.Lock()
-				out[name] = UserSearchItem{
+				item := UserSearchItem{
 					Name:        u.Name,
 					DisplayName: u.DisplayName,
 					Avatar:      u.Avatar,
 				}
+				item.IsAdmin, item.IsReviewer = s.roleFlags(ctx, u.Name)
+				out[name] = item
 				mu.Unlock()
 			})
 		}()

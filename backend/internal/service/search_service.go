@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
+	"github.com/amll-dev/amll-hub/backend/internal/repository"
 	"github.com/meilisearch/meilisearch-go"
 	"github.com/redis/go-redis/v9"
 	logrus "github.com/sirupsen/logrus"
@@ -17,13 +19,19 @@ import (
 
 // SearchService 搜索服务
 type SearchService struct {
-	cfg    *config.Config
-	client *meilisearch.Client
-	redis  *redis.Client
+	cfg      *config.Config
+	client   *meilisearch.Client
+	redis    *redis.Client
+	bindings *repository.GithubBindingRepo
 }
 
-func NewSearchService(cfg *config.Config, client *meilisearch.Client, redisClient *redis.Client) *SearchService {
-	return &SearchService{cfg: cfg, client: client, redis: redisClient}
+func NewSearchService(
+	cfg *config.Config,
+	client *meilisearch.Client,
+	redisClient *redis.Client,
+	bindings *repository.GithubBindingRepo,
+) *SearchService {
+	return &SearchService{cfg: cfg, client: client, redis: redisClient, bindings: bindings}
 }
 
 // SearchRequest 搜索请求
@@ -52,6 +60,8 @@ type SearchHitResult struct {
 	LyricSnippet          string              `json:"lyricSnippet,omitempty"` // 歌词匹配片段（高亮）
 	TtmlAuthorGithub      string              `json:"ttmlAuthorGithub,omitempty"`
 	TtmlAuthorGithubLogin string              `json:"ttmlAuthorGithubLogin,omitempty"`
+	// TtmlAuthorUsername GitHub 已绑定站内账号时解析出的站点用户名，未绑定为空
+	TtmlAuthorUsername string `json:"ttmlAuthorUsername,omitempty"`
 }
 
 // SearchResult 搜索结果
@@ -98,7 +108,106 @@ func (s *SearchService) Search(ctx context.Context, req SearchRequest) (*SearchR
 			Offset: req.Offset,
 		}, nil
 	}
-	return s.searchByIndex(req)
+	res, err := s.searchByIndex(req)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveAuthorUsernames(ctx, res.Hits)
+	return res, nil
+}
+
+// resolveAuthorUsernames 批量把命中的 GitHub login 解析为已绑定的站内用户名，
+// 供前端在搜索结果中把已绑定的 GitHub 用户名链到其站内主页。
+func (s *SearchService) resolveAuthorUsernames(ctx context.Context, hits []SearchHitResult) {
+	if s.bindings == nil || len(hits) == 0 {
+		return
+	}
+	logins := make([]string, 0, len(hits))
+	for _, hit := range hits {
+		if hit.TtmlAuthorGithubLogin != "" {
+			logins = append(logins, hit.TtmlAuthorGithubLogin)
+		}
+	}
+	if len(logins) == 0 {
+		return
+	}
+	usernames, err := s.bindings.MapUsernamesByGithubLogins(ctx, logins)
+	if err != nil {
+		logrus.WithError(err).Warn("resolve author usernames failed")
+		return
+	}
+	for i := range hits {
+		login := strings.ToLower(strings.TrimSpace(hits[i].TtmlAuthorGithubLogin))
+		if login == "" {
+			continue
+		}
+		if username, ok := usernames[login]; ok {
+			hits[i].TtmlAuthorUsername = username
+		}
+	}
+}
+
+// SearchByGithubAuthor 按 TTML 作者 GitHub 身份筛选曲库歌词（主页 GitHub 投稿展示用）。
+// 同时匹配登录名与 GitHub 数字 ID，避免用户改名后旧歌词漏展示；
+// 口径与搜索页「歌词作者」一致：过滤组内代表版本，按提交时间倒序。
+func (s *SearchService) SearchByGithubAuthor(
+	ctx context.Context, login string, githubID int64, limit, offset int,
+) (*SearchResult, error) {
+	login = strings.TrimSpace(login)
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if login == "" && githubID <= 0 {
+		return &SearchResult{Hits: []SearchHitResult{}, Limit: limit, Offset: offset}, nil
+	}
+
+	index := s.client.Index(s.cfg.MeiliSearch.Index)
+	var filter string
+	switch {
+	case login != "" && githubID > 0:
+		filter = fmt.Sprintf(
+			`(ttmlAuthorGithubLogin = "%s" OR ttmlAuthorGithub = "%s")`,
+			meiliEscape(login), strconv.FormatInt(githubID, 10),
+		)
+	case login != "":
+		filter = fmt.Sprintf(`ttmlAuthorGithubLogin = "%s"`, meiliEscape(login))
+	default:
+		filter = fmt.Sprintf(`ttmlAuthorGithub = "%d"`, githubID)
+	}
+	if s.headFilterOn() {
+		filter = mergeFilter(filter, "isGroupHead = true")
+	}
+	searchReq := meilisearch.SearchRequest{
+		Query:                "",
+		Limit:                int64(limit),
+		Offset:               int64(offset),
+		Filter:               filter,
+		AttributesToRetrieve: searchGroupFields,
+		Sort:                 []string{"commitTimestamp:desc"},
+	}
+	resp, err := index.Search(searchReq.Query, &searchReq)
+	if err != nil {
+		logrus.WithError(err).Warn("meilisearch github author search failed")
+		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
+	}
+	hits := make([]SearchHitResult, 0, len(resp.Hits))
+	for _, raw := range resp.Hits {
+		hits = append(hits, convertHit(raw))
+	}
+	s.resolveAuthorUsernames(ctx, hits)
+	return &SearchResult{
+		Hits:             hits,
+		TotalHits:        resp.EstimatedTotalHits,
+		Limit:            limit,
+		Offset:           offset,
+		ProcessingTimeMs: int(resp.ProcessingTimeMs),
+	}, nil
 }
 
 // searchByIndex 索引层预分组路径（SEARCH_GROUP_FILTER = true）：

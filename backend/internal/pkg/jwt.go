@@ -21,6 +21,9 @@ type Claims struct {
 	Avatar      string `json:"avatar"`      // 头像 URL
 	// Ver 会话版本号。缺省（旧 token）按 0 处理，递增后旧 token 立即失效。
 	Ver int64 `json:"ver,omitempty"`
+	// Dev 签发该 token 的设备标识（浏览器 X-Device-ID）。
+	// 为空表示该登录路径没有设备标识（如第三方 OAuth 回调），不参与单设备下线校验。
+	Dev string `json:"dev,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -45,7 +48,8 @@ type UserTokenInput struct {
 	DisplayName string
 	Email       string
 	Avatar      string
-	Ver         int64 // 用户当前会话版本号
+	Ver         int64  // 用户当前会话版本号
+	Dev         string // 签发设备标识，用于单设备下线
 }
 
 // SignUserToken 按统一结构签发站点 JWT。
@@ -59,6 +63,7 @@ func SignUserToken(in UserTokenInput, secret string, ttl time.Duration) (string,
 		Email:       in.Email,
 		Avatar:      in.Avatar,
 		Ver:         in.Ver,
+		Dev:         in.Dev,
 	}, secret, ttl)
 }
 

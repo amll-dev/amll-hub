@@ -16,7 +16,7 @@ func (h *AuthHandler) CreateQRCode(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	result, err := h.svc.CreateQRTicket(ctx)
+	result, err := h.svc.CreateQRTicket(ctx, loginMeta(c))
 	if err != nil {
 		writeAuthErr(c, err)
 		return

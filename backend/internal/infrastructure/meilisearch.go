@@ -59,11 +59,11 @@ func EnsureMeiliSearchIndex(client *meilisearch.Client, indexName string) error 
 	sortable := []string{
 		"commitTimestamp",
 	}
-	// rankingRules：纯相关性排序，不含 sort
-	// 组内「取最新版本」已下沉到索引层（Worker 预计算 isGroupHead），
-	// 搜索时只需用 isGroupHead = true 过滤，不再在应用层拉全量做并查集分组。
+	// rankingRules：相关性排序 + sort 规则。
+	// 必须包含 "sort"，否则带 sort 参数的查询（如主页按提交时间倒序展示 GitHub 投稿）会报
+	// invalid_search_sort；未传 sort 参数时 sort 规则不参与排序，不影响现有搜索相关性。
 	rankingRules := []string{
-		"words", "typo", "proximity", "attribute", "exactness",
+		"words", "typo", "proximity", "attribute", "sort", "exactness",
 	}
 
 	if _, err := index.UpdateSearchableAttributes(&searchable); err != nil {

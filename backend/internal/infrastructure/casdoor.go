@@ -18,6 +18,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
+	"github.com/amll-dev/amll-hub/backend/internal/infrastructure/device"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 )
 
@@ -165,6 +166,8 @@ type LoginMeta struct {
 	DeviceID  string
 	ClientIP  string
 	UserAgent string
+	// Hints 前端采集的 Client Hints，缺失时设备名退化为纯 UA 解析
+	Hints device.Hints
 }
 
 // applyLoginMeta 把客户端信息写入发往 Casdoor 的请求头
@@ -179,6 +182,11 @@ func applyLoginMeta(req *http.Request, meta LoginMeta) {
 	}
 	if meta.UserAgent != "" {
 		req.Header.Set("User-Agent", meta.UserAgent)
+	}
+	// 设备名在这里统一拼好再交给 Casdoor：Casdoor 是独立部署的进程，
+	// 拿不到本包的解析逻辑，只能消费这份结果（URL 编码以承载中文）。
+	if label := device.Describe(meta.UserAgent, meta.Hints); label != "" {
+		req.Header.Set("X-Device-Label", url.QueryEscape(label))
 	}
 }
 

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Cake, CalendarDays, ShieldQuestion, UserRound } from 'lucide-react';
+import { Cake, CalendarDays, Github, ShieldQuestion, UserRound } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
 import { GENDER_LABEL } from '@/lib/profile';
@@ -46,6 +46,14 @@ export function ProfileInfoCard({
       hideWhenEmpty: true,
     },
   ];
+  if (profile.githubLogin) {
+    rows.splice(1, 0, {
+      key: 'github',
+      icon: Github,
+      label: 'GitHub',
+      value: `@${profile.githubLogin}`,
+    });
+  }
 
   return (
     <Card className={cn('gap-0 p-4', className)}>

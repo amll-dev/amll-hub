@@ -1,6 +1,7 @@
 import { CalendarRange, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { Badge } from '@/components/ui/badge';
+import { UserIdentityBadge } from '@/components/user/UserIdentityBadge';
 import { SectionCard } from '@/components/profile/SectionCard';
 import { ProfileUserCard } from '@/components/profile/ProfileUserCard';
 import { ContributionWall } from '@/components/profile/ContributionWall';
@@ -34,8 +35,7 @@ export function ProfileHome() {
           <div className="flex items-center justify-between gap-4 py-3">
             <dt className="shrink-0 text-sm text-ink-3">身份</dt>
             <dd className="flex flex-wrap items-center justify-end gap-2">
-              {user.isAdmin && <Badge>管理员</Badge>}
-              {user.isReviewer && <Badge variant="warning">审核员</Badge>}
+              <UserIdentityBadge isAdmin={user.isAdmin} isReviewer={user.isReviewer} />
               {!user.isAdmin && !user.isReviewer && <Badge variant="secondary">普通用户</Badge>}
             </dd>
           </div>
