@@ -23,6 +23,8 @@ var (
 	ErrOneClickInvalidToken = errors.New("invalid one-click token")
 	// ErrOneClickUserNotFound 手机号未注册，且 Casdoor 未开启自动注册
 	ErrOneClickUserNotFound = errors.New("one-click user not found")
+	// ErrOneClickSignupTicketInvalid 一键登录注册票据不存在或已过期
+	ErrOneClickSignupTicketInvalid = errors.New("one-click signup ticket invalid")
 	// ErrOneClickMfaRequired 用户启用了 MFA，不能走一键登录
 	ErrOneClickMfaRequired = errors.New("one-click mfa required")
 	// ErrOneClickRateLimited 一键登录请求过于频繁

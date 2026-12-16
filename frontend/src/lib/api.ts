@@ -237,9 +237,14 @@ async function baseRequest<T>(
   // 若未带 token（如找回密码接口验证码错误），仅抛错，不触发登录窗
   if (res.status === 401) {
     let msg = '登录已失效，请重新登录';
+    let code = 401;
+    let data: unknown;
     try {
       const j = (await res.json()) as ApiResponse<T>;
       if (j.message) msg = j.message;
+      // 保留业务码与数据：如一键登录「手机号未注册」需读取注册票据
+      if (typeof j.code === 'number' && j.code !== 0) code = j.code;
+      data = j.data;
     } catch {
       // 忽略解析失败
     }
@@ -251,7 +256,7 @@ async function baseRequest<T>(
         new CustomEvent('auth:required', { detail: { notice: authNoticeFor(path) } })
       );
     }
-    throw new ApiError(msg, 401);
+    throw new ApiError(msg, code, data);
   }
 
   if (res.status === 413) {
@@ -634,6 +639,8 @@ export const api = {
     email: string;
     emailCode: string;
     displayName: string;
+    /** 一键登录未注册手机号签发的注册票据，传入后免手机验证码 */
+    oneClickTicket?: string;
   }): Promise<void> {
     return request<void>('/api/v1/auth/register', {
       method: 'POST',

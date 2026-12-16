@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,6 +16,27 @@ import (
 
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
 )
+
+const (
+	// 一次一键登录签发的注册票据有效期：与 Casdoor 侧凭证有效期一致
+	oneClickSignupTicketPrefix = "oneclick:signup:"
+	oneClickSignupTicketTTL    = 10 * time.Minute
+)
+
+// OneClickSignupRequired 一键登录的手机号已通过运营商校验但尚未注册。
+// 错误里携带短期注册票据和已验证手机号，前端据此跳注册页并免手机验证码。
+type OneClickSignupRequired struct {
+	SignupTicket string
+	Phone        string
+}
+
+func (e *OneClickSignupRequired) Error() string { return "one-click signup required" }
+
+// OneClickSignupTicket 注册票据在 Redis 中保存的内容
+type OneClickSignupTicket struct {
+	Phone              string `json:"phone"`
+	CasdoorSignupToken string `json:"casdoorSignupToken"`
+}
 
 // OneClickService 网页「本机号码一键登录」
 type OneClickService struct {
@@ -98,10 +122,83 @@ func (s *OneClickService) Login(ctx context.Context, spToken string, meta infras
 
 	accessToken, err := s.casdoor.ExchangeMobileOneClickH5(ctx, spToken)
 	if err != nil {
-		return nil, classifyOneClickErr(err)
+		return nil, s.handleExchangeError(ctx, err)
 	}
 
 	return s.finishCasdoorLogin(ctx, accessToken, meta)
+}
+
+// handleExchangeError 处理 Casdoor 一键登录换 token 失败：
+// 未注册手机号会附带注册凭证，转成站内一次性注册票据；其余错误按原逻辑分类。
+func (s *OneClickService) handleExchangeError(ctx context.Context, err error) error {
+	var oauthErr *infrastructure.CasdoorOAuthError
+	if errors.As(err, &oauthErr) && oauthErr.SignupToken != "" && oauthErr.SignupPhone != "" {
+		ticket, issueErr := s.IssueSignupTicket(ctx, oauthErr.SignupPhone, oauthErr.SignupToken)
+		if issueErr != nil {
+			logrus.WithError(issueErr).Warn("issue one-click signup ticket failed")
+			return issueErr
+		}
+		return &OneClickSignupRequired{SignupTicket: ticket, Phone: oauthErr.SignupPhone}
+	}
+	return classifyOneClickErr(err)
+}
+
+// IssueSignupTicket 为已验证但未注册的手机号签发短期一次性注册票据
+func (s *OneClickService) IssueSignupTicket(ctx context.Context, phone, casdoorSignupToken string) (string, error) {
+	if s == nil || s.rdb == nil {
+		return "", fmt.Errorf("%w: redis unavailable", ErrUpstreamUnavailable)
+	}
+	phone = strings.TrimSpace(phone)
+	casdoorSignupToken = strings.TrimSpace(casdoorSignupToken)
+	if phone == "" || casdoorSignupToken == "" {
+		return "", ErrOneClickSignupTicketInvalid
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("%w: generate signup ticket: %v", ErrUpstreamUnavailable, err)
+	}
+	ticket := base64.RawURLEncoding.EncodeToString(buf)
+	data, err := json.Marshal(OneClickSignupTicket{Phone: phone, CasdoorSignupToken: casdoorSignupToken})
+	if err != nil {
+		return "", fmt.Errorf("%w: encode signup ticket: %v", ErrUpstreamUnavailable, err)
+	}
+	if err := s.rdb.Set(ctx, oneClickSignupTicketPrefix+ticket, data, oneClickSignupTicketTTL).Err(); err != nil {
+		return "", fmt.Errorf("%w: save signup ticket: %v", ErrUpstreamUnavailable, err)
+	}
+	return ticket, nil
+}
+
+// ResolveSignupTicket 读取注册票据（不消费，校验失败后可重试）
+func (s *OneClickService) ResolveSignupTicket(ctx context.Context, ticket string) (*OneClickSignupTicket, error) {
+	ticket = strings.TrimSpace(ticket)
+	if ticket == "" {
+		return nil, ErrOneClickSignupTicketInvalid
+	}
+	if s == nil || s.rdb == nil {
+		return nil, fmt.Errorf("%w: redis unavailable", ErrUpstreamUnavailable)
+	}
+	data, err := s.rdb.Get(ctx, oneClickSignupTicketPrefix+ticket).Bytes()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, ErrOneClickSignupTicketInvalid
+		}
+		return nil, fmt.Errorf("%w: load signup ticket: %v", ErrUpstreamUnavailable, err)
+	}
+	var payload OneClickSignupTicket
+	if err := json.Unmarshal(data, &payload); err != nil ||
+		payload.Phone == "" || payload.CasdoorSignupToken == "" {
+		return nil, ErrOneClickSignupTicketInvalid
+	}
+	return &payload, nil
+}
+
+// ConsumeSignupTicket 注册成功后删除票据（一次性）
+func (s *OneClickService) ConsumeSignupTicket(ctx context.Context, ticket string) error {
+	ticket = strings.TrimSpace(ticket)
+	if s == nil || s.rdb == nil || ticket == "" {
+		return nil
+	}
+	return s.rdb.Del(ctx, oneClickSignupTicketPrefix+ticket).Err()
 }
 
 // LoginNative 用 Android/iOS 原生 SDK 返回的运营商 token 完成登录。

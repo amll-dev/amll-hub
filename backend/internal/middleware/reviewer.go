@@ -61,7 +61,7 @@ func NewReviewerCache(repo *repository.ReviewerRepo, ttl time.Duration) *Reviewe
 // nameListLoader 名单查询函数（供泛化缓存使用）
 type nameListLoader func(ctx context.Context) ([]string, error)
 
-// checkNameInList 通用名单缓存检查（缓存未命中时查 DB）。
+// check 通用名单缓存检查（缓存未命中时查 DB）。
 // 缓存过期时只允许一个调用方回源加载，其余并发请求等待同一次加载结果，
 // 避免高并发下同时执行多份 ListAll() 全表查询。
 func (rc *cachedReviewer) check(ctx context.Context, username string, load nameListLoader) (bool, error) {
@@ -69,7 +69,7 @@ func (rc *cachedReviewer) check(ctx context.Context, username string, load nameL
 		return false, nil
 	}
 	for {
-		// fast path: 读缓存
+		// fast path: 读锁只读缓存与 loading 标记
 		rc.mu.RLock()
 		now := time.Now()
 		if rc.loaded && now.Before(rc.expireAt) {
@@ -77,9 +77,10 @@ func (rc *cachedReviewer) check(ctx context.Context, username string, load nameL
 			rc.mu.RUnlock()
 			return ok, nil
 		}
-		if rc.loading != nil {
-			wait := rc.loading
-			rc.mu.RUnlock()
+		wait := rc.loading
+		rc.mu.RUnlock()
+
+		if wait != nil {
 			select {
 			case <-wait:
 				// 加载完成（或失效/失败）后重新检查；若缓存已填充可直接命中
@@ -88,44 +89,72 @@ func (rc *cachedReviewer) check(ctx context.Context, username string, load nameL
 				return false, ctx.Err()
 			}
 		}
+
+		// slow path: 升级写锁后双重检查，确保只有一个调用方写入 loading
+		rc.mu.Lock()
+		now = time.Now()
+		if rc.loaded && now.Before(rc.expireAt) {
+			_, ok := rc.names[username]
+			rc.mu.Unlock()
+			return ok, nil
+		}
+		if rc.loading != nil {
+			wait = rc.loading
+			rc.mu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}
 		generation := rc.generation
 		done := make(chan struct{})
 		rc.loading = done
-		rc.mu.RUnlock()
+		rc.mu.Unlock()
 
-		// slow path: 只由一个调用方查 DB
-		names, err := load(ctx)
-		if err != nil {
-			rc.mu.Lock()
-			if rc.loading == done {
-				rc.loading = nil
-				close(done)
-			}
-			rc.mu.Unlock()
-			return false, err
-		}
-		set := make(map[string]struct{}, len(names))
-		for _, n := range names {
-			set[n] = struct{}{}
-		}
+		return rc.loadAndStore(ctx, username, generation, done, load)
+	}
+}
 
+// loadAndStore 执行回源查询并在锁内写回缓存、清理 loading 并唤醒等待者。
+func (rc *cachedReviewer) loadAndStore(
+	ctx context.Context,
+	username string,
+	generation uint64,
+	done chan struct{},
+	load nameListLoader,
+) (bool, error) {
+	defer func() {
 		rc.mu.Lock()
-		// 撤权等变更在 load 期间发生：丢弃这份可能过期的名单，本次仍用刚查到的
-		// DB 结果回答，下次请求会重新加载，避免旧结果把缓存「复活」。
-		if rc.generation == generation {
-			rc.names = set
-			rc.expireAt = time.Now().Add(rc.ttl)
-			rc.loaded = true
-		}
 		if rc.loading == done {
 			rc.loading = nil
 			close(done)
 		}
 		rc.mu.Unlock()
+	}()
 
-		_, ok := set[username]
-		return ok, nil
+	names, err := load(ctx)
+	if err != nil {
+		return false, err
 	}
+	set := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		set[n] = struct{}{}
+	}
+
+	rc.mu.Lock()
+	// 撤权等变更在 load 期间发生：丢弃这份可能过期的名单，本次仍用刚查到的
+	// DB 结果回答，下次请求会重新加载，避免旧结果把缓存「复活」。
+	if rc.generation == generation {
+		rc.names = set
+		rc.expireAt = time.Now().Add(rc.ttl)
+		rc.loaded = true
+	}
+	rc.mu.Unlock()
+
+	_, ok := set[username]
+	return ok, nil
 }
 
 // IsReviewer 检查是否审核员（缓存未命中时查 DB）

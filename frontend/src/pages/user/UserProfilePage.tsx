@@ -288,13 +288,7 @@ export function UserProfilePage() {
           </AnimatePresence>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_288px]">
-            <motion.div
-              key={`${name}:${tab}:${isSelfView ? 'self' : 'visitor'}`}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-              className="min-w-0"
-            >
+            <div key={`${name}:${tab}:${isSelfView ? 'self' : 'visitor'}`} className="min-w-0">
               {tab === 'overview' && (
                 <UserOverviewTab
                   name={name}
@@ -310,7 +304,7 @@ export function UserProfilePage() {
                 />
               )}
               {tab === 'activity' && <UserActivityTab name={name} isSelf={isSelfView} />}
-            </motion.div>
+            </div>
 
             <motion.aside
               key={`aside-${name}:${isSelfView ? 'self' : 'visitor'}`}

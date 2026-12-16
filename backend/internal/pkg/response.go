@@ -42,7 +42,18 @@ const (
 	CodeOneClickMfaRequired  = 4103
 	CodeOneClickDisabled     = 4104
 	CodeOneClickRateLimited  = 4105
+	// 一键登录签发的注册票据失效 / 过期
+	CodeOneClickSignupTicketInvalid = 4106
 )
+
+// FailWithData 失败响应（附带结构化数据，供前端按需读取）
+func FailWithData(c *gin.Context, httpCode, code int, message string, data any) {
+	c.JSON(httpCode, Response{
+		Code:    code,
+		Message: message,
+		Data:    data,
+	})
+}
 
 // 失败响应
 func Fail(c *gin.Context, httpCode, code int, message string) {

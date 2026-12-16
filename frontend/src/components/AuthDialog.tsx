@@ -540,6 +540,22 @@ export function AuthDialog() {
         console.warn('[oneclick] 本机号码检测失败，回退登录表单：', e.message);
         return;
       }
+      // 手机号未注册：后端附带注册票据与已验证手机号，跳注册页免重新验证手机号
+      if (e instanceof ApiError && e.code === 4102 && e.details && typeof e.details === 'object') {
+        const { signupTicket, phone } = e.details as { signupTicket?: unknown; phone?: unknown };
+        if (typeof signupTicket === 'string' && signupTicket) {
+          handleClose();
+          navigate('/register', {
+            state: {
+              oneClickSignup: {
+                ticket: signupTicket,
+                phone: typeof phone === 'string' ? phone : '',
+              },
+            },
+          });
+          return;
+        }
+      }
       setError(e.message || '一键登录失败，请使用短信验证码或密码登录');
     },
   });

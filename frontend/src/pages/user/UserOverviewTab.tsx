@@ -1,7 +1,6 @@
 import { useMemo, type ComponentType } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import {
   CalendarDays,
   FileText,
@@ -14,7 +13,6 @@ import {
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { formatDate } from '@/lib/format';
-import { fadeUp, listItem, staggerContainer } from '@/lib/motion';
 import { useSearchIpMatch } from '@/hooks/useSearchIpMatch';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListSkeleton } from '@/components/ui/Skeleton';
@@ -72,15 +70,11 @@ export function UserOverviewTab({
 
   if (highlightsQuery.error) {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-      >
+      <div>
         <p className="rounded-lg border border-line bg-card px-4 py-8 text-center text-sm text-error">
           {highlightsQuery.error instanceof Error ? highlightsQuery.error.message : '加载失败'}
         </p>
-      </motion.div>
+      </div>
     );
   }
 
@@ -88,11 +82,7 @@ export function UserOverviewTab({
   const hasGithub = githubLogin !== undefined && githubLogin !== '' && githubItems.length > 0;
   if (groups.length === 0 && !hasGithub) {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-      >
+      <div>
         <EmptyState
           icon={FileText}
           title={isSelf ? '还没有通过审核的投稿' : '暂无公开投稿'}
@@ -100,12 +90,14 @@ export function UserOverviewTab({
             isSelf ? '投稿通过审核后，会按类型展示在这里' : '该用户还没有通过审核的公开投稿'
           }
         />
-      </motion.div>
+      </div>
     );
   }
 
+  // 主页内容不做 Framer Motion 入场动画：此前嵌套 variants 在部分缓存/时序下
+  // 会把分组停留在 opacity: 0，表现为主页 Tab 偶发空白、切换 Tab 后才恢复。
   return (
-    <motion.div className="space-y-7" variants={staggerContainer} initial="hidden" animate="show">
+    <div className="space-y-7">
       {groups.map((group) => (
         <HighlightSection
           key={group.type}
@@ -118,7 +110,7 @@ export function UserOverviewTab({
       ))}
 
       {hasGithub && (
-        <motion.section variants={fadeUp}>
+        <section>
           <div className="mb-2 flex items-center justify-between gap-3">
             <h2 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
               <Github className="h-4 w-4 shrink-0 text-ink-3" />
@@ -132,21 +124,16 @@ export function UserOverviewTab({
               查看更多 ›
             </Link>
           </div>
-          <motion.ul
-            className="space-y-2"
-            variants={staggerContainer}
-            initial="hidden"
-            animate="show"
-          >
+          <ul className="space-y-2">
             {githubItems.map((hit) => (
-              <motion.li key={hit.id} variants={listItem}>
+              <li key={hit.id}>
                 <LyricResultCard hit={hit} ipMatch={ipMatch} />
-              </motion.li>
+              </li>
             ))}
-          </motion.ul>
-        </motion.section>
+          </ul>
+        </section>
       )}
-    </motion.div>
+    </div>
   );
 }
 
@@ -164,7 +151,7 @@ function HighlightSection({
   const Icon = meta.icon;
 
   return (
-    <motion.section variants={fadeUp}>
+    <section>
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
           <Icon className="h-4 w-4 shrink-0 text-ink-3" />
@@ -182,7 +169,7 @@ function HighlightSection({
         )}
       </div>
 
-      <motion.ul className="space-y-2" variants={staggerContainer} initial="hidden" animate="show">
+      <ul className="space-y-2">
         {group.items.map((item) => (
           <HighlightRow
             key={`${group.type}-${item.id}`}
@@ -191,8 +178,8 @@ function HighlightSection({
             isSelf={isSelf}
           />
         ))}
-      </motion.ul>
-    </motion.section>
+      </ul>
+    </section>
   );
 }
 
@@ -227,7 +214,7 @@ function HighlightRow({
     'flex w-full items-center justify-between gap-3 rounded-md border border-line bg-background px-4 py-2.5 text-left transition-colors';
 
   return (
-    <motion.li variants={listItem}>
+    <li>
       {href ? (
         <Link to={href} className={cn(rowClass, 'hover:bg-surface-2')}>
           {content}
@@ -235,6 +222,6 @@ function HighlightRow({
       ) : (
         <div className={rowClass}>{content}</div>
       )}
-    </motion.li>
+    </li>
   );
 }

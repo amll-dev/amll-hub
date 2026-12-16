@@ -1110,6 +1110,8 @@ type SignupRequest struct {
 	PhoneCode    string `json:"phoneCode,omitempty"`
 	CountryCode  string `json:"countryCode,omitempty"`
 	DisplayName  string `json:"name"`
+	// OneClickSignupToken 一键登录未注册手机号签发的一次性注册凭证（免手机验证码）
+	OneClickSignupToken string `json:"oneClickSignupToken,omitempty"`
 }
 
 // Signup 注册新用户
@@ -1520,6 +1522,9 @@ type oauthTokenResponse struct {
 	Scope            string `json:"scope"`
 	Error            string `json:"error"`
 	ErrorDescription string `json:"error_description"`
+	// 一键登录发现手机号未注册时 Casdoor 附带的注册凭证与已验证手机号
+	SignupToken string `json:"signup_token"`
+	SignupPhone string `json:"signup_phone"`
 }
 
 const (
@@ -1578,7 +1583,14 @@ func (c *CasdoorClient) exchangeMobileOneClickToken(ctx context.Context, grantTy
 		if msg == "" {
 			msg = fmt.Sprintf("status_code: %d", resp.StatusCode)
 		}
-		return "", &CasdoorOAuthError{Code: tr.Error, Description: tr.ErrorDescription, StatusCode: resp.StatusCode, Message: msg}
+		return "", &CasdoorOAuthError{
+			Code:        tr.Error,
+			Description: tr.ErrorDescription,
+			StatusCode:  resp.StatusCode,
+			Message:     msg,
+			SignupToken: tr.SignupToken,
+			SignupPhone: tr.SignupPhone,
+		}
 	}
 	return tr.AccessToken, nil
 }
@@ -1589,6 +1601,9 @@ type CasdoorOAuthError struct {
 	Description string
 	StatusCode  int
 	Message     string
+	// SignupToken / SignupPhone 仅一键登录发现手机号未注册时返回
+	SignupToken string
+	SignupPhone string
 }
 
 func (e *CasdoorOAuthError) Error() string { return e.Message }
