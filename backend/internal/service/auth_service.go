@@ -979,6 +979,11 @@ func (s *AuthService) Register(ctx context.Context, req RegisterRequest) error {
 	}); err != nil {
 		logrus.WithFields(logrus.Fields{"username": req.Username, "error": err}).Warn("casdoor signup failed")
 		norm := normalizeCasdoorErr(err)
+		// 一键注册凭证由 Casdoor 校验；失效时仍按注册票据失效返回，前端据此退回短信验证码注册
+		if req.CasdoorSignupToken != "" &&
+			strings.Contains(strings.ToLower(err.Error()), "one-click signup token") {
+			return ErrOneClickSignupTicketInvalid
+		}
 		switch {
 		case errors.Is(norm, errCasdoorAlreadyExists):
 			return ErrUserAlreadyExists

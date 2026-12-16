@@ -19,7 +19,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { useAliyunCaptcha } from '@/hooks/useAliyunCaptcha';
 import { useCountdown } from '@/hooks/useCountdown';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { compressImageAreaTo, type CropArea } from '@/lib/image';
 import { queryKeys } from '@/lib/query';
 import { buttonTap } from '@/lib/motion';
@@ -90,7 +90,6 @@ export function Register() {
     if (typeof ticket !== 'string' || !ticket.trim()) return null;
     return { ticket, phone: typeof phone === 'string' ? phone : '' };
   }, [location.state]);
-  const oneClickMode = oneClickSignup !== null;
   // 来自 GitHub 绑定流程的凭证（/register#token=<uuid>，放在 fragment 中避免入日志）
   const bindToken = useMemo(() => {
     const hash = window.location.hash.replace(/^#/, '');
@@ -101,6 +100,23 @@ export function Register() {
   const [avatarFile, setAvatarFile] = useAtom(avatarFileAtom);
   const [avatarPreview, setAvatarPreview] = useAtom(avatarPreviewAtom);
   const [error, setError] = useAtom(registerErrorAtom);
+  // 一键票据失效或用户主动切换时退回普通注册（短信验证码）；按票据记录失效状态，
+  // 重新一键登录拿到新票据后自动恢复一键注册模式
+  const [oneClickFallback, setOneClickFallback] = useState<{
+    ticket: string;
+    notice: string;
+  } | null>(null);
+  const oneClickMode =
+    oneClickSignup !== null && oneClickFallback?.ticket !== oneClickSignup.ticket;
+  const oneClickFallbackNotice =
+    oneClickSignup && oneClickFallback?.ticket === oneClickSignup.ticket
+      ? oneClickFallback.notice
+      : '';
+  const switchToSmsRegister = (notice: string) => {
+    if (!oneClickSignup) return;
+    setOneClickFallback({ ticket: oneClickSignup.ticket, notice });
+    setError('');
+  };
   // 账号已创建但自动登录失败：用中性提示引导手动登录，不再走红色错误框
   // （走错误框会让用户以为注册失败，再点一次注册必然撞「用户名已存在」）
   const [manualLogin, setManualLogin] = useState(false);
@@ -353,7 +369,7 @@ export function Register() {
         email: vars.email,
         emailCode: vars.emailCode,
         displayName: vars.displayName,
-        ...(oneClickSignup ? { oneClickTicket: oneClickSignup.ticket } : {}),
+        ...(oneClickMode && oneClickSignup ? { oneClickTicket: oneClickSignup.ticket } : {}),
       });
       try {
         return await api.login(vars.username, vars.password);
@@ -405,7 +421,16 @@ export function Register() {
       }
       navigate('/profile');
     },
-    onError: (e: Error) => setError(e.message || '注册失败'),
+    onError: (e: Error) => {
+      // 一键注册票据失效（过期 / Redis 丢票）：退回普通注册，保留已填字段改用短信验证码
+      if (oneClickMode && e instanceof ApiError && e.code === 4106) {
+        switchToSmsRegister(
+          '一键注册凭证已失效，已切换为短信验证码注册，请重新获取并填写手机验证码，或点击「重新一键登录」重新验证。'
+        );
+        return;
+      }
+      setError(e.message || '注册失败');
+    },
   });
 
   const submitting = registerMutation.isPending;
@@ -457,10 +482,31 @@ export function Register() {
           </div>
         )}
 
-        {oneClickSignup && (
-          <div className="mb-6 rounded-lg border border-line bg-primary-soft px-4 py-3 text-sm text-ink-2">
-            <span className="font-medium text-primary">{oneClickSignup.phone}</span>{' '}
-            已通过本机号码验证，注册时无需重新验证手机号。
+        {oneClickMode && oneClickSignup && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-primary-soft px-4 py-3 text-sm text-ink-2">
+            <span>
+              <span className="font-medium text-primary">{oneClickSignup.phone}</span>{' '}
+              已通过本机号码验证，注册时无需重新验证手机号。
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                switchToSmsRegister('已切换为短信验证码注册，请获取并填写手机验证码。')
+              }
+            >
+              改用短信验证码
+            </Button>
+          </div>
+        )}
+
+        {oneClickFallbackNotice && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-ink-2">
+            <span>{oneClickFallbackNotice}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => openLogin()}>
+              重新一键登录
+            </Button>
           </div>
         )}
 
@@ -556,7 +602,7 @@ export function Register() {
             </div>
 
             {/* 手机号 + 手机验证码（一键登录注册时手机号已验证，只读展示并免验证码） */}
-            {oneClickSignup ? (
+            {oneClickMode ? (
               <FormField
                 control={form.control}
                 name="phone"
