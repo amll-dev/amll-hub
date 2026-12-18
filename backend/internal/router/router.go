@@ -196,6 +196,9 @@ func New(deps RouterDeps) *gin.Engine {
 		AllowHeaders: []string{
 			"Accept", "Authorization", "Content-Type", "Origin",
 			"Range", "X-Request-ID",
+			// 前端所有请求都会带设备识别头（含公开只读接口），预检必须放行
+			"X-Device-ID", "X-Device-Model", "X-Device-Platform",
+			"X-Device-Platform-Version", "X-Device-Form",
 		},
 		ExposeHeaders:    publicExposeHeaders,
 		AllowCredentials: false,
