@@ -89,3 +89,62 @@ func (h *SyncHandler) Status(c *gin.Context) {
 
 	pkg.OK(c, result)
 }
+
+// ReviewStatus GET /api/v1/manage/lexicon/status
+// 审核中心词库状态：当前同步状态、上游最新 commit、最近同步历史
+func (h *SyncHandler) ReviewStatus(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	result, err := h.svc.GetReviewStatus(ctx)
+	if err != nil {
+		logrus.WithError(err).Error("get lexicon status failed")
+		pkg.InternalError(c, "查询词库状态失败")
+		return
+	}
+
+	pkg.OK(c, result)
+}
+
+// TriggerFromReview POST /api/v1/manage/lexicon/sync
+// 审核中心手动触发同步（审核员 / 超管）
+func (h *SyncHandler) TriggerFromReview(c *gin.Context) {
+	h.triggerFromReview(c, false)
+}
+
+// TriggerFullFromReview POST /api/v1/manage/lexicon/full-sync
+// 审核中心手动触发全量同步（审核员 / 超管）
+func (h *SyncHandler) TriggerFullFromReview(c *gin.Context) {
+	h.triggerFromReview(c, true)
+}
+
+func (h *SyncHandler) triggerFromReview(c *gin.Context, full bool) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	triggeredBy := "manual"
+	if full {
+		triggeredBy = "manual_full"
+	}
+
+	var (
+		result *service.TriggerSyncResult
+		err    error
+	)
+	if full {
+		result, err = h.svc.TriggerFullSync(ctx, triggeredBy)
+	} else {
+		result, err = h.svc.TriggerSync(ctx, triggeredBy)
+	}
+	if err != nil {
+		if errors.Is(err, service.ErrUpstreamUnavailable) {
+			writeUpstreamErr(c, err, "触发同步失败，上游服务不可用")
+			return
+		}
+		logrus.WithError(err).Error("trigger sync from review failed")
+		pkg.InternalError(c, "触发同步失败")
+		return
+	}
+
+	pkg.OK(c, result)
+}

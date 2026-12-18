@@ -133,6 +133,8 @@ export interface LyricResultCardProps {
   historyHref?: string;
   /** 自定义操作区；不传时使用搜索默认操作（播放 / 查看 / 历史版本 / 下载） */
   actions?: ReactNode;
+  /** 歌词累计播放量（不传时不显示） */
+  playCount?: number;
   className?: string;
 }
 
@@ -144,11 +146,16 @@ export function LyricResultCard({
   viewHref,
   historyHref,
   actions,
+  playCount,
   className,
 }: LyricResultCardProps) {
   const platforms = Object.entries(hit.platformIds ?? {}).flatMap(([k, ids]) =>
     (ids ?? []).map((id) => ({ platform: k, id }))
   );
+  // 标题用真实 <Link> 渲染，让爬虫能顺着搜索结果发现歌词详情页（onClick 按钮不可抓取）
+  const viewTarget =
+    viewHref ?? (hit.rawLyricFile ? `/lyric/${encodeURIComponent(hit.rawLyricFile)}` : undefined);
+  const titleText = hit.musicNames.length > 0 ? hit.musicNames.join(' / ') : '未知歌曲';
 
   return (
     <div
@@ -161,9 +168,16 @@ export function LyricResultCard({
         {/* 标题 + 团队 logo */}
         <div className="flex flex-wrap items-center gap-2">
           {leading}
-          <span className="break-words font-semibold text-foreground">
-            {hit.musicNames.length > 0 ? hit.musicNames.join(' / ') : '未知歌曲'}
-          </span>
+          {viewTarget ? (
+            <Link
+              to={viewTarget}
+              className="break-words font-semibold text-foreground hover:text-primary"
+            >
+              {titleText}
+            </Link>
+          ) : (
+            <span className="break-words font-semibold text-foreground">{titleText}</span>
+          )}
           {/* 团队 logo */}
           {ipMatch &&
             (() => {
@@ -283,6 +297,12 @@ export function LyricResultCard({
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2 sm:items-end">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3 sm:flex-col sm:items-end sm:gap-1">
+          {playCount !== undefined && (
+            <div className="flex items-center gap-1" title="累计播放次数">
+              <Play className="h-3.5 w-3.5" />
+              {formatNumber(playCount)} 次播放
+            </div>
+          )}
           <div className="flex items-center gap-1">
             <FileText className="h-3.5 w-3.5" />
             {formatNumber(hit.wordCount)} 字

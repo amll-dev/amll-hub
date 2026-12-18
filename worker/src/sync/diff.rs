@@ -36,6 +36,28 @@ pub fn compute_diff(remote: Vec<IndexEntry>, local: HashSet<String>) -> Diff {
     Diff { to_add, to_delete }
 }
 
+/// 全量重建差异：所有远程条目都进入 to_add（即使本地已有），
+/// to_delete 仍按「本地有、远程已移除」计算，避免上游删除的文件残留。
+pub fn compute_full_rebuild_diff(remote: Vec<IndexEntry>, local: HashSet<String>) -> Diff {
+    let mut to_add = Vec::new();
+    let mut remote_seen: HashSet<String> = HashSet::new();
+
+    for entry in remote {
+        if let Some(raw) = entry.raw_file() {
+            let raw = raw.to_string();
+            remote_seen.insert(raw);
+            to_add.push(entry);
+        }
+    }
+
+    let to_delete: Vec<String> = local
+        .into_iter()
+        .filter(|k| !remote_seen.contains(k))
+        .collect();
+
+    Diff { to_add, to_delete }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,5 +119,14 @@ mod tests {
         // 无 raw_file 的条目既不进入 to_add 也不影响 to_delete
         assert_eq!(d.to_add.len(), 1);
         assert!(d.to_delete.is_empty());
+    }
+
+    #[test]
+    fn full_rebuild_readds_existing_and_keeps_deletions() {
+        let remote = vec![entry("a.ttml"), entry("b.ttml")];
+        let local = local_set(&["a.ttml", "b.ttml", "c.ttml"]);
+        let d = compute_full_rebuild_diff(remote, local);
+        assert_eq!(d.to_add.len(), 2);
+        assert_eq!(d.to_delete, vec!["c.ttml".to_string()]);
     }
 }

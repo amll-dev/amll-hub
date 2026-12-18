@@ -38,6 +38,7 @@ type Config struct {
 	QQBot        QQBotConfig
 	AliyunPNVS   AliyunPNVSConfig
 	Security     SecurityConfig
+	SEO          SEOConfig
 	ServiceToken string
 	// SyncTriggerToken POST /api/v1/sync 的共享密钥（GitHub Action 调用）。
 	// 为空时回落到 ServiceToken；两者都为空则该入口直接拒绝。
@@ -67,6 +68,22 @@ type SecurityConfig struct {
 	// IPDBFile ipip.net IP 库路径（17mon .dat 或 ipdb .ipdb），
 	// 默认使用仓库内 backend/data/ipipfree.ipdb；留空时退化为网段判定
 	IPDBFile string
+}
+
+// SEOConfig 服务端 HTML 注入 / sitemap / robots 配置
+type SEOConfig struct {
+	// Enabled 关闭后 /sitemap.xml、/robots.txt 与页面 HTML 注入都不生效
+	Enabled bool
+	// StaticDir 前端构建产物目录（读取 index.html 注入 meta 与预渲染正文）
+	StaticDir string
+	// SiteURL 站点公网地址（canonical / og:url / sitemap 用，取 SITE_URL）
+	SiteURL string
+	// 搜索引擎站长平台 HTML 标签验证值（留空不输出）
+	GoogleVerification string
+	BingVerification   string
+	BaiduVerification  string
+	// IndexNow 密钥：配置后自动对外提供 /<key>.txt 校验文件，供 Bing 等 IndexNow 推送使用
+	IndexNowKey string
 }
 
 type HTTPConfig struct {
@@ -496,6 +513,15 @@ func Load() (*Config, error) {
 	v.SetDefault("SECURITY_LOGIN_NOTIFY_ENABLED", true)
 	v.SetDefault("SECURITY_IP_DB_FILE", "data/ipipfree.ipdb")
 
+	// SEO：服务端 meta 注入 / sitemap / robots。
+	// 生产环境通过 Nginx 把页面路由反代到 Go，Go 读取 SEO_STATIC_DIR 下的 index.html。
+	v.SetDefault("SEO_ENABLED", true)
+	v.SetDefault("SEO_STATIC_DIR", "../frontend/dist")
+	v.SetDefault("SEO_GOOGLE_VERIFICATION", "")
+	v.SetDefault("SEO_BING_VERIFICATION", "")
+	v.SetDefault("SEO_BAIDU_VERIFICATION", "")
+	v.SetDefault("SEO_INDEXNOW_KEY", "")
+
 	cfg := &Config{
 		HTTP: HTTPConfig{
 			Port: v.GetString("PORT"),
@@ -651,6 +677,15 @@ func Load() (*Config, error) {
 		Security: SecurityConfig{
 			LoginNotifyEnabled: v.GetBool("SECURITY_LOGIN_NOTIFY_ENABLED"),
 			IPDBFile:           strings.TrimSpace(v.GetString("SECURITY_IP_DB_FILE")),
+		},
+		SEO: SEOConfig{
+			Enabled:            v.GetBool("SEO_ENABLED"),
+			StaticDir:          strings.TrimSpace(v.GetString("SEO_STATIC_DIR")),
+			SiteURL:            strings.TrimRight(strings.TrimSpace(v.GetString("SITE_URL")), "/"),
+			GoogleVerification: strings.TrimSpace(v.GetString("SEO_GOOGLE_VERIFICATION")),
+			BingVerification:   strings.TrimSpace(v.GetString("SEO_BING_VERIFICATION")),
+			BaiduVerification:  strings.TrimSpace(v.GetString("SEO_BAIDU_VERIFICATION")),
+			IndexNowKey:        strings.TrimSpace(v.GetString("SEO_INDEXNOW_KEY")),
 		},
 	}
 

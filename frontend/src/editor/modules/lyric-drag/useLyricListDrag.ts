@@ -10,6 +10,14 @@ import {
   selectedLinesAtom,
   selectedWordsAtom,
 } from '$/states/main';
+import {
+  cancelRadixLongPress,
+  hapticFeedback,
+  isTouchPointer,
+  LONG_PRESS_MOVE_TOLERANCE,
+  LONG_PRESS_MS,
+  openContextMenuAt,
+} from '$/utils/touch.ts';
 
 export interface UseLyricListDragOptions {
   containerRef: React.RefObject<HTMLElement | null>;
@@ -124,6 +132,13 @@ export const useLyricListDrag = ({
     originalEvent: null as React.PointerEvent | null,
     rafId: null as number | null,
     dropIndex: null as number | null,
+    // 触控长按：按住不动一段时间后才允许拖动，松手未移动则弹右键菜单
+    touch: false,
+    touchArmed: false,
+    touchCancelled: false,
+    longPressTimer: null as number | null,
+    startElement: null as HTMLElement | null,
+    pointerId: -1,
   });
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -311,6 +326,18 @@ export const useLyricListDrag = ({
         (e.clientX - ctx.current.startX) ** 2 + (e.clientY - ctx.current.startY) ** 2
       );
 
+      // 触控：长按激活前不拖拽，移动超过阈值视为列表滚动并取消长按
+      if (ctx.current.touch && !ctx.current.touchArmed) {
+        if (dist > LONG_PRESS_MOVE_TOLERANCE) {
+          ctx.current.touchCancelled = true;
+          if (ctx.current.longPressTimer !== null) {
+            window.clearTimeout(ctx.current.longPressTimer);
+            ctx.current.longPressTimer = null;
+          }
+        }
+        return;
+      }
+
       if (!ctx.current.isDragging && ctx.current.allowDrag && dist > 3) {
         if (disableDrag) return;
         ctx.current.isDragging = true;
@@ -350,12 +377,20 @@ export const useLyricListDrag = ({
   );
 
   const handleGlobalPointerEnd = useCallback(
-    (_e: PointerEvent, isCancel: boolean) => {
+    (e: PointerEvent, isCancel: boolean) => {
       if (!ctx.current.active) return;
 
       ctx.current.active = false;
       const wasDragging = ctx.current.isDragging;
+      const wasTouch = ctx.current.touch;
+      const wasTouchArmed = ctx.current.touchArmed;
+      const wasTouchCancelled = ctx.current.touchCancelled;
+      const startElement = ctx.current.startElement;
       ctx.current.isDragging = false;
+      if (ctx.current.longPressTimer !== null) {
+        window.clearTimeout(ctx.current.longPressTimer);
+        ctx.current.longPressTimer = null;
+      }
       stopAutoScroll();
 
       abortControllerRef.current?.abort();
@@ -367,8 +402,17 @@ export const useLyricListDrag = ({
       }
 
       if (!wasDragging) {
-        if (!isCancel && ctx.current.originalEvent) {
-          handleSelect(ctx.current.startLineId, ctx.current.startIndex, ctx.current.originalEvent);
+        if (!isCancel && !wasTouchCancelled && ctx.current.originalEvent) {
+          if (wasTouch && wasTouchArmed && startElement) {
+            // 触控长按后原地松手：打开右键菜单（对应桌面端的右键）
+            openContextMenuAt(startElement, e.clientX, e.clientY);
+          } else {
+            handleSelect(
+              ctx.current.startLineId,
+              ctx.current.startIndex,
+              ctx.current.originalEvent
+            );
+          }
         }
       } else {
         if (!isCancel && ctx.current.dropIndex !== null) {
@@ -389,6 +433,11 @@ export const useLyricListDrag = ({
       dragLayoutRef.current = null;
       ctx.current.originalEvent = null;
       ctx.current.isCopyMode = false;
+      ctx.current.touch = false;
+      ctx.current.touchArmed = false;
+      ctx.current.touchCancelled = false;
+      ctx.current.startElement = null;
+      ctx.current.pointerId = -1;
     },
     [
       stopAutoScroll,
@@ -404,9 +453,14 @@ export const useLyricListDrag = ({
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent, lineId: string, index: number, allowDrag = true) => {
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-      e.currentTarget.setPointerCapture(e.pointerId);
+      const touch = isTouchPointer(e);
+
+      // 触控保持浏览器隐式指针捕获即可，避免改写 click/dblclick 的目标元素
+      if (!touch) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
 
       abortControllerRef.current?.abort();
 
@@ -431,6 +485,12 @@ export const useLyricListDrag = ({
         startIndex: index,
         allowDrag,
         originalEvent: e,
+        touch,
+        touchArmed: false,
+        touchCancelled: false,
+        longPressTimer: null,
+        startElement: e.currentTarget as HTMLElement,
+        pointerId: e.pointerId,
       };
 
       window.addEventListener('pointermove', handleGlobalPointerMove, {
@@ -442,6 +502,35 @@ export const useLyricListDrag = ({
       });
       window.addEventListener('keydown', handleKeyDown, { signal });
       window.addEventListener('keyup', handleKeyUp, { signal });
+
+      // 触控：长按激活后可拖动排序；长按后原地松手则弹菜单。
+      // 长按激活前不拦截 touchmove，让列表能正常滚动。
+      if (touch && allowDrag && !disableDrag) {
+        window.addEventListener(
+          'touchmove',
+          (ev) => {
+            if (ctx.current.active && ctx.current.touchArmed && ev.cancelable) {
+              ev.preventDefault();
+            }
+          },
+          { capture: true, passive: false, signal }
+        );
+        ctx.current.longPressTimer = window.setTimeout(() => {
+          if (!ctx.current.active || ctx.current.isDragging || ctx.current.touchCancelled) return;
+          ctx.current.longPressTimer = null;
+          ctx.current.touchArmed = true;
+          hapticFeedback(15);
+          // 清掉 Radix ContextMenu 自带的 700ms 长按定时器，避免拖到一半弹出菜单
+          if (ctx.current.startElement) {
+            cancelRadixLongPress(
+              ctx.current.startElement,
+              ctx.current.pointerId,
+              ctx.current.startX,
+              ctx.current.startY
+            );
+          }
+        }, LONG_PRESS_MS);
+      }
     },
     [
       handleGlobalPointerMove,
@@ -449,6 +538,7 @@ export const useLyricListDrag = ({
       handleKeyDown,
       handleKeyUp,
       setIsCopyModeGlobal,
+      disableDrag,
     ]
   );
 

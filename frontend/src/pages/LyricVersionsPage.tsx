@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -22,6 +22,7 @@ import { downloadBlobFile } from '@/lib/download';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { fadeUp, listItem, staggerContainer } from '@/lib/motion';
 import { queryKeys } from '@/lib/query';
+import { absoluteUrl, breadcrumbJsonLd, clampDescription, useSeo, type SeoMeta } from '@/lib/seo';
 import type { LyricVersionItem, SearchHit } from '@/lib/types';
 
 const btnBase =
@@ -57,6 +58,42 @@ export function LyricVersionsPage() {
   const [downloading, setDownloading] = useState<string | null>(null);
 
   const data = versionsQuery.data;
+
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!data || !filename) return null;
+    const songTitle = data.musicNames[0] ?? '未知歌曲';
+    const artistText = data.artists.join(' / ') || '未知歌手';
+    const heading = `${songTitle} - ${artistText}`;
+    const canonicalPath = `/lyric/${encodeURIComponent(filename)}/versions`;
+    const description = clampDescription(
+      `${heading} 的歌词历史版本，共 ${data.versions.length} 个版本，可查看各版本信息并下载对应版本的 TTML 文件。`
+    );
+    return {
+      title: `${heading} 歌词历史版本（${data.versions.length} 个版本） · AMLL Hub`,
+      description,
+      canonicalPath,
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: `${heading} 歌词历史版本`,
+          url: absoluteUrl(canonicalPath),
+          numberOfItems: data.versions.length,
+          itemListElement: data.versions.slice(0, 30).map((version, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: `${heading} 版本 ${version.id}`,
+          })),
+        },
+        breadcrumbJsonLd([
+          { name: 'AMLL Hub', path: '/' },
+          { name: `${heading} 歌词`, path: `/lyric/${encodeURIComponent(filename)}` },
+          { name: '历史版本' },
+        ]),
+      ],
+    };
+  }, [data, filename]);
+  useSeo(seoMeta);
 
   const handlePlay = (version: LyricVersionItem) => {
     if (playerLoading) return;

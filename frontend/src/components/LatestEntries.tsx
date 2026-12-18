@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { Music } from 'lucide-react';
@@ -65,25 +66,42 @@ export function LatestEntries() {
               className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-surface-2"
             >
               <span className="w-6 text-center text-sm text-ink-3">{idx + 1}</span>
-              {e.coverUrl ? (
-                <img
-                  src={qmCoverProxy(e.coverUrl, 96)}
-                  alt={e.title}
-                  width={48}
-                  height={48}
-                  className="h-12 w-12 shrink-0 rounded-md object-cover"
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-primary-tint to-muted text-base font-bold text-primary">
-                  {e.title.charAt(0)}
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{e.title}</div>
-                <div className="truncate text-xs text-ink-2">{e.artist}</div>
-              </div>
+              {(() => {
+                const content = (
+                  <>
+                    {e.coverUrl ? (
+                      <img
+                        src={qmCoverProxy(e.coverUrl, 96)}
+                        alt={e.title}
+                        width={48}
+                        height={48}
+                        className="h-12 w-12 shrink-0 rounded-md object-cover"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-primary-tint to-muted text-base font-bold text-primary">
+                        {e.title.charAt(0)}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{e.title}</div>
+                      <div className="truncate text-xs text-ink-2">{e.artist}</div>
+                    </div>
+                  </>
+                );
+                // 真实链接便于爬虫发现 /lyric/:filename 歌词详情页
+                return e.rawLyricFile ? (
+                  <Link
+                    to={`/lyric/${encodeURIComponent(e.rawLyricFile)}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 hover:text-primary"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div className="flex min-w-0 flex-1 items-center gap-3">{content}</div>
+                );
+              })()}
             </motion.li>
           ))}
         </ul>

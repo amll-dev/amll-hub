@@ -79,7 +79,7 @@ function AutoHeight({ children, className }: { children: React.ReactNode; classN
 export function NcmParse() {
   const { user, loading: authLoading, openLogin } = useAuth();
 
-  // 音乐解析需要登录：加载登录态时显示占位，未登录显示登录引导
+  // 音乐获取需要登录：加载登录态时显示占位，未登录显示登录引导
   if (authLoading) {
     return (
       <div className="mx-auto flex max-w-[1200px] items-center justify-center px-6 py-32 text-sm text-ink-3">
@@ -92,7 +92,7 @@ export function NcmParse() {
   if (!user) {
     return (
       <PageContainer className="py-32 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">音乐解析需要登录</h1>
+        <h1 className="text-2xl font-bold tracking-tight">音乐获取需要登录</h1>
         <p className="mt-3 text-ink-2">登录后即可搜索歌曲并解析歌词</p>
         <motion.button
           type="button"
@@ -109,7 +109,7 @@ export function NcmParse() {
   return (
     <PageContainer>
       <motion.div initial="hidden" animate="show" variants={fadeUp}>
-        <h1 className="text-3xl font-bold tracking-tight">音乐解析</h1>
+        <h1 className="text-3xl font-bold tracking-tight">音乐获取</h1>
         <p className="mt-2 text-sm text-ink-2">搜索歌曲后点击解析，或通过歌单 ID 批量解析。</p>
       </motion.div>
 

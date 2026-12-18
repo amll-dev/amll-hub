@@ -15,8 +15,14 @@ export const useHoverGuide = (sliderWidthPx: number) => {
   const isDraggingRef = useRef(false);
 
   const handleContainerMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if (isDraggingRef.current || currentDuration <= 0 || sliderWidthPx <= 0) {
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      // 触控没有 hover 概念，只在鼠标/触控笔移动时显示时间引导线
+      if (
+        e.pointerType !== 'mouse' ||
+        isDraggingRef.current ||
+        currentDuration <= 0 ||
+        sliderWidthPx <= 0
+      ) {
         setHoverState((prev) => ({ ...prev, isVisible: false }));
         return;
       }

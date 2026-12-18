@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	logrus "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
@@ -19,6 +20,19 @@ type PublicHighlightItem struct {
 	// Slug 仅插件使用（plugin_key），用于拼接详情页链接
 	Slug      string    `json:"slug,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	// 以下字段仅歌词投稿（且曲库中存在对应歌曲时）返回，供主页与 GitHub 歌词统一用富卡片展示
+	RawLyricFile          string              `json:"rawLyricFile,omitempty"`
+	MusicNames            []string            `json:"musicNames,omitempty"`
+	Artists               []string            `json:"artists,omitempty"`
+	Albums                []string            `json:"albums,omitempty"`
+	PlatformIds           map[string][]string `json:"platformIds,omitempty"`
+	WordCount             int                 `json:"wordCount,omitempty"`
+	LineCount             int                 `json:"lineCount,omitempty"`
+	CommitTimestamp       *int64              `json:"commitTimestamp,omitempty"`
+	TtmlAuthorGithub      string              `json:"ttmlAuthorGithub,omitempty"`
+	TtmlAuthorGithubLogin string              `json:"ttmlAuthorGithubLogin,omitempty"`
+	TtmlAuthorUsername    string              `json:"ttmlAuthorUsername,omitempty"`
 }
 
 // PublicHighlightGroup 某一类投稿的聚合结果
@@ -82,6 +96,12 @@ func (s *UserHighlightService) ListPublic(ctx context.Context, username string) 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if lyric != nil {
+		// 补齐曲库字段，让网站歌词投稿与 GitHub 歌词使用同一套富卡片数据
+		if err := s.enrichHighlightLyrics(ctx, lyric.Items); err != nil {
+			logrus.WithError(err).Warn("enrich highlight lyric items failed")
+		}
 	}
 	groups = appendGroup(groups, "lyric", lyric)
 
@@ -172,6 +192,38 @@ func (s *UserHighlightService) ListPublic(ctx context.Context, username string) 
 	groups = appendGroup(groups, "plugin", plugins)
 
 	return &PublicHighlights{Groups: groups}, nil
+}
+
+// enrichHighlightLyrics 复用投稿列表的曲库补全逻辑，把歌曲/艺人/专辑/平台 ID
+// 等字段挂到精选歌词项上，前端可统一渲染为富卡片。
+func (s *UserHighlightService) enrichHighlightLyrics(
+	ctx context.Context, items []PublicHighlightItem,
+) error {
+	if len(items) == 0 {
+		return nil
+	}
+	feeds := make([]PublicFeedItem, len(items))
+	for i := range items {
+		feeds[i] = PublicFeedItem{Type: FeedTypeLyric, ID: items[i].ID, Title: items[i].Title}
+	}
+	if err := s.enrichLyricFeed(ctx, feeds); err != nil {
+		return err
+	}
+	for i := range items {
+		f := feeds[i]
+		items[i].RawLyricFile = f.RawLyricFile
+		items[i].MusicNames = f.MusicNames
+		items[i].Artists = f.Artists
+		items[i].Albums = f.Albums
+		items[i].PlatformIds = f.PlatformIds
+		items[i].WordCount = f.WordCount
+		items[i].LineCount = f.LineCount
+		items[i].CommitTimestamp = f.CommitTimestamp
+		items[i].TtmlAuthorGithub = f.TtmlAuthorGithub
+		items[i].TtmlAuthorGithubLogin = f.TtmlAuthorGithubLogin
+		items[i].TtmlAuthorUsername = f.TtmlAuthorUsername
+	}
+	return nil
 }
 
 // queryGroup 执行单类查询并映射为分组；无数据时返回 nil

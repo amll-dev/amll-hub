@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
@@ -88,6 +89,146 @@ func (h *SearchHandler) Search(c *gin.Context) {
 	}
 
 	pkg.OK(c, result)
+}
+
+// legacySearchLimit 旧站搜索一次返回整份列表用于前端分页；这里设上限避免大响应
+const legacySearchLimit = 200
+
+// legacySearchItem 旧歌词站 /api/search-lyrics 的单条结果结构
+type legacySearchItem struct {
+	Platform     string             `json:"platform"`
+	ID           string             `json:"id"`
+	Title        string             `json:"title"`
+	Titles       []string           `json:"titles"`
+	Artist       string             `json:"artist"`
+	Artists      []string           `json:"artists"`
+	Album        []string           `json:"album"`
+	Albums       []string           `json:"albums"`
+	AuthorIDs    []string           `json:"authorIds"`
+	AuthorNames  []string           `json:"authorNames"`
+	NCMIDs       []string           `json:"ncmIds"`
+	QQIDs        []string           `json:"qqIds"`
+	AMIDs        []string           `json:"amIds"`
+	SpotifyIDs   []string           `json:"spotifyIds"`
+	File         string             `json:"file"`
+	Score        int                `json:"score"`
+	LyricMatches []legacyLyricMatch `json:"lyricMatches"`
+}
+
+// legacyLyricMatch 旧站歌词正文命中的时间点与片段
+type legacyLyricMatch struct {
+	Begin           int    `json:"begin"`
+	HighlightedText string `json:"highlightedText"`
+}
+
+func legacySearchStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+func legacySearchFirst(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+// SearchLyricsLegacy POST /api/v1/search-lyrics
+// 兼容旧歌词站 `POST /api/search-lyrics`（body: {query,type}，响应为旧版数组），
+// 供旧站经 307 重定向到 Hub。
+func (h *SearchHandler) SearchLyricsLegacy(c *gin.Context) {
+	var req struct {
+		Query *string `json:"query"`
+		Type  string  `json:"type"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Query == nil {
+		pkg.BadRequest(c, "查询参数无效")
+		return
+	}
+	query := strings.TrimSpace(*req.Query)
+	if query == "" {
+		c.JSON(http.StatusOK, []legacySearchItem{})
+		return
+	}
+
+	// 旧站 type → Hub search field
+	field := ""
+	switch strings.TrimSpace(req.Type) {
+	case "", "all":
+		field = "all"
+	case "title":
+		field = "song"
+	case "artist":
+		field = "artist"
+	case "album":
+		field = "album"
+	case "id":
+		field = "id"
+	case "lyric":
+		field = "lyric"
+	default:
+		c.JSON(http.StatusOK, []legacySearchItem{})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
+	defer cancel()
+
+	result, err := h.svc.Search(ctx, service.SearchRequest{
+		Query:          query,
+		Field:          field,
+		Limit:          legacySearchLimit,
+		IncludeHistory: field == "lyric",
+	})
+	if err != nil {
+		if errors.Is(err, service.ErrUpstreamUnavailable) {
+			writeUpstreamErr(c, err, "搜索服务暂不可用")
+			return
+		}
+		logrus.WithError(err).Error("legacy search failed")
+		pkg.InternalError(c, "搜索失败")
+		return
+	}
+
+	items := make([]legacySearchItem, 0, len(result.Hits))
+	for _, hit := range result.Hits {
+		titles := legacySearchStrings(hit.MusicNames)
+		artists := legacySearchStrings(hit.Artists)
+		albums := legacySearchStrings(hit.Albums)
+		authorIDs := []string{}
+		if hit.TtmlAuthorGithub != "" {
+			authorIDs = append(authorIDs, hit.TtmlAuthorGithub)
+		}
+		authorNames := []string{}
+		if hit.TtmlAuthorGithubLogin != "" {
+			authorNames = append(authorNames, hit.TtmlAuthorGithubLogin)
+		}
+		id := hit.ID
+		if id == "" {
+			id = hit.RawLyricFile
+		}
+		items = append(items, legacySearchItem{
+			Platform:     "raw-lyrics",
+			ID:           id,
+			Title:        legacySearchFirst(titles),
+			Titles:       titles,
+			Artist:       legacySearchFirst(artists),
+			Artists:      artists,
+			Album:        albums,
+			Albums:       albums,
+			AuthorIDs:    authorIDs,
+			AuthorNames:  authorNames,
+			NCMIDs:       legacySearchStrings(hit.PlatformIds["ncm"]),
+			QQIDs:        legacySearchStrings(hit.PlatformIds["qq"]),
+			AMIDs:        legacySearchStrings(hit.PlatformIds["apple"]),
+			SpotifyIDs:   legacySearchStrings(hit.PlatformIds["spotify"]),
+			File:         hit.RawLyricFile,
+			LyricMatches: []legacyLyricMatch{},
+		})
+	}
+	c.JSON(http.StatusOK, items)
 }
 
 // Counts GET /api/v1/search/counts?q=

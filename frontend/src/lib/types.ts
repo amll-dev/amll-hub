@@ -100,6 +100,8 @@ export interface LyricViewLine {
 export interface LyricViewResponse {
   metadata: Record<string, string[]>;
   lines: LyricViewLine[];
+  /** 歌曲总播放量（仅查看曲库歌词接口返回，解析接口为 0） */
+  playCount?: number;
 }
 
 /** GET /api/v1/lyrics/versions/:filename 单个历史版本（对应 backend LyricVersionItem） */
@@ -862,6 +864,47 @@ export interface NotFoundRankingResult {
   items: NotFoundRankingItem[];
 }
 
+// ===== 歌词播放量与排行榜 =====
+
+export type LyricPlayPeriod = 'day' | 'week' | 'month' | 'total';
+
+/** GET /api/v1/lyric-plays/ranking 单条排行项 */
+export interface LyricPlayRankingItem {
+  rank: number;
+  groupId: number;
+  songId: number;
+  rawLyricFile: string;
+  musicNames: string[];
+  artists: string[];
+  albums: string[];
+  platformIds: Record<string, string[]>;
+  playCount: number;
+  wordCount: number;
+  lineCount: number;
+  commitTimestamp?: number | null;
+  ttmlAuthorGithub?: string;
+  ttmlAuthorGithubLogin?: string;
+  ttmlAuthorUsername?: string;
+}
+
+/** GET /api/v1/lyric-plays/ranking 响应 */
+export interface LyricPlayRankingResult {
+  period: LyricPlayPeriod;
+  rangeStart?: string;
+  rangeEnd?: string;
+  page: number;
+  pageSize: number;
+  /** 前 100 名内的歌曲总数（最大 100） */
+  total: number;
+  generatedAt: string;
+  items: LyricPlayRankingItem[];
+}
+
+/** GET /api/v1/lyric-plays/counts 响应 */
+export interface LyricPlayCountsResult {
+  counts: Record<string, number>;
+}
+
 // ===== 搜索IP显示投稿 =====
 
 export interface SearchIpMember {
@@ -937,6 +980,7 @@ export interface LatestSongItem {
   title: string;
   artist: string;
   coverUrl: string;
+  rawLyricFile?: string;
 }
 
 // GET /api/v1/daily-recommendations/submissions 列表项
@@ -1236,6 +1280,18 @@ export interface PublicHighlightItem {
   /** 仅插件：plugin_key，用于详情页链接 */
   slug?: string;
   createdAt: string;
+  /** 以下仅歌词投稿且曲库中存在对应歌曲时返回（用于与 GitHub 歌词统一的富卡片展示） */
+  rawLyricFile?: string;
+  musicNames?: string[];
+  artists?: string[];
+  albums?: string[];
+  platformIds?: Record<string, string[]>;
+  wordCount?: number;
+  lineCount?: number;
+  commitTimestamp?: number | null;
+  ttmlAuthorGithub?: string;
+  ttmlAuthorGithubLogin?: string;
+  ttmlAuthorUsername?: string;
 }
 
 export interface PublicHighlightGroup {
@@ -1992,4 +2048,99 @@ export interface DocRevisionListResult {
 
 export interface DocRevisionDetail extends DocRevisionItem {
   content: string;
+}
+
+/** 词库同步进度（GET /api/v1/manage/lexicon/status） */
+export interface LexiconSyncProgress {
+  total: number;
+  downloaded: number;
+  failed: number;
+  currentFile: string;
+  updatedAt?: string;
+}
+
+/** 单次词库同步历史 */
+export interface LexiconSyncHistory {
+  id: number;
+  status: 'running' | 'success' | 'failed' | string;
+  previousCommit: string;
+  targetCommit: string;
+  startedAt: string;
+  completedAt?: string;
+  addedCount: number;
+  updatedCount: number;
+  deletedCount: number;
+  errorMessage: string;
+  triggeredBy: string;
+  progress?: LexiconSyncProgress;
+}
+
+/** 审核中心词库状态 */
+export interface LexiconStatus {
+  syncing: boolean;
+  startedAt?: string;
+  progress?: LexiconSyncProgress;
+  lastSyncedAt?: string;
+  lastSyncedCommit?: string;
+  remoteCommit?: string;
+  remoteError?: string;
+  upToDate: boolean;
+  latestHistory?: LexiconSyncHistory;
+  histories: LexiconSyncHistory[];
+}
+
+/** 手动触发词库同步的返回 */
+export interface LexiconTriggerResult {
+  status: 'syncing' | 'queued' | 'up_to_date' | string;
+  message: string;
+  requestId?: string;
+  previousCommit?: string;
+  targetCommit?: string;
+  startedAt?: string;
+  queuePosition?: number;
+  currentSyncRequestId?: string;
+  currentSyncStartedAt?: string;
+  lastSyncedCommit?: string;
+  lastSyncedAt?: string;
+}
+
+/** 词库 API 调用统计（GET /api/v1/manage/lexicon/api-stats） */
+export interface APIStatsOverview {
+  todayCalls: number;
+  totalCalls: number;
+  successRate: number;
+  avgDurationMs: number;
+  noLyricsCalls: number;
+  noLyricsRate: number;
+}
+
+export interface APIStatsTrendPoint {
+  date: string;
+  calls: number;
+  success: number;
+  clientErrors: number;
+  serverErrors: number;
+  avgDurationMs: number;
+}
+
+export interface APIStatsEndpointStat {
+  method: string;
+  endpoint: string;
+  calls: number;
+  successRate: number;
+  avgDurationMs: number;
+  noLyricsCalls: number;
+  noLyricsRate: number;
+}
+
+export type APIStatsGranularity = 'day' | 'week' | 'month' | 'year';
+
+export interface APIStatsResponse {
+  granularity: APIStatsGranularity;
+  rangeStart: string;
+  rangeEnd: string;
+  generatedAt: string;
+  overview: APIStatsOverview;
+  trend: APIStatsTrendPoint[];
+  endpoints: APIStatsEndpointStat[];
 }

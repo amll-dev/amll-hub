@@ -62,7 +62,7 @@ export function DocToc({
   if (items.length === 0) return null;
 
   return (
-    <nav className="hidden w-52 shrink-0 xl:block">
+    <nav className="docs-toc hidden w-52 shrink-0 xl:block">
       <div className="sticky top-24 max-h-[calc(100dvh-8rem)] overflow-y-auto pr-2">
         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-3">本页目录</p>
         <ul className="space-y-0.5">

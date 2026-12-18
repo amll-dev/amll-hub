@@ -42,3 +42,19 @@ func (r *SyncProgressRepo) GetProgressByHistoryID(ctx context.Context, historyID
 	}
 	return &p, nil
 }
+
+// ListByHistoryIDs 批量查询若干同步历史的进度记录
+func (r *SyncProgressRepo) ListByHistoryIDs(ctx context.Context, historyIDs []int64) ([]model.SyncProgress, error) {
+	if len(historyIDs) == 0 {
+		return nil, nil
+	}
+	var list []model.SyncProgress
+	err := r.db.WithContext(ctx).
+		Where("sync_history_id IN ?", historyIDs).
+		Order("id ASC").
+		Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}

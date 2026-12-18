@@ -147,7 +147,7 @@ export const useReviewSpectrogramTimingOverlay = () => {
       const initialTime = field === 'startTime' ? segment.startTime : segment.endTime;
       let latestPreview: ProcessedLyricLine | null = null;
 
-      const handleMouseMove = (event: MouseEvent) => {
+      const handlePointerMove = (event: PointerEvent) => {
         event.preventDefault();
         const deltaTimeMs = Math.round(((event.clientX - startX) / zoom) * 1000);
         latestPreview = getReviewLineBoundaryDetachPreview(
@@ -160,17 +160,20 @@ export const useReviewSpectrogramTimingOverlay = () => {
         setPreviewLine(latestPreview);
       };
 
-      const handleMouseUp = (event: MouseEvent) => {
+      const handlePointerEnd = (event: PointerEvent) => {
         event.preventDefault();
         if (latestPreview) {
           commitReviewTimingLine(line, latestPreview, [{ wordId, field }]);
         }
         setPreviewLine(null);
-        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerEnd);
+        window.removeEventListener('pointercancel', handlePointerEnd);
       };
 
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp, { once: true });
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerEnd, { once: true });
+      window.addEventListener('pointercancel', handlePointerEnd, { once: true });
     },
     [commitReviewTimingLine, setPreviewLine]
   );
@@ -232,7 +235,7 @@ export const useReviewSpectrogramTimingOverlay = () => {
             short: true,
             ariaLabel: `${selectedSegment.word} ${isStart ? '起始' : '结束'}时间`,
             style: getReviewTimingDividerStyle(field),
-            onMouseDown: (event) => {
+            onPointerDown: (event) => {
               event.preventDefault();
               event.stopPropagation();
               setSelectedWords(new Set([selectedWordId]));
@@ -270,7 +273,7 @@ export const useReviewSpectrogramTimingOverlay = () => {
           short: true,
           ariaLabel: '行起始时间',
           style: REVIEW_TIMING_LINE_BOUNDARY_STYLE,
-          onMouseDown: (event) => {
+          onPointerDown: (event) => {
             event.preventDefault();
             event.stopPropagation();
             setTimelineDrag({
@@ -299,7 +302,7 @@ export const useReviewSpectrogramTimingOverlay = () => {
           short: true,
           ariaLabel: '行结束时间',
           style: REVIEW_TIMING_LINE_BOUNDARY_STYLE,
-          onMouseDown: (event) => {
+          onPointerDown: (event) => {
             event.preventDefault();
             event.stopPropagation();
             setTimelineDrag({

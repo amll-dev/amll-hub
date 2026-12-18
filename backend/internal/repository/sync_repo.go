@@ -71,6 +71,16 @@ func (r *SyncRepo) GetLatestHistory(ctx context.Context) (*model.SyncHistory, er
 	return &h, nil
 }
 
+// ListRecentHistory 获取最近的同步历史（按开始时间倒序）
+func (r *SyncRepo) ListRecentHistory(ctx context.Context, limit int) ([]model.SyncHistory, error) {
+	var list []model.SyncHistory
+	err := r.db.WithContext(ctx).
+		Order("started_at DESC, id DESC").
+		Limit(limit).
+		Find(&list).Error
+	return list, err
+}
+
 // GetHistoryByID 根据 ID 查询历史
 func (r *SyncRepo) GetHistoryByID(ctx context.Context, id int64) (*model.SyncHistory, error) {
 	var h model.SyncHistory

@@ -15,8 +15,10 @@ import {
 } from '@/atoms/reviewCenter';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   ArrowLeft,
   BookOpen,
+  Database,
   FolderOpen,
   Home,
   Megaphone,
@@ -27,6 +29,11 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  AvatarLightningBadge,
+  isStaffRole,
+  roleLabelOf,
+} from '@/components/user/UserIdentityBadge';
 import { fadeUp, staggerContainer } from '@/lib/motion';
 import { formatDateTime, formatGreeting } from '@/lib/format';
 import { api } from '@/lib/api';
@@ -42,6 +49,8 @@ import { AnnouncementPanel } from '@/components/review/AnnouncementPanel';
 import { DocManagePanel } from '@/components/docs/DocManagePanel';
 import { DocEditorPanel } from '@/components/docs/DocEditorPanel';
 import { ReviewerManagePanel } from '@/components/review/ReviewerManagePanel';
+import { LexiconStatusPanel } from '@/components/review/LexiconStatusPanel';
+import { APIStatsPanel } from '@/components/review/APIStatsPanel';
 import { ReviewerRecruitmentPanel } from '@/components/recruitment/ReviewerRecruitmentPanel';
 import { ReviewHome } from '@/components/center/ReviewHome';
 import { PluginReviewPanel } from '@/components/plugin/PluginReviewPanel';
@@ -287,6 +296,8 @@ export function ReviewCenter() {
       'docs',
       'announcement',
       'reviewers',
+      'lexicon',
+      'api-stats',
     ] as const;
     if ((allowed as readonly string[]).includes(viewParam)) {
       setView(viewParam as (typeof allowed)[number]);
@@ -376,21 +387,29 @@ export function ReviewCenter() {
             <NotificationBellResponsive />
             <Separator orientation="vertical" className="mx-1 h-5" />
             <div className="flex items-center gap-2">
-              <div
-                className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
-                  user.avatar ? '' : 'bg-primary text-primary-foreground'
-                }`}
-              >
-                {user.avatar ? (
-                  <img
-                    src={user.avatar}
-                    alt={user.displayName || user.name}
-                    width={36}
-                    height={36}
-                    className="h-9 w-9 rounded-full object-cover"
+              <div className="relative shrink-0">
+                <div
+                  className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
+                    user.avatar ? '' : 'bg-primary text-primary-foreground'
+                  }`}
+                >
+                  {user.avatar ? (
+                    <img
+                      src={user.avatar}
+                      alt={user.displayName || user.name}
+                      width={36}
+                      height={36}
+                      className="h-9 w-9 rounded-full object-cover"
+                    />
+                  ) : (
+                    initial
+                  )}
+                </div>
+                {isStaffRole(user) && (
+                  <AvatarLightningBadge
+                    label={roleLabelOf(user.isAdmin, user.isReviewer)}
+                    size={14}
                   />
-                ) : (
-                  initial
                 )}
               </div>
               <span className="hidden text-sm text-ink-2 sm:inline">
@@ -480,6 +499,25 @@ export function ReviewCenter() {
                 </div>
               </div>
             )}
+            <div>
+              <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-ink-3">
+                系统
+              </p>
+              <div className="space-y-1">
+                <NavItem
+                  icon={<Database className="h-4 w-4" />}
+                  label="词库状态"
+                  active={view === 'lexicon'}
+                  onClick={() => setView('lexicon')}
+                />
+                <NavItem
+                  icon={<Activity className="h-4 w-4" />}
+                  label="API 调用统计"
+                  active={view === 'api-stats'}
+                  onClick={() => setView('api-stats')}
+                />
+              </div>
+            </div>
           </nav>
         </aside>
 
@@ -638,6 +676,34 @@ export function ReviewCenter() {
                 className="col-start-1 row-start-1 self-start rounded-lg border border-line bg-card p-6"
               >
                 <ReviewerManagePanel />
+              </motion.div>
+            )}
+
+            {/* 词库状态 */}
+            {view === 'lexicon' && (
+              <motion.div
+                key="lexicon"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <LexiconStatusPanel />
+              </motion.div>
+            )}
+
+            {/* API 调用统计 */}
+            {view === 'api-stats' && (
+              <motion.div
+                key="api-stats"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <APIStatsPanel />
               </motion.div>
             )}
           </AnimatePresence>

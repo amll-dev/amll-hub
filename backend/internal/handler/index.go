@@ -50,6 +50,9 @@ func (h *IndexHandler) GetIndex(c *gin.Context) {
 	c.Header("Content-Type", indexContentType(filePath))
 	c.Header("Cache-Control", "public, max-age=300")
 	c.Status(http.StatusOK)
+	if c.Request.Method == http.MethodHead {
+		return
+	}
 	if _, err := io.Copy(c.Writer, obj); err != nil {
 		logrus.WithError(err).Error("stream index file failed")
 	}

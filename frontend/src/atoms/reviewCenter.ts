@@ -26,7 +26,9 @@ type View =
   | 'recruitment'
   | 'docs'
   | 'announcement'
-  | 'reviewers';
+  | 'reviewers'
+  | 'lexicon'
+  | 'api-stats';
 
 /** 审核中心当前视图 */
 export const reviewViewAtom = atom<View>('home');

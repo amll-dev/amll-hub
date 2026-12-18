@@ -54,54 +54,51 @@ export function useTimelineEditing(scrollLeft: number, zoom: number) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [pendingStartTime, editingTimeField]);
 
-  const handleContainerMouseDown = useCallback(
-    (event: React.MouseEvent<HTMLDivElement>) => {
-      if (editingTimeField && !editingTimeField.isWord) {
-        event.preventDefault();
+  const applyTimeFieldAt = useCallback(
+    (clientX: number, rect: DOMRect) => {
+      if (!editingTimeField || editingTimeField.isWord) return;
 
-        const rect = event.currentTarget.getBoundingClientRect();
-        const x = event.clientX - rect.left;
-        const clickX = scrollLeft + x;
-        const timeMs = (clickX / zoom) * 1000;
+      const x = clientX - rect.left;
+      const clickX = scrollLeft + x;
+      const timeMs = (clickX / zoom) * 1000;
 
-        if (editingTimeField.field === 'startTime') {
-          setPendingStartTime(timeMs);
-          setTimeout(() => {
-            setRequestFocus('endTime');
-          }, 0);
-        } else if (editingTimeField.field === 'endTime') {
-          if (timeMs <= referenceStartTime) {
-            return;
-          }
-
-          editLyricLines((draft) => {
-            for (const line of draft.lyricLines) {
-              if (selectedLines.has(line.id)) {
-                const newStartTime = pendingStartTime ?? line.startTime;
-                const newEndTime = timeMs;
-
-                if (newEndTime <= newStartTime) continue;
-
-                if (tryInitializeZeroTimestampLine(line, newStartTime, newEndTime)) {
-                  continue;
-                }
-
-                tryFixPartialInitialization(line);
-
-                shiftLineStartTime(line, newStartTime);
-
-                adjustLineEndTime(line, newEndTime);
-              }
-            }
-          });
-
-          setPendingStartTime(null);
-          setTimeout(() => {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur();
-            }
-          }, 0);
+      if (editingTimeField.field === 'startTime') {
+        setPendingStartTime(timeMs);
+        setTimeout(() => {
+          setRequestFocus('endTime');
+        }, 0);
+      } else if (editingTimeField.field === 'endTime') {
+        if (timeMs <= referenceStartTime) {
+          return;
         }
+
+        editLyricLines((draft) => {
+          for (const line of draft.lyricLines) {
+            if (selectedLines.has(line.id)) {
+              const newStartTime = pendingStartTime ?? line.startTime;
+              const newEndTime = timeMs;
+
+              if (newEndTime <= newStartTime) continue;
+
+              if (tryInitializeZeroTimestampLine(line, newStartTime, newEndTime)) {
+                continue;
+              }
+
+              tryFixPartialInitialization(line);
+
+              shiftLineStartTime(line, newStartTime);
+
+              adjustLineEndTime(line, newEndTime);
+            }
+          }
+        });
+
+        setPendingStartTime(null);
+        setTimeout(() => {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+        }, 0);
       }
     },
     [
@@ -114,6 +111,24 @@ export function useTimelineEditing(scrollLeft: number, zoom: number) {
       pendingStartTime,
       referenceStartTime,
     ]
+  );
+
+  /** 鼠标按下：立即按当前时间字段设置时间 */
+  const handleContainerPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!editingTimeField || editingTimeField.isWord) return;
+      event.preventDefault();
+      applyTimeFieldAt(event.clientX, event.currentTarget.getBoundingClientRect());
+    },
+    [editingTimeField, applyTimeFieldAt]
+  );
+
+  /** 触控轻点（抬手且未移动）：按当前时间字段设置时间 */
+  const handleContainerTap = useCallback(
+    (clientX: number, rect: DOMRect) => {
+      applyTimeFieldAt(clientX, rect);
+    },
+    [applyTimeFieldAt]
   );
 
   const isInvalidEndTime =
@@ -139,7 +154,8 @@ export function useTimelineEditing(scrollLeft: number, zoom: number) {
   }
 
   return {
-    handleContainerMouseDown,
+    handleContainerPointerDown,
+    handleContainerTap,
     isInvalidEndTime,
     pendingCursorPosition,
     showRangePreview,

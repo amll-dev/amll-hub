@@ -91,10 +91,13 @@ export const AudioSlider = () => {
     return regions;
   }, [lineTimeline, selectedLines, currentDuration, sliderWidthPx]);
 
-  const handleTimelineMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleTimelinePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (currentDuration <= 0 || sliderWidthPx <= 0) return;
       if (isDraggingRef.current) return;
+
+      e.preventDefault();
 
       const rect = e.currentTarget.getBoundingClientRect();
 
@@ -106,21 +109,23 @@ export const AudioSlider = () => {
       isScrubbingRef.current = true;
       scrubProgressRef.current = calculateProgress(e.clientX);
 
-      const handleScrubMove = (moveEvent: MouseEvent) => {
+      const handleScrubMove = (moveEvent: PointerEvent) => {
         scrubProgressRef.current = calculateProgress(moveEvent.clientX);
       };
 
-      const handleScrubUp = (upEvent: MouseEvent) => {
+      const handleScrubEnd = (upEvent: PointerEvent) => {
         isScrubbingRef.current = false;
         const finalProgress = calculateProgress(upEvent.clientX);
         audioEngine.seekMusic((finalProgress * currentDuration) / 1000);
 
-        window.removeEventListener('mousemove', handleScrubMove);
-        window.removeEventListener('mouseup', handleScrubUp);
+        window.removeEventListener('pointermove', handleScrubMove);
+        window.removeEventListener('pointerup', handleScrubEnd);
+        window.removeEventListener('pointercancel', handleScrubEnd);
       };
 
-      window.addEventListener('mousemove', handleScrubMove);
-      window.addEventListener('mouseup', handleScrubUp);
+      window.addEventListener('pointermove', handleScrubMove);
+      window.addEventListener('pointerup', handleScrubEnd);
+      window.addEventListener('pointercancel', handleScrubEnd);
     },
     [currentDuration, sliderWidthPx, isDraggingRef]
   );
@@ -134,9 +139,10 @@ export const AudioSlider = () => {
         className={styles.waveformContainer}
         aria-label="Audio Waveform"
         ref={wsContainerRef}
-        onMouseMove={handleContainerMouseMove}
-        onMouseLeave={handleContainerMouseLeave}
-        onMouseDown={handleTimelineMouseDown}
+        onPointerMove={handleContainerMouseMove}
+        onPointerLeave={handleContainerMouseLeave}
+        onPointerCancel={handleContainerMouseLeave}
+        onPointerDown={handleTimelinePointerDown}
       >
         <canvas ref={canvasRef} className={styles.waveformCanvas} />
 

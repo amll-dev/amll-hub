@@ -136,6 +136,8 @@ type AMLLLrcLibItem struct {
 	Instrumental bool    `json:"instrumental"`
 	PlainLyrics  *string `json:"plainLyrics"`
 	SyncedLyrics *string `json:"syncedLyrics"`
+	// RawLyricFile 原始歌词文件名（不参与序列化，供 handler 记录播放量）
+	RawLyricFile string `json:"-"`
 }
 
 // amllFormattedLyrics TTML 转换出的纯文本 / LRC 歌词
@@ -557,6 +559,7 @@ func amllLrcLibItemFromSongItem(item AMLLSongItem, formatted amllFormattedLyrics
 		Instrumental: false,
 		PlainLyrics:  formatted.PlainLyrics,
 		SyncedLyrics: formatted.SyncedLyrics,
+		RawLyricFile: item.Filename,
 	}
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { api, ApiError } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { headerLightTextAtom, headerTransparentAtom } from '@/atoms/header';
 import { formatCount, formatNumber } from '@/lib/format';
+import { absoluteUrl, breadcrumbJsonLd, clampDescription, useSeo, type SeoMeta } from '@/lib/seo';
 import { cn } from '@/lib/utils';
 import { PageContainer } from '@/components/PageContainer';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -89,6 +90,43 @@ export function UserProfilePage() {
   // 提前取出来：下面 data 判空的分支里再访问 profileQuery 会被收窄成 never
   const refetchProfile = profileQuery.refetch;
   const profile = profileQuery.data;
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!profile) return null;
+    const displayName = profile.displayName || profile.name;
+    const heading =
+      profile.displayName && profile.displayName !== profile.name
+        ? `${profile.displayName}（@${profile.name}）`
+        : profile.name;
+    const description = clampDescription(
+      profile.bio || `${heading} 在 AMLL Hub 的公开主页：查看歌词投稿与贡献记录。`
+    );
+    const canonicalPath = `/user/${encodeURIComponent(profile.name)}`;
+    return {
+      title: `${heading} 的个人主页 · AMLL Hub`,
+      description,
+      canonicalPath,
+      type: 'profile',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ProfilePage',
+          url: absoluteUrl(canonicalPath),
+          mainEntity: {
+            '@type': 'Person',
+            name: displayName,
+            alternateName: profile.name,
+            ...(profile.bio ? { description: profile.bio } : {}),
+            ...(profile.avatar ? { image: profile.avatar } : {}),
+          },
+        },
+        breadcrumbJsonLd([
+          { name: 'AMLL Hub', path: '/' },
+          { name: displayName, path: canonicalPath },
+        ]),
+      ],
+    };
+  }, [profile]);
+  useSeo(seoMeta);
   // 自定义背景图才会把顶栏文字转白（兜底渐变是浅色，保持主题色）
   const hasBanner = !!profile && profile.bannerKey !== '' && !bannerFailed;
 

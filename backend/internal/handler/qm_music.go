@@ -168,7 +168,7 @@ func (h *QMMusicHandler) Cover(c *gin.Context) {
 	c.DataFromReader(http.StatusOK, resp.ContentLength, "image/jpeg", resp.Body, nil)
 }
 
-// writeQMMusicErr 统一处理 QQ 音乐解析错误
+// writeQMMusicErr 统一处理 QQ 音乐获取错误
 func writeQMMusicErr(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidInput):

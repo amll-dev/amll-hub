@@ -1,5 +1,11 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import type { CSSProperties, FC, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type {
+  CSSProperties,
+  FC,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from 'react';
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import { audioEngine } from '$/modules/audio/audio-engine.ts';
 import {
@@ -18,6 +24,7 @@ import {
 } from '$/modules/spectrogram/utils/timeline-mutations.ts';
 import { selectedLinesAtom, showUnselectedLinesAtom } from '$/states/main.ts';
 import { globalStore } from '$/states/store.ts';
+import { isCoarsePointer } from '$/utils/touch.ts';
 import { LyricLineSegment } from './LyricLineSegment';
 import styles from './LyricTimelineOverlay.module.css';
 import { SpectrogramContext } from './SpectrogramContext.ts';
@@ -45,8 +52,8 @@ export interface LyricTimelineAuxiliaryDivider {
   className?: string;
   style?: CSSProperties;
   ariaLabel?: string;
-  onMouseDown?: (
-    event: ReactMouseEvent<HTMLDivElement>,
+  onPointerDown?: (
+    event: ReactPointerEvent<HTMLDivElement>,
     divider: LyricTimelineAuxiliaryDivider
   ) => void;
   onClick?: (
@@ -70,6 +77,11 @@ export const createLyricTimelineAuxiliaryDividerRenderer =
   ({ line, zoom }) => {
     if (line.startTime == null || line.endTime == null) return null;
 
+    // 触屏上放大辅助分割线的命中宽度（中心线位置不变）
+    const dividerWidth = isCoarsePointer()
+      ? AUXILIARY_DIVIDER_WIDTH_PX * 2
+      : AUXILIARY_DIVIDER_WIDTH_PX;
+
     const lineDividers = dividers.filter(
       (divider) =>
         divider.lineId === line.id &&
@@ -79,9 +91,8 @@ export const createLyricTimelineAuxiliaryDividerRenderer =
     if (lineDividers.length === 0) return null;
 
     return lineDividers.map((divider) => {
-      const left =
-        ((divider.timeMs - line.startTime) / 1000) * zoom - AUXILIARY_DIVIDER_WIDTH_PX / 2;
-      const isInteractive = Boolean(divider.onMouseDown || divider.onClick);
+      const left = ((divider.timeMs - line.startTime) / 1000) * zoom - dividerWidth / 2;
+      const isInteractive = Boolean(divider.onPointerDown || divider.onClick);
       const className = [
         styles.auxiliaryDivider,
         divider.short ? styles.auxiliaryDividerShort : '',
@@ -97,10 +108,10 @@ export const createLyricTimelineAuxiliaryDividerRenderer =
           className={className}
           style={{
             left: `${left + (divider.offsetPx ?? 0)}px`,
-            width: `${AUXILIARY_DIVIDER_WIDTH_PX}px`,
+            width: `${dividerWidth}px`,
             ...divider.style,
           }}
-          onMouseDown={(event) => divider.onMouseDown?.(event, divider)}
+          onPointerDown={(event) => divider.onPointerDown?.(event, divider)}
           onClick={(event) => divider.onClick?.(event, divider)}
           role="separator"
           aria-orientation="vertical"
@@ -132,7 +143,7 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 
     let lockedGapDirection: 'left' | 'right' | null = null;
 
-    const handleGlobalMouseMove = (event: MouseEvent) => {
+    const handleGlobalPointerMove = (event: PointerEvent) => {
       event.preventDefault();
 
       switch (timelineDrag.type) {
@@ -204,7 +215,7 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
       }
     };
 
-    const handleGlobalMouseUp = (event: MouseEvent) => {
+    const handleGlobalPointerUp = (event: PointerEvent) => {
       event.preventDefault();
 
       const lastSnappedLine = globalStore.get(previewLineAtom);
@@ -216,6 +227,11 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
         }
       }
 
+      setTimelineDrag(null);
+      setPreviewLine(null);
+    };
+
+    const handleGlobalPointerCancel = () => {
       setTimelineDrag(null);
       setPreviewLine(null);
     };
@@ -242,12 +258,14 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
       snapTargetsMs.current = targets.filter((time): time is number => time != null);
     }
 
-    window.addEventListener('mousemove', handleGlobalMouseMove);
-    window.addEventListener('mouseup', handleGlobalMouseUp, { once: true });
+    window.addEventListener('pointermove', handleGlobalPointerMove);
+    window.addEventListener('pointerup', handleGlobalPointerUp, { once: true });
+    window.addEventListener('pointercancel', handleGlobalPointerCancel, { once: true });
 
     return () => {
-      window.removeEventListener('mousemove', handleGlobalMouseMove);
-      window.removeEventListener('mouseup', handleGlobalMouseUp);
+      window.removeEventListener('pointermove', handleGlobalPointerMove);
+      window.removeEventListener('pointerup', handleGlobalPointerUp);
+      window.removeEventListener('pointercancel', handleGlobalPointerCancel);
       snapTargetsMs.current = [];
       setPreviewLine(null);
     };

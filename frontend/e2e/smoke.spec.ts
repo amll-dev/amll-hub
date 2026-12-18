@@ -37,6 +37,15 @@ async function mockApi(page: Page) {
     if (url.includes('/api/v1/daily-recommendations/today')) return ok(null);
     if (url.includes('/api/v1/not-found-ranking'))
       return ok({ total: 0, returned: 0, requestedLimit: 'all', days: 7, items: [] });
+    if (url.includes('/api/v1/lyric-plays/ranking'))
+      return ok({
+        period: 'week',
+        page: 1,
+        pageSize: 20,
+        total: 0,
+        generatedAt: '2026-12-18T00:00:00+08:00',
+        items: [],
+      });
     return fail();
   });
 }
@@ -49,7 +58,9 @@ test.describe('首页', () => {
   test('渲染 Hero 标题、导航与页脚', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'AMLL Hub' })).toBeVisible();
-    await expect(page.getByText('Apple Music Like Lyrics 歌词社区', { exact: false })).toBeVisible();
+    await expect(
+      page.getByText('Apple Music Like Lyrics 歌词社区', { exact: false })
+    ).toBeVisible();
     // 顶栏品牌
     await expect(page.getByText('AMLL Hub').first()).toBeVisible();
     // 导航链接存在
@@ -81,14 +92,26 @@ test.describe('导航', () => {
 
   test('直接访问排行榜页渲染标题', async ({ page }) => {
     await page.goto('/ranking');
-    await expect(page.getByRole('heading', { name: '无歌词排行榜' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '排行榜', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '歌词播放排行' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+  });
+
+  test('排行榜支持直接打开无歌词排行 Tab', async ({ page }) => {
+    await page.goto('/ranking?tab=not-found');
+    await expect(page.getByRole('tab', { name: '无歌词排行' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
   });
 });
 
 test.describe('登录门槛', () => {
-  test('未登录访问音乐解析显示登录引导', async ({ page }) => {
+  test('未登录访问音乐获取显示登录引导', async ({ page }) => {
     await page.goto('/ncm');
-    await expect(page.getByRole('heading', { name: '音乐解析需要登录' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '音乐获取需要登录' })).toBeVisible();
     await expect(page.getByRole('button', { name: '立即登录' })).toBeVisible();
   });
 });

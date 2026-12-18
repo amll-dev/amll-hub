@@ -73,3 +73,10 @@
 .divider:hover {
   --timeline-boundary-color: var(--accent-12);
 }
+
+/* 触屏上扩大边界拖动热区，视觉线宽保持不变 */
+@media (pointer: coarse) {
+  .divider {
+    --divider-hit-width: 28px;
+  }
+}

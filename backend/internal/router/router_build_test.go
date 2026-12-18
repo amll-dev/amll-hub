@@ -22,6 +22,7 @@ func TestNew_RegistersUserProfileRoutes(t *testing.T) {
 		"DELETE /api/v1/users/me/preferences/editor-background": false,
 		"GET /api/v1/users/search":                              false,
 		"GET /api/v1/search":                                    false,
+		"POST /api/v1/search-lyrics":                            false,
 		"GET /api/v1/search/counts":                             false,
 		"GET /api/v1/lyrics/versions/:filename":                 false,
 		// AMLL TTML API 兼容接口

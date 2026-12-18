@@ -19,7 +19,6 @@ pub struct Model {
     pub word_count: i32,
     pub line_count: i32,
     pub is_deleted: bool,
-    pub deleted_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
     /// 提交 UNIX 毫秒时间戳（从 raw_lyric_file 文件名解析）

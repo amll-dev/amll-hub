@@ -10,67 +10,46 @@ import {
 } from '$/modules/keyboard/commands';
 import { forceInvokeKeyBindingAtom } from '$/utils/keybindings.ts';
 
-export const TouchSyncPanel: FC = () => {
-  const store = useStore();
-  return (
-    <div className="mx-2 mb-2 shrink-0 rounded-lg border border-line bg-card/70 p-2 shadow-lg backdrop-blur-md">
-      <div className="grid grid-cols-6 grid-rows-2 gap-2">
-        <Button
-          variant="secondary"
-          className="col-span-3 h-12 whitespace-nowrap px-0"
-          onMouseDown={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdMovePrevWord.atom, evt.nativeEvent)
-          }
-          onTouchStart={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdMovePrevWord.atom, evt.nativeEvent)
-          }
-        >
-          跳上词
-        </Button>
+type SyncCommand = typeof cmdSyncStart;
 
-        <Button
-          variant="secondary"
-          className="col-span-3 h-12 whitespace-nowrap px-0"
-          onMouseDown={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdMoveNextWord.atom, evt.nativeEvent)
-          }
-          onTouchStart={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdMoveNextWord.atom, evt.nativeEvent)
-          }
-        >
-          跳下词
-        </Button>
-        <Button
-          variant="secondary"
-          className="col-span-2 h-12 whitespace-nowrap px-0"
-          onMouseDown={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdSyncStart.atom, evt.nativeEvent)
-          }
-          onTouchStart={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdSyncStart.atom, evt.nativeEvent)
-          }
-        >
-          起始轴
-        </Button>
-        <Button
-          variant="secondary"
-          className="col-span-2 h-12 whitespace-nowrap px-0"
-          onClick={(evt) => forceInvokeKeyBindingAtom(store, cmdSyncNext.atom, evt.nativeEvent)}
-          onTouchStart={(evt) =>
-            forceInvokeKeyBindingAtom(store, cmdSyncNext.atom, evt.nativeEvent)
-          }
-        >
-          连续轴
-        </Button>
-        <Button
-          variant="secondary"
-          className="col-span-2 h-12 whitespace-nowrap px-0"
-          onMouseDown={(evt) => forceInvokeKeyBindingAtom(store, cmdSyncEnd.atom, evt.nativeEvent)}
-          onTouchStart={(evt) => forceInvokeKeyBindingAtom(store, cmdSyncEnd.atom, evt.nativeEvent)}
-        >
-          结束轴
-        </Button>
-      </div>
+const TouchSyncButton: FC<{ label: string; cmd: SyncCommand }> = ({ label, cmd }) => {
+  const store = useStore();
+
+  const trigger = (evt: React.PointerEvent<HTMLButtonElement>) => {
+    if (evt.pointerType === 'mouse' && evt.button !== 0) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    forceInvokeKeyBindingAtom(store, cmd.atom, evt.nativeEvent);
+  };
+
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="icon"
+      className="size-20 touch-manipulation select-none rounded-full border border-line bg-card/85 p-0 text-base font-medium shadow-lg backdrop-blur-md transition-transform active:scale-95"
+      aria-label={label}
+      onPointerDown={trigger}
+      onContextMenu={(evt) => evt.preventDefault()}
+    >
+      {label}
+    </Button>
+  );
+};
+
+export const TouchSyncPanel: FC = () => {
+  return (
+    <div
+      className="pointer-events-auto grid touch-manipulation grid-cols-2 gap-3 select-none"
+      role="group"
+      aria-label="触控打轴按钮"
+    >
+      <TouchSyncButton label="起始轴" cmd={cmdSyncStart} />
+      <span aria-hidden />
+      <TouchSyncButton label="连续" cmd={cmdSyncNext} />
+      <TouchSyncButton label="跳上" cmd={cmdMovePrevWord} />
+      <TouchSyncButton label="结束" cmd={cmdSyncEnd} />
+      <TouchSyncButton label="跳下" cmd={cmdMoveNextWord} />
     </div>
   );
 };

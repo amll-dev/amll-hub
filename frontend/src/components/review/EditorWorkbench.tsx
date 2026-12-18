@@ -146,11 +146,6 @@ export function EditorWorkbench({ textOnly = false }: { textOnly?: boolean }) {
             ref={bottomOverlayRef}
             className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col"
           >
-            {showTouchSyncPanel && toolMode === ToolMode.Sync && (
-              <div className="pointer-events-auto">
-                <TouchSyncPanel />
-              </div>
-            )}
             <AnimatePresence initial={false}>
               <motion.div
                 key="audio-controls"
@@ -169,6 +164,17 @@ export function EditorWorkbench({ textOnly = false }: { textOnly?: boolean }) {
                 </div>
               </motion.div>
             </AnimatePresence>
+          </div>
+        )}
+
+        {/* 触控打轴面板独立悬浮在右下角，不参与 --editor-bottom-inset 的高度计算，
+            避免把左侧大纲/侧边栏的高度一起挤掉 */}
+        {!textOnly && showTouchSyncPanel && toolMode === ToolMode.Sync && (
+          <div
+            className="pointer-events-auto absolute right-2 z-30"
+            style={{ bottom: 'calc(var(--editor-bottom-inset, 0px) + 8px)' }}
+          >
+            <TouchSyncPanel />
           </div>
         )}
       </div>

@@ -179,10 +179,18 @@ export const AudioSpectrogram: FC = () => {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useAtom(spectrogramContainerWidthAtom);
 
-  const { zoom, scrollLeft, isZooming } = useSpectrogramInteraction(
+  // 触控轻点的实际处理逻辑在下面拿到 useTimelineEditing / 打拍状态后再写入，
+  // 这里用 ref 转发，避免两个 hook 之间形成声明顺序依赖
+  const tapHandlerRef = useRef<(clientX: number, clientY: number) => void>(() => {});
+  const handleSpectrogramTap = useCallback((clientX: number, clientY: number) => {
+    tapHandlerRef.current(clientX, clientY);
+  }, []);
+
+  const { zoom, scrollLeft, isZooming, pointerHandlers } = useSpectrogramInteraction(
     scrollContainerRef,
     containerWidth,
-    pcmDataReady
+    pcmDataReady,
+    { onTap: handleSpectrogramTap }
   );
 
   const viewStateRef = useRef({ zoom, scrollLeft, containerWidth });
@@ -239,13 +247,32 @@ export const AudioSpectrogram: FC = () => {
   );
 
   const {
-    handleContainerMouseDown,
+    handleContainerPointerDown: handleTimelinePointerDown,
+    handleContainerTap,
     isInvalidEndTime,
     pendingCursorPosition,
     showRangePreview,
     previewStyle,
     editingTimeField,
   } = useTimelineEditing(scrollLeft, zoom);
+
+  useLayoutEffect(() => {
+    tapHandlerRef.current = (clientX: number, _clientY: number) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+
+      if (isSpectrogramTapMode) {
+        const x = clientX - rect.left;
+        const clickTimeSeconds = (scrollLeft + x) / zoom;
+        triggerTap(clickTimeSeconds);
+        return;
+      }
+      if (editingTimeField && !editingTimeField.isWord) {
+        handleContainerTap(clientX, rect);
+      }
+    };
+  }, [scrollLeft, zoom, isSpectrogramTapMode, triggerTap, editingTimeField, handleContainerTap]);
 
   const { handleScrubStart } = useScrubbing(scrollContainerRef, scrollLeft, zoom);
 
@@ -360,16 +387,71 @@ export const AudioSpectrogram: FC = () => {
     return () => observer.disconnect();
   }, [setContainerWidth, pcmDataReady, currentDurationMs]);
 
-  const handleMouseEnter = () => setIsHovering(true);
-  const handleMouseLeave = () => setIsHovering(false);
-  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerHoverUpdate = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    setHoverPx(x);
+  };
+
+  const handleSpectrogramPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    pointerHandlers.onPointerDown(event);
+    handlePointerHoverUpdate(event);
+
+    if (event.pointerType !== 'mouse') {
+      setIsHovering(true);
+      return;
+    }
+    if (event.button !== 0) return;
+
     if (!isHovering) {
       setIsHovering(true);
     }
 
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    setHoverPx(x);
+    if (isSpectrogramTapMode) {
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const clickX = scrollLeft + x;
+      const clickTimeSeconds = clickX / zoom;
+      triggerTap(clickTimeSeconds);
+      return;
+    }
+    handleTimelinePointerDown(event);
+  };
+
+  const handleSpectrogramPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    pointerHandlers.onPointerMove(event);
+    if (event.pointerType === 'mouse' && !isHovering) {
+      setIsHovering(true);
+    }
+    handlePointerHoverUpdate(event);
+  };
+
+  const handleSpectrogramPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    pointerHandlers.onPointerUp(event);
+    if (event.pointerType !== 'mouse') {
+      setIsHovering(false);
+    }
+  };
+
+  const handleSpectrogramPointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
+    pointerHandlers.onPointerCancel(event);
+    if (event.pointerType !== 'mouse') {
+      setIsHovering(false);
+    }
+  };
+
+  const handleSpectrogramPointerEnter = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') {
+      setIsHovering(true);
+    }
+  };
+
+  const handleSpectrogramPointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') {
+      setIsHovering(false);
+    }
   };
 
   const totalWidth = currentDurationMs > 0 ? (currentDurationMs / 1000) * zoom : 0;
@@ -395,20 +477,6 @@ export const AudioSpectrogram: FC = () => {
   const gainPercent = ((gain - minGain) / (maxGain - minGain)) * 100;
   const THUMB_HEIGHT_PX = 13;
   const thumbOffsetPx = (0.5 - gainPercent / 100) * THUMB_HEIGHT_PX;
-
-  const handleSpectrogramMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (isSpectrogramTapMode) {
-      event.preventDefault();
-      event.stopPropagation();
-      const rect = event.currentTarget.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const clickX = scrollLeft + x;
-      const clickTimeSeconds = clickX / zoom;
-      triggerTap(clickTimeSeconds);
-      return;
-    }
-    handleContainerMouseDown(event);
-  };
 
   return (
     <div className={styles.spectrogramContainer} style={{ height: `${uiHeight}px` }}>
@@ -488,16 +556,18 @@ export const AudioSpectrogram: FC = () => {
                 style={{
                   display: 'none',
                 }}
-                onMouseDown={handleScrubStart}
+                onPointerDown={handleScrubStart}
               />
 
               <div
                 ref={scrollContainerRef}
                 className={styles.virtualScrollContainer}
-                onMouseEnter={handleMouseEnter}
-                onMouseLeave={handleMouseLeave}
-                onMouseMove={handleMouseMove}
-                onMouseDown={handleSpectrogramMouseDown}
+                onPointerEnter={handleSpectrogramPointerEnter}
+                onPointerLeave={handleSpectrogramPointerLeave}
+                onPointerDown={handleSpectrogramPointerDown}
+                onPointerMove={handleSpectrogramPointerMove}
+                onPointerUp={handleSpectrogramPointerUp}
+                onPointerCancel={handleSpectrogramPointerCancel}
                 onContextMenu={(e) => e.preventDefault()}
                 role="group"
               >

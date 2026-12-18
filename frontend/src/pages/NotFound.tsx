@@ -1,8 +1,14 @@
 import { Link } from 'react-router-dom';
 import { Home } from 'lucide-react';
+import { useSeo } from '@/lib/seo';
 
 /** 404 页面：简单居中提示 + 返回首页按钮 */
 export function NotFound() {
+  useSeo({
+    title: '页面不存在 · AMLL Hub',
+    description: '你访问的页面可能已被移除，或链接地址有误。',
+    robots: 'noindex,follow',
+  });
   return (
     <div className="flex min-h-[70vh] flex-col items-center justify-center px-6 py-32 text-center">
       <p className="text-7xl font-bold tracking-tight text-primary">404</p>

@@ -5,7 +5,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { fadeUp, whileInViewProps } from '@/lib/motion';
 
 const resourceLinks = [
-  { label: '音乐解析', to: '/ncm' },
+  { label: '音乐获取', to: '/ncm' },
   { label: '排行榜', to: '/ranking' },
   { label: '投稿', to: '/creator' },
   { label: '文档', to: '/docs' },

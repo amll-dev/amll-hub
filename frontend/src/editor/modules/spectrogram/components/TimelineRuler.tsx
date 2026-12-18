@@ -143,20 +143,49 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
       drawRuler(lastScrollLeft.current);
     }, [drawRuler]);
 
-    const handleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
+    const getTimeAtClientX = useCallback(
+      (clientX: number) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return null;
 
-      const rect = canvas.getBoundingClientRect();
-      const clickX = event.clientX - rect.left;
-      const scrollLeft = lastScrollLeft.current;
+        const rect = canvas.getBoundingClientRect();
+        const clickX = clientX - rect.left;
+        const scrollLeft = lastScrollLeft.current;
 
-      const timeInSeconds = (scrollLeft + clickX) / zoom;
+        const timeInSeconds = (scrollLeft + clickX) / zoom;
 
-      if (timeInSeconds >= 0 && timeInSeconds <= duration) {
-        onSeek(timeInSeconds);
-      }
+        if (timeInSeconds < 0 || timeInSeconds > duration) return null;
+        return timeInSeconds;
+      },
+      [duration, zoom]
+    );
+
+    const handleScrubMove = useCallback(
+      (event: PointerEvent) => {
+        const time = getTimeAtClientX(event.clientX);
+        if (time !== null) onSeek(time);
+      },
+      [getTimeAtClientX, onSeek]
+    );
+
+    const stopScrub = useCallback(() => {
+      window.removeEventListener('pointermove', handleScrubMove);
+      window.removeEventListener('pointerup', stopScrub);
+      window.removeEventListener('pointercancel', stopScrub);
+    }, [handleScrubMove]);
+
+    const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      const time = getTimeAtClientX(event.clientX);
+      if (time === null) return;
+      onSeek(time);
+      window.addEventListener('pointermove', handleScrubMove);
+      window.addEventListener('pointerup', stopScrub, { once: true });
+      window.addEventListener('pointercancel', stopScrub, { once: true });
     };
+
+    useEffect(() => stopScrub, [stopScrub]);
 
     return (
       <canvas
@@ -165,8 +194,9 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
           width: '100%',
           height: `${height}px`,
           backgroundColor: 'var(--white-3)',
+          touchAction: 'none',
         }}
-        onClick={handleClick}
+        onPointerDown={handlePointerDown}
         onContextMenu={(e) => e.preventDefault()}
       />
     );

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
@@ -51,9 +50,13 @@ impl SyncTaskRunner {
         &self,
         request_id: &str,
         triggered_by: &str,
-        _payload: &serde_json::Value,
+        payload: &serde_json::Value,
     ) -> Result<bool> {
-        info!(request_id, triggered_by, "开始执行同步任务");
+        let force_full = payload
+            .get("force_full")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        info!(request_id, triggered_by, force_full, "开始执行同步任务");
         let repo = Repository::new(self.app.db.clone());
 
         // 1. 获取远程 commit（长超时共享 client）
@@ -69,7 +72,8 @@ impl SyncTaskRunner {
             "本地同步状态"
         );
 
-        if !local_state.last_synced_commit.is_empty()
+        if !force_full
+            && !local_state.last_synced_commit.is_empty()
             && local_state.last_synced_commit == remote_commit
         {
             let rebuild_done = repo
@@ -96,6 +100,7 @@ impl SyncTaskRunner {
         info!(
             remote_commit = %remote_commit,
             is_first_sync,
+            force_full,
             "需要同步"
         );
 
@@ -127,7 +132,14 @@ impl SyncTaskRunner {
 
         // 5. 执行同步主流程
         let result = self
-            .execute_sync(&http, &repo, history_id, &remote_commit, is_first_sync)
+            .execute_sync(
+                &http,
+                &repo,
+                history_id,
+                &remote_commit,
+                is_first_sync,
+                force_full,
+            )
             .await;
 
         // 5.5 无论同步成功或失败，都把分组与 songs 表对齐
@@ -214,6 +226,7 @@ impl SyncTaskRunner {
         history_id: i64,
         _target_commit: &str,
         is_first_sync: bool,
+        force_full: bool,
     ) -> Result<SyncSummary> {
         // 补偿上一轮 Meili 删除失败的文档：这些文件的 DB 记录已软删，
         // 下次 diff 不会再产生 to_delete，缺口只能靠持久化的待删队列补回来。
@@ -255,19 +268,20 @@ impl SyncTaskRunner {
         // 2. 本地已有 raw 列表
         //
         // 上一轮 Meili 分批提交中途失败会打上 force_full_reindex。此时 diff 以本地 DB
-        // 为准不会重发已入库文档，必须把本地列表视作空，让全部远程条目重新走
-        // 「下载 → 入库 → 索引」，补齐缺口。
+        // 为准不会重发已入库文档，必须把全部远程条目重新走「下载 → 入库 → 索引」，补齐缺口。
+        // 手动触发全量同步（force_full）同理，但走的是显式请求，不依赖补偿标记。
         let force_full_reindex = repo
             .get_sync_state("force_full_reindex")
             .await?
             .as_deref()
             == Some("1");
-        let local = if force_full_reindex {
+        let full_rebuild = force_full || force_full_reindex;
+        if force_full_reindex && !force_full {
             warn!("检测到上一轮 Meili 索引缺口，本轮强制全量重建索引");
-            HashSet::new()
-        } else {
-            repo.list_raw_lyric_files().await?
-        };
+        } else if force_full {
+            info!("收到全量同步请求，本轮强制全量重建");
+        }
+        let local = repo.list_raw_lyric_files().await?;
         let local_count = local.len();
         debug!("本地已有 {} 个文件", local_count);
 
@@ -308,11 +322,15 @@ impl SyncTaskRunner {
             info!(rows, "已从远端索引重建 platform_mappings");
         }
 
-        // 3. 计算差异
+        // 3. 计算差异（全量重建时全部远程条目都重新下载入库，删除仍按远端缺失计算）
         let Diff {
             to_add,
             mut to_delete,
-        } = diff::compute_diff(entries, local);
+        } = if full_rebuild {
+            diff::compute_full_rebuild_diff(entries, local)
+        } else {
+            diff::compute_diff(entries, local)
+        };
 
         // 3.1 删除比例保护
         //
@@ -374,7 +392,7 @@ impl SyncTaskRunner {
 
         // 5. 下载与上传：首次同步或差集超阈值走 zip；否则逐文件，失败降级 zip
         let threshold = self.app.cfg.worker.incremental_threshold;
-        let use_zip = is_first_sync || total > threshold;
+        let use_zip = is_first_sync || full_rebuild || total > threshold;
 
         info!(
             "开始下载和上传文件，模式: {}, total: {}, threshold: {}",
@@ -386,6 +404,8 @@ impl SyncTaskRunner {
         let downloaded = if use_zip {
             if is_first_sync {
                 info!("首次同步: 下载 raw-lyrics.zip");
+            } else if full_rebuild {
+                info!("全量重建: 下载 raw-lyrics.zip（{} 个文件）", total);
             } else {
                 info!("差集 {} > 阈值 {}, 降级为全量 zip 下载", total, threshold);
             }
@@ -458,6 +478,9 @@ impl SyncTaskRunner {
             updated: 0,
             deleted: 0,
         };
+        // 单文件入库失败的记录（文件名 + 错误链），本轮结束前必须上报为同步失败，
+        // 不能只 warn 后仍返回成功：否则 last_synced_commit 会推进，失败文件被永久跳过。
+        let mut process_failed: Vec<String> = Vec::new();
 
         let inner_total = downloaded.len();
         let downloaded_arc = Arc::new(downloaded);
@@ -497,6 +520,7 @@ impl SyncTaskRunner {
                         error = %e,
                         "入库最终失败（重试耗尽）",
                     );
+                    process_failed.push(format!("{}: {:#}", d.raw_lyric_file, e));
                 }
             }
             if (idx + 1) % 100 == 0 {
@@ -507,7 +531,7 @@ impl SyncTaskRunner {
             "入库完成，新增 {}，更新 {}，失败 {}",
             summary.added,
             summary.updated,
-            inner_total - summary.added - summary.updated
+            process_failed.len()
         );
         // 7. 写入 MeiliSearch
         if !meili_docs.is_empty() {
@@ -534,6 +558,23 @@ impl SyncTaskRunner {
                 warn!(error = %e, "清除 force_full_reindex 失败");
             }
             info!(count = doc_count, "MeiliSearch 写入完成");
+        }
+
+        // 已成功入库的文件已经写入 MeiliSearch，但只要有文件入库失败，
+        // 同步就必须返回失败（不推进 last_synced_commit），由上层重试只补失败的文件。
+        if !process_failed.is_empty() {
+            let samples: Vec<String> = process_failed
+                .iter()
+                .take(5)
+                .map(|s| s.chars().take(400).collect::<String>())
+                .collect();
+            bail!(
+                "{} 个文件入库失败（本轮新增 {}，更新 {}）：{}",
+                process_failed.len(),
+                summary.added,
+                summary.updated,
+                samples.join(" | ")
+            );
         }
 
         // 7.1 处理删除：本地有但远程索引已移除的文件

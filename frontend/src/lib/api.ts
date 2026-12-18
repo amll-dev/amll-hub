@@ -1,5 +1,7 @@
 import type {
   ApiResponse,
+  APIStatsGranularity,
+  APIStatsResponse,
   Announcement,
   AnnouncementAudience,
   AnnouncementListResult,
@@ -13,6 +15,8 @@ import type {
   IdentityMethod,
   IdentityStatus,
   LatestSongItem,
+  LexiconStatus,
+  LexiconTriggerResult,
   LyricRequest,
   LyricRequestComment,
   LyricRequestListResult,
@@ -25,6 +29,9 @@ import type {
   LyricPlaceholderListResult,
   LyricPlaceholderPayload,
   LyricPlaceholderStatus,
+  LyricPlayCountsResult,
+  LyricPlayPeriod,
+  LyricPlayRankingResult,
   PlaceholderMatchItem,
   SubmissionPlaceholderLink,
   LyricVersionsResult,
@@ -145,12 +152,24 @@ function authNoticeFor(path: string): string {
 
 /** 拉取库内歌词 TTML；不存在返回 null */
 async function fetchLyricTtml(folder: string, name: string): Promise<string | null> {
-  const res = await fetch(`${API_BASE}/api/v1/lyrics/${folder}/${encodeURIComponent(name)}`);
+  const res = await fetch(`${API_BASE}/api/v1/lyrics/${folder}/${encodeURIComponent(name)}`, {
+    headers: lyricFetchHeaders(),
+  });
   if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error(`获取歌词失败：HTTP ${res.status}`);
   }
   return res.text();
+}
+
+/** 流式歌词请求的身份头：登录 token 与设备号用于播放量按用户/设备去重 */
+function lyricFetchHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const deviceId = getDeviceId();
+  if (deviceId) headers['X-Device-ID'] = deviceId;
+  return headers;
 }
 
 /** 请求超时（毫秒）：防止挂起的连接卡死 UI */
@@ -325,6 +344,26 @@ export const api = {
     });
     return request<NotFoundRankingResult>(`/api/v1/not-found-ranking${qs}`);
   },
+
+  /** 歌词播放排行榜 GET /api/v1/lyric-plays/ranking */
+  getLyricPlayRanking(params: {
+    period: LyricPlayPeriod;
+    page?: number;
+    pageSize?: number;
+  }): Promise<LyricPlayRankingResult> {
+    const qs = buildQuery({
+      period: params.period,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 20,
+    });
+    return request<LyricPlayRankingResult>(`/api/v1/lyric-plays/ranking${qs}`);
+  },
+
+  /** 批量查询歌词播放量 GET /api/v1/lyric-plays/counts */
+  getLyricPlayCounts(files: string[]): Promise<LyricPlayCountsResult> {
+    const qs = buildQuery({ files: files.join(',') });
+    return request<LyricPlayCountsResult>(`/api/v1/lyric-plays/counts${qs}`);
+  },
   search(params: {
     q: string;
     field?: SearchField | 'community';
@@ -428,6 +467,14 @@ export const api = {
     return request<NcmPlaylistResult>(`/api/v1/ncm/parse-playlist${qs}`);
   },
 
+  /**
+   * 解析 AMLL TTML Ready 精选歌单（公开接口，仅白名单 key）。
+   * 后端 GET /api/v1/ttml-ready/playlists/:key
+   */
+  parseTtmlReadyPlaylist(key: string): Promise<NcmPlaylistResult> {
+    return request<NcmPlaylistResult>(`/api/v1/ttml-ready/playlists/${encodeURIComponent(key)}`);
+  },
+
   parseQmMusic(songId: string, level = 'hq'): Promise<QmMusicInfo> {
     const qs = buildQuery({ songId, level });
     return request<QmMusicInfo>(`/api/v1/qm/parse-music${qs}`);
@@ -496,7 +543,9 @@ export const api = {
    * 后端 GET /api/v1/lyrics/raw-lyrics/:filename 直接返回 TTML 字节流。
    */
   async getRawLyricTtml(rawLyricFile: string): Promise<string> {
-    const res = await fetch(this.rawLyricDownloadURL(rawLyricFile));
+    const res = await fetch(this.rawLyricDownloadURL(rawLyricFile), {
+      headers: lyricFetchHeaders(),
+    });
     if (!res.ok) {
       throw new Error(`获取歌词失败：HTTP ${res.status}`);
     }
@@ -1714,6 +1763,26 @@ export const api = {
   /** 单条公告状态：发布后轮询邮件发送进度 */
   getAnnouncement(id: number): Promise<Announcement> {
     return request<Announcement>(`/api/v1/manage/announcements/${id}`);
+  },
+
+  /** 审核中心：词库同步状态 GET /api/v1/manage/lexicon/status */
+  getLexiconStatus(): Promise<LexiconStatus> {
+    return request<LexiconStatus>('/api/v1/manage/lexicon/status');
+  },
+
+  /** 审核中心：手动触发同步 POST /api/v1/manage/lexicon/sync */
+  triggerLexiconSync(): Promise<LexiconTriggerResult> {
+    return request<LexiconTriggerResult>('/api/v1/manage/lexicon/sync', { method: 'POST' });
+  },
+
+  /** 审核中心：手动触发全量同步 POST /api/v1/manage/lexicon/full-sync */
+  triggerLexiconFullSync(): Promise<LexiconTriggerResult> {
+    return request<LexiconTriggerResult>('/api/v1/manage/lexicon/full-sync', { method: 'POST' });
+  },
+
+  /** 审核中心：词库 API 调用统计 GET /api/v1/manage/lexicon/api-stats（日/周/月/年） */
+  getAPIStats(granularity: APIStatsGranularity): Promise<APIStatsResponse> {
+    return request<APIStatsResponse>(`/api/v1/manage/lexicon/api-stats?granularity=${granularity}`);
   },
 
   //GitHub OAuth 登录/绑定

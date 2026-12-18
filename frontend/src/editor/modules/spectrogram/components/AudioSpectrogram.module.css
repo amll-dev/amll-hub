@@ -17,6 +17,7 @@
   cursor: ns-resize;
   z-index: 100;
   background: transparent;
+  touch-action: none;
 }
 
 .resizeHandle::after {
@@ -125,6 +126,7 @@
   z-index: 11;
   cursor: ew-resize;
   pointer-events: auto;
+  touch-action: none;
 
   width: 0;
   height: 0;
@@ -133,6 +135,16 @@
   border-top: 15px solid var(--red-9);
 
   transform: translateX(-45%);
+}
+
+/* 扩大播放头拖拽把手的隐形热区，方便触控按住 */
+.playheadScrubHandle::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  top: -14px;
+  bottom: -20px;
 }
 
 .playheadScrubHandle:hover {
@@ -196,6 +208,11 @@
   overflow-x: hidden;
   overflow-y: hidden;
   position: relative;
+  /* 触控手势由 useSpectrogramInteraction 自行处理（单指平移 / 双指缩放） */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .virtualScrollContent {
@@ -259,4 +276,14 @@
   height: 100%;
   background-color: var(--gray-2);
   user-select: none;
+}
+
+@media (pointer: coarse) {
+  .resizeHandle {
+    height: 22px;
+  }
+
+  .resizeHandle::after {
+    height: 3px;
+  }
 }

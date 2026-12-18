@@ -27,8 +27,9 @@ export const useSpectrogramResize = ({
     heightRef.current = height;
   }, [height]);
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -39,25 +40,27 @@ export const useSpectrogramResize = ({
       document.body.style.cursor = 'ns-resize';
       document.body.style.userSelect = 'none';
 
-      const handleMouseMove = (ev: MouseEvent) => {
+      const handlePointerMove = (ev: PointerEvent) => {
         const deltaY = startY - ev.clientY;
         const newHeight = Math.max(minHeight, Math.min(maxHeight, startHeight + deltaY));
         setHeight(newHeight);
       };
 
-      const handleMouseUp = () => {
+      const handlePointerEnd = () => {
         setIsResizing(false);
 
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
 
-        window.removeEventListener('mousemove', handleMouseMove);
-        window.removeEventListener('mouseup', handleMouseUp);
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerEnd);
+        window.removeEventListener('pointercancel', handlePointerEnd);
         onCommit(heightRef.current);
       };
 
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerEnd);
+      window.addEventListener('pointercancel', handlePointerEnd);
     },
     [minHeight, maxHeight, onCommit]
   );
@@ -73,7 +76,7 @@ export const useSpectrogramResize = ({
     height,
     isResizing,
     resizeHandleProps: {
-      onMouseDown: handleMouseDown,
+      onPointerDown: handlePointerDown,
     },
   };
 };

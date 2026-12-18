@@ -42,6 +42,11 @@ import { SubmissionSquareList } from '@/components/submission/SubmissionSquareLi
 import { UserAvatar } from '@/components/submission/UserAvatar';
 import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { UserLink } from '@/components/user/UserLink';
+import {
+  AvatarLightningBadge,
+  isStaffRole,
+  roleLabelOf,
+} from '@/components/user/UserIdentityBadge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -602,22 +607,30 @@ export function CreatorCenter() {
             )}
             {user ? (
               <div className="flex items-center gap-2">
-                <div
-                  className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
-                    user.avatar ? '' : 'bg-primary text-primary-foreground'
-                  }`}
-                >
-                  {user.avatar ? (
-                    <img
-                      src={user.avatar}
-                      alt={user.displayName || user.name}
-                      width={36}
-                      height={36}
-                      decoding="async"
-                      className="h-9 w-9 rounded-full object-cover"
+                <div className="relative shrink-0">
+                  <div
+                    className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
+                      user.avatar ? '' : 'bg-primary text-primary-foreground'
+                    }`}
+                  >
+                    {user.avatar ? (
+                      <img
+                        src={user.avatar}
+                        alt={user.displayName || user.name}
+                        width={36}
+                        height={36}
+                        decoding="async"
+                        className="h-9 w-9 rounded-full object-cover"
+                      />
+                    ) : (
+                      initial
+                    )}
+                  </div>
+                  {isStaffRole(user) && (
+                    <AvatarLightningBadge
+                      label={roleLabelOf(user.isAdmin, user.isReviewer)}
+                      size={14}
                     />
-                  ) : (
-                    initial
                   )}
                 </div>
                 <span className="hidden text-sm text-ink-2 sm:inline">

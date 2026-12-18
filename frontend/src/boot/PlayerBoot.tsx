@@ -357,6 +357,12 @@ export function PlayerBoot() {
   const preloadReqIdRef = useRef(0);
   // 主播放解析请求编号（连点切歌时丢弃迟到的旧响应）
   const playReqIdRef = useRef(0);
+  // 跳过放不了的歌曲（依赖 resolveAndPlay，声明在其前、赋值在其后）
+  const skipUnplayableRef = useRef<(reason: string, failedSongId?: string) => void>(() => {});
+  // 同一首歌的失败可能同时来自 error 事件 / play() rejection / 回滚重试：按索引 + 请求号去重
+  const failureSkipGuardRef = useRef<{ index: number; reqId: number } | null>(null);
+  // 连续自动跳过的曲目数：真正播起来（playing 事件）后清零
+  const consecutiveSkipRef = useRef(0);
   // 淡变期间挂起的预加载
   const pendingPreloadRef = useRef(false);
   // 上一曲即时混音加载进行中
@@ -411,6 +417,12 @@ export function PlayerBoot() {
       if (e.target !== activeElRef.current) return;
       setPlaying(true);
     };
+    // 真正开始出声才清空连续跳过计数，避免「解析成功但解码失败」被误判为可播
+    const onPlaying = (e: Event) => {
+      if (e.target !== activeElRef.current) return;
+      consecutiveSkipRef.current = 0;
+      failureSkipGuardRef.current = null;
+    };
     const onPause = (e: Event) => {
       if (e.target !== activeElRef.current) return;
       setPlaying(false);
@@ -436,6 +448,7 @@ export function PlayerBoot() {
       el.addEventListener('durationchange', onDur);
       el.addEventListener('ended', onEnd);
       el.addEventListener('play', onPlay);
+      el.addEventListener('playing', onPlaying);
       el.addEventListener('pause', onPause);
       el.addEventListener('error', onError);
     }
@@ -445,6 +458,7 @@ export function PlayerBoot() {
         el.removeEventListener('durationchange', onDur);
         el.removeEventListener('ended', onEnd);
         el.removeEventListener('play', onPlay);
+        el.removeEventListener('playing', onPlaying);
         el.removeEventListener('pause', onPause);
         el.removeEventListener('error', onError);
       }
@@ -459,31 +473,41 @@ export function PlayerBoot() {
     if (!audio || !track) return;
     // crossfade 路径：standby 已设置好 src 且正在播放，重设 src 会中断淡化
     if (transitionRef.current) return;
+    let cancelled = false;
+    let onLoaded: (() => void) | null = null;
+    const onPlayReject = (e: unknown) => {
+      if (cancelled) return;
+      const err = e as { name?: string } | null;
+      // 替换 src 打断的 play() 是正常切歌，不是播放失败
+      if (err?.name === 'AbortError') return;
+      // 浏览器自动播放策略拦截：换下一首同样会被拦，不跳过，按原样提示
+      if (err?.name === 'NotAllowedError') {
+        setError(describePlayError(e));
+        setPlaying(false);
+        return;
+      }
+      skipUnplayableRef.current(describePlayError(e), track.ncmSongId);
+    };
     audio.src = track.audioUrl;
     // 如果有挂起的进度恢复，恢复到该进度
     const seekTo = pendingSeekRef.current;
     pendingSeekRef.current = null;
     if (seekTo !== null && Number.isFinite(seekTo) && seekTo > 0) {
-      const onLoaded = () => {
+      onLoaded = () => {
+        if (cancelled) return;
         try {
           audio.currentTime = Math.min(seekTo, audio.duration || seekTo);
         } catch {
           // 忽略 seek 失败
         }
         setCurrent(audio.currentTime || seekTo);
-        audio.play().catch((e) => {
-          setError(describePlayError(e));
-          setPlaying(false);
-        });
+        audio.play().catch(onPlayReject);
       };
       audio.addEventListener('loadedmetadata', onLoaded, { once: true });
     } else {
       audio.currentTime = 0;
       setCurrent(0);
-      audio.play().catch((e) => {
-        setError(describePlayError(e));
-        setPlaying(false);
-      });
+      audio.play().catch(onPlayReject);
     }
     setDuration(0);
     // 常规切歌
@@ -502,6 +526,10 @@ export function PlayerBoot() {
       standbySendRef.current?.gain.cancelScheduledValues(ctx.currentTime);
       standbySendRef.current?.gain.setValueAtTime(0, ctx.currentTime);
     }
+    return () => {
+      cancelled = true;
+      if (onLoaded) audio.removeEventListener('loadedmetadata', onLoaded);
+    };
   }, [track, setCurrent, setDuration, setError, setPlaying]);
 
   // 初始化 AudioContext + AnalyserNode
@@ -957,6 +985,57 @@ export function PlayerBoot() {
     };
   }, [store, analyserReady]);
 
+  // 当前歌曲无法播放（解析失败 / 无链接 / 音频报错）时自动跳下一首
+  const skipUnplayable = useCallback(
+    (reason: string, failedSongId?: string) => {
+      const list = playlistRef.current;
+      const idx = currentIndexRef.current;
+      const item = list[idx];
+      const targetSongId = failedSongId ?? trackRef.current?.ncmSongId ?? '';
+      // 不在播放列表内（搜索单曲 / 单曲解析 / 直接 URL 播放）或列表过短：保持原样只提示
+      if (list.length <= 1 || idx < 0 || !item) {
+        setError(reason);
+        setPlaying(false);
+        return;
+      }
+      if (item.songId !== targetSongId) {
+        // 自动跳过 / 切歌途中旧曲目的迟到错误直接忽略，别误报成新曲目失败
+        if (
+          failureSkipGuardRef.current &&
+          playReqIdRef.current !== failureSkipGuardRef.current.reqId
+        ) {
+          return;
+        }
+        // 新曲目已经就位（track 已更新）：同样是旧曲目的迟到错误
+        if (trackRef.current?.ncmSongId === item.songId) return;
+        setError(reason);
+        setPlaying(false);
+        return;
+      }
+      // 同一次失败可能同时触发 error 事件与 play() rejection / 回滚重试：只跳过一首
+      const reqId = playReqIdRef.current;
+      const guard = failureSkipGuardRef.current;
+      if (guard && guard.index === idx && guard.reqId === reqId) return;
+      failureSkipGuardRef.current = { index: idx, reqId };
+
+      // 一整张歌单都放不了：停止跳过，避免无限循环
+      if (consecutiveSkipRef.current >= list.length) {
+        consecutiveSkipRef.current = 0;
+        failureSkipGuardRef.current = null;
+        setError(`连续 ${list.length} 首无法播放：${reason}`);
+        setPlaying(false);
+        return;
+      }
+      consecutiveSkipRef.current += 1;
+      setError(null);
+      setPlaying(false);
+      toast.error(`《${item.name || '未知歌曲'}》无法播放，已自动跳过`);
+      playNextRef.current(true);
+    },
+    [setError, setPlaying]
+  );
+  skipUnplayableRef.current = skipUnplayable;
+
   // 实际执行解析+播放
   const resolveAndPlay = useCallback(
     async (
@@ -975,6 +1054,8 @@ export function PlayerBoot() {
           level?: string;
         };
         q?: NcmQuality;
+        /** 解析失败时自动跳下一首（播放队列推进场景用） */
+        autoSkip?: boolean;
       } = {}
     ) => {
       if (!getToken()) {
@@ -1052,7 +1133,9 @@ export function PlayerBoot() {
         return true;
       } catch (e) {
         if (reqId === playReqIdRef.current) {
-          setError(e instanceof Error ? e.message : '解析失败');
+          const msg = e instanceof Error ? e.message : '解析失败';
+          if (opts.autoSkip) skipUnplayableRef.current(msg, songId);
+          else setError(msg);
         }
         return false;
       } finally {
@@ -1097,8 +1180,16 @@ export function PlayerBoot() {
         // 转场之后没有更新的请求，否则回滚会盖掉用户刚点的歌
         ctx.reqId === playReqIdRef.current;
       if (!canRollback || !ctx) {
-        setError(describePlayError(cause));
-        setPlaying(false);
+        const staleTransition = !!ctx && ctx.reqId !== playReqIdRef.current;
+        if (blocked || staleTransition) {
+          setError(describePlayError(cause));
+          setPlaying(false);
+        } else {
+          skipUnplayableRef.current(
+            describePlayError(cause),
+            ctx?.track.ncmSongId ?? trackRef.current?.ncmSongId
+          );
+        }
         return;
       }
       // 回滚请求会占用的序号：期间再出现更新的请求，说明用户已自己切歌
@@ -1117,6 +1208,7 @@ export function PlayerBoot() {
           level: isQQ ? ctx.track.level : undefined,
         },
         q: isQQ ? undefined : ctx.quality,
+        autoSkip: true,
       }).then(() => {
         // 回滚请求已落地（成功或失败）：解除去重，后续真实失败照常提示
         if (rollbackTargetRef.current === marker) rollbackTargetRef.current = null;
@@ -1336,6 +1428,7 @@ export function PlayerBoot() {
           platform: item.platform,
           level: item.level,
         },
+        autoSkip: true,
       });
     },
     [resolveAndPlay, startCrossfade, setCurrentIndex, setPlaying]
@@ -1363,6 +1456,7 @@ export function PlayerBoot() {
             platform: item.platform,
             level: item.level,
           },
+          autoSkip: true,
         });
         return;
       }
@@ -1376,6 +1470,7 @@ export function PlayerBoot() {
             platform: item.platform,
             level: item.level,
           },
+          autoSkip: true,
         });
         return;
       }
@@ -1422,6 +1517,7 @@ export function PlayerBoot() {
             platform: item.platform,
             level: item.level,
           },
+          autoSkip: true,
         });
       } finally {
         manualLoadRef.current = false;
@@ -1470,6 +1566,8 @@ export function PlayerBoot() {
       // 立即同步 ref，避免 onEnd 在 state 更新前读到旧值
       playlistRef.current = normalized;
       currentIndexRef.current = 0;
+      consecutiveSkipRef.current = 0;
+      failureSkipGuardRef.current = null;
       const first = normalized[0];
       if (!first) return;
       void resolveAndPlay(first.songId, {
@@ -1480,6 +1578,7 @@ export function PlayerBoot() {
           platform: first.platform,
           level: first.level,
         },
+        autoSkip: true,
       });
     },
     [resolveAndPlay, setCurrentIndex, setPlaylist]
@@ -1492,6 +1591,8 @@ export function PlayerBoot() {
       if (index < 0 || index >= list.length) return;
       setCurrentIndex(index);
       currentIndexRef.current = index;
+      consecutiveSkipRef.current = 0;
+      failureSkipGuardRef.current = null;
       const item = list[index];
       if (!item) return;
       void resolveAndPlay(item.songId, {
@@ -1502,6 +1603,7 @@ export function PlayerBoot() {
           platform: item.platform,
           level: item.level,
         },
+        autoSkip: true,
       });
     },
     [resolveAndPlay, setCurrentIndex]

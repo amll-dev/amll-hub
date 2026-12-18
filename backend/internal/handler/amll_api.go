@@ -30,11 +30,12 @@ const (
 
 // AMLLAPIHandler AMLL TTML API 兼容 handler
 type AMLLAPIHandler struct {
-	svc *service.AMLLAPIService
+	svc     *service.AMLLAPIService
+	playSvc *service.LyricPlayService
 }
 
-func NewAMLLAPIHandler(svc *service.AMLLAPIService) *AMLLAPIHandler {
-	return &AMLLAPIHandler{svc: svc}
+func NewAMLLAPIHandler(svc *service.AMLLAPIService, playSvc *service.LyricPlayService) *AMLLAPIHandler {
+	return &AMLLAPIHandler{svc: svc, playSvc: playSvc}
 }
 
 // amllAPIError AMLL 风格错误响应
@@ -80,6 +81,7 @@ func (h *AMLLAPIHandler) GetLyric(c *gin.Context) {
 		writeAMLLServiceError(c, err)
 		return
 	}
+	recordLyricPlay(c, h.playSvc, item.Filename)
 	if query.HasID || query.Filename != "" {
 		c.Header("Cache-Control", amllCacheExact)
 	} else {
@@ -130,6 +132,7 @@ func (h *AMLLAPIHandler) LrcLibGet(c *gin.Context) {
 		writeAMLLServiceError(c, err)
 		return
 	}
+	recordLyricPlay(c, h.playSvc, item.RawLyricFile)
 	c.Header("Cache-Control", amllCacheWeak)
 	c.JSON(http.StatusOK, item)
 }
@@ -155,6 +158,7 @@ func (h *AMLLAPIHandler) LrcLibGetByID(c *gin.Context) {
 		writeAMLLServiceError(c, err)
 		return
 	}
+	recordLyricPlay(c, h.playSvc, item.RawLyricFile)
 	c.Header("Cache-Control", amllCacheExact)
 	c.JSON(http.StatusOK, item)
 }

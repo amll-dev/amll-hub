@@ -10,7 +10,7 @@ interface AudioRegionProps {
 
 export const AudioRegion = ({ sliderWidthPx, containerRef, isDraggingRef }: AudioRegionProps) => {
   const {
-    handleMouseDown,
+    handlePointerDown,
     rectLeftPx,
     rectWidthPx,
     audioLoaded,
@@ -35,7 +35,7 @@ export const AudioRegion = ({ sliderWidthPx, containerRef, isDraggingRef }: Audi
         role="slider"
         data-drag-type="resizeLeft"
         className={`${styles.regionHandle} ${styles.regionHandleLeft}`}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
         tabIndex={0}
         aria-valuenow={startTimeS}
         aria-valuemin={0}
@@ -46,7 +46,7 @@ export const AudioRegion = ({ sliderWidthPx, containerRef, isDraggingRef }: Audi
         role="slider"
         data-drag-type="drag"
         className={styles.regionBody}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
         tabIndex={0}
         aria-valuenow={startTimeS}
         aria-valuemin={0}
@@ -57,7 +57,7 @@ export const AudioRegion = ({ sliderWidthPx, containerRef, isDraggingRef }: Audi
         role="slider"
         data-drag-type="resizeRight"
         className={`${styles.regionHandle} ${styles.regionHandleRight}`}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
         tabIndex={0}
         aria-valuenow={endTimeS}
         aria-valuemin={0}

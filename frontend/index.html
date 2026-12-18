@@ -3,18 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献歌词" />
+    <meta
+      name="description"
+      content="Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词"
+    />
+    <meta name="robots" content="index,follow" />
+    <meta name="application-name" content="AMLL Hub" />
+    <meta name="apple-mobile-web-app-title" content="AMLL Hub" />
     <!-- 分享预览（og / twitter） -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="AMLL Hub" />
-    <meta property="og:title" content="AMLL Hub" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content="AMLL Hub — AMLL TTML DB 歌词库" />
     <meta
       property="og:description"
       content="Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词"
     />
     <meta property="og:image" content="/logo.png" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="AMLL Hub" />
+    <meta name="twitter:title" content="AMLL Hub — AMLL TTML DB 歌词库" />
     <meta
       name="twitter:description"
       content="Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词"
@@ -22,7 +29,7 @@
     <meta name="twitter:image" content="/logo.png" />
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#101014" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="dns-prefetch" href="//p1.music.126.net" />
     <link rel="dns-prefetch" href="//p2.music.126.net" />
     <link rel="dns-prefetch" href="//p3.music.126.net" />
@@ -42,6 +49,48 @@
       })();
     </script>
     <style>
+      /* 服务端注入的无脚本可读正文（SEO 预渲染内容）：JS 接管后随 #root 一起被替换 */
+      .seo-prerender {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 48px 24px;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        line-height: 1.75;
+        color: #1f2328;
+      }
+      @media (prefers-color-scheme: dark) {
+        .seo-prerender {
+          color: #e6e6eb;
+        }
+      }
+      .seo-prerender h1 {
+        font-size: 28px;
+        margin: 0 0 12px;
+      }
+      .seo-prerender h2 {
+        font-size: 18px;
+        margin: 24px 0 8px;
+      }
+      .seo-prerender p {
+        margin: 0 0 10px;
+      }
+      .seo-prerender ul {
+        padding-left: 20px;
+        margin: 0 0 12px;
+      }
+      .seo-prerender a {
+        color: #0066cc;
+      }
+      /* 服务端已注入可读正文时不再展示骨架屏 */
+      .seo-prerender + .boot-skeleton {
+        display: none;
+      }
       /* 首屏骨架 */
       .boot-skeleton {
         --sk-bg: #fbfbfd;
@@ -172,7 +221,7 @@
         }
       }
     </style>
-    <title>AMLL Hub</title>
+    <title>AMLL Hub — AMLL TTML DB 歌词库</title>
   </head>
   <body>
     <div id="root">

@@ -26,8 +26,8 @@ import { useSetImmerAtom } from 'jotai-immer';
 import {
   type ComponentPropsWithoutRef,
   type FC,
-  type MouseEvent,
   memo,
+  type PointerEvent as ReactPointerEvent,
   type PropsWithChildren,
   type SyntheticEvent,
   useCallback,
@@ -61,6 +61,13 @@ import {
 import { type LyricLine, type LyricWord, newLyricWord } from '$/types/ttml.ts';
 import { formatDurationMs, msToTimestamp, parseTimespan } from '@/lib/format';
 import { containsRadicalChar } from '$/utils/detect-radical.ts';
+import {
+  cancelRadixLongPress,
+  hapticFeedback,
+  LONG_PRESS_MOVE_TOLERANCE,
+  LONG_PRESS_MS,
+  openContextMenuAt,
+} from '$/utils/touch.ts';
 import { normalizeLineTime } from '../utils/normalize-line-time.ts';
 import { buildRubySelectionId } from '../utils/lyric-states.ts';
 import styles from './index.module.css';
@@ -131,7 +138,27 @@ const LyricWordViewEditSpan = ({
   const toolMode = useAtomValue(toolModeAtom);
   const blockDragRef = useRef(false);
 
-  function onWordSelect(evt: MouseEvent<HTMLSpanElement>) {
+  const touchDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    timer: number | null;
+    active: boolean;
+    dragging: boolean;
+    cancelled: boolean;
+    abort: AbortController | null;
+  } | null>(null);
+  const dropTargetRef = useRef<{
+    el: HTMLElement;
+    lineId: string;
+    wordId: string;
+    insertRight: boolean;
+  } | null>(null);
+  const lastTapRef = useRef<{ time: number; wordId: string } | null>(null);
+  // 触控长按/拖动结束后浏览器仍可能补发 click/dblclick，短暂屏蔽避免重置选中集
+  const suppressClickUntilRef = useRef(0);
+
+  function onWordSelect(evt: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) {
     if (evt.ctrlKey || evt.metaKey) {
       setSelectedWords((v) => {
         if (v.has(word.id)) {
@@ -178,6 +205,251 @@ const LyricWordViewEditSpan = ({
     }
   }
 
+  const performWordDrop = useCallback(
+    (targetLineId: string, targetWordId: string, insertRight: boolean, isCopyingWords: boolean) => {
+      // 只在拖拽发生时读一次选中集，不为此订阅整个 selectedWordsAtom：
+      // 逐字组件数量与歌词字数成正比，全量订阅会让每次选词都重渲染所有字。
+      const selectedWords = store.get(selectedWordsAtom);
+
+      editLyricLines((state) => {
+        let collectedWords: LyricWord[] = [];
+        for (const line of state.lyricLines) {
+          const words = line.words.filter((w) => selectedWords.has(w.id));
+          collectedWords.push(...words);
+          if (!isCopyingWords) {
+            const firstWord = line.words[0];
+            const lastWord = line.words[line.words.length - 1];
+            const deletedAtBounds =
+              !!firstWord &&
+              !!lastWord &&
+              (selectedWords.has(firstWord.id) || selectedWords.has(lastWord.id));
+            line.words = line.words.filter((w) => !selectedWords.has(w.id));
+            if (deletedAtBounds) normalizeLineTime(line);
+          }
+        }
+        const targetLine = state.lyricLines.find(({ id }) => id === targetLineId);
+        if (!targetLine) throw new Error('Target line not found');
+        const targetIndex = targetLine.words.findIndex((w) => w.id === targetWordId);
+        if (targetIndex < 0) throw new Error('Target word not found');
+        if (isCopyingWords) {
+          collectedWords = collectedWords.map((w) => ({
+            ...w,
+            id: newLyricWord().id,
+          }));
+          setSelectedWords((v) => {
+            v.clear();
+            for (const w of collectedWords) {
+              v.add(w.id);
+            }
+          });
+        }
+        const insertPosition = targetIndex + (insertRight ? 1 : 0);
+        const insertedAtBounds = insertPosition === 0 || insertPosition === targetLine.words.length;
+        targetLine.words.splice(insertPosition, 0, ...collectedWords);
+        if (insertedAtBounds) normalizeLineTime(targetLine);
+      });
+    },
+    [editLyricLines, store, setSelectedWords]
+  );
+
+  const clearTouchGhost = useCallback(() => {
+    store.set(isDraggingAtom, false);
+    document.documentElement.style.removeProperty('--drag-ghost-opacity');
+    document.documentElement.style.removeProperty('--drag-ghost-x');
+    document.documentElement.style.removeProperty('--drag-ghost-y');
+  }, [store]);
+
+  // 卸载时清理触控拖拽残留的全局状态
+  useEffect(
+    () => () => {
+      const state = touchDragRef.current;
+      if (state) {
+        if (state.timer !== null) window.clearTimeout(state.timer);
+        state.abort?.abort();
+      }
+      touchDragRef.current = null;
+      const target = dropTargetRef.current;
+      if (target) {
+        target.el.classList.remove(styles.dropLeft!);
+        target.el.classList.remove(styles.dropRight!);
+        dropTargetRef.current = null;
+      }
+      document.documentElement.style.removeProperty('--drag-ghost-opacity');
+      document.documentElement.style.removeProperty('--drag-ghost-x');
+      document.documentElement.style.removeProperty('--drag-ghost-y');
+    },
+    []
+  );
+
+  /**
+   * 触控单词拖拽：长按后移动拖动所选单词，长按后原地松手弹右键菜单，
+   * 轻点选中，短时间内连点两次进入文本编辑。
+   */
+  const handleTouchPointerDown = (evt: ReactPointerEvent<HTMLSpanElement>) => {
+    if (evt.pointerType === 'mouse') return;
+    if (toolMode !== ToolMode.Edit) return;
+    const target = evt.target as HTMLElement | null;
+    if (target?.closest("input, textarea, button, select, a, [contenteditable='true']")) return;
+
+    // 不让歌词行的长按拖拽逻辑接管
+    evt.stopPropagation();
+
+    // 处理上一次未正常结束的触控拖拽
+    const existing = touchDragRef.current;
+    if (existing) {
+      if (existing.timer !== null) window.clearTimeout(existing.timer);
+      existing.abort?.abort();
+      touchDragRef.current = null;
+      const prevDrop = dropTargetRef.current;
+      if (prevDrop) {
+        prevDrop.el.classList.remove(styles.dropLeft!);
+        prevDrop.el.classList.remove(styles.dropRight!);
+        dropTargetRef.current = null;
+      }
+      clearTouchGhost();
+    }
+
+    const span = evt.currentTarget;
+    const abort = new AbortController();
+    const { signal } = abort;
+    const state = {
+      pointerId: evt.pointerId,
+      startX: evt.clientX,
+      startY: evt.clientY,
+      timer: null as number | null,
+      active: false,
+      dragging: false,
+      cancelled: false,
+      abort,
+    };
+    touchDragRef.current = state;
+
+    const finish = (upEvent: PointerEvent | null, cancelled: boolean) => {
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+      state.abort?.abort();
+      const drop = dropTargetRef.current;
+      if (drop) {
+        drop.el.classList.remove(styles.dropLeft!);
+        drop.el.classList.remove(styles.dropRight!);
+        dropTargetRef.current = null;
+      }
+
+      if (state.dragging) {
+        suppressClickUntilRef.current = performance.now() + 500;
+        clearTouchGhost();
+        if (!cancelled && drop && drop.lineId && drop.wordId) {
+          performWordDrop(drop.lineId, drop.wordId, drop.insertRight, false);
+        }
+      } else if (state.active && !cancelled && upEvent) {
+        suppressClickUntilRef.current = performance.now() + 500;
+        openContextMenuAt(span, upEvent.clientX, upEvent.clientY);
+      } else if (!state.active && !state.cancelled && !cancelled && upEvent) {
+        const now = performance.now();
+        const last = lastTapRef.current;
+        if (last && last.wordId === word.id && now - last.time < 350) {
+          lastTapRef.current = null;
+          onDoubleClick?.();
+        } else {
+          lastTapRef.current = { time: now, wordId: word.id };
+          onWordSelect(upEvent);
+        }
+      }
+      if (touchDragRef.current === state) {
+        touchDragRef.current = null;
+      }
+    };
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== state.pointerId) return;
+      const dx = moveEvent.clientX - state.startX;
+      const dy = moveEvent.clientY - state.startY;
+      const dist = Math.hypot(dx, dy);
+
+      if (!state.active) {
+        if (dist > LONG_PRESS_MOVE_TOLERANCE) {
+          state.cancelled = true;
+          if (state.timer !== null) {
+            window.clearTimeout(state.timer);
+            state.timer = null;
+          }
+        }
+        return;
+      }
+
+      if (!state.dragging && dist > 4) {
+        state.dragging = true;
+        if (!isWordSelected) onWordSelect(moveEvent);
+        store.set(isDraggingAtom, true);
+        document.documentElement.style.setProperty('--drag-ghost-opacity', '1');
+        hapticFeedback(10);
+      }
+      if (!state.dragging) return;
+
+      document.documentElement.style.setProperty('--drag-ghost-x', `${moveEvent.clientX}px`);
+      document.documentElement.style.setProperty('--drag-ghost-y', `${moveEvent.clientY}px`);
+
+      const elUnder = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+      const targetSpan = elUnder?.closest<HTMLElement>('[data-word-id][data-line-id]');
+      const selected = store.get(selectedWordsAtom);
+
+      const prev = dropTargetRef.current;
+      if (prev && prev.el !== targetSpan) {
+        prev.el.classList.remove(styles.dropLeft!);
+        prev.el.classList.remove(styles.dropRight!);
+        dropTargetRef.current = null;
+      }
+
+      if (!targetSpan || selected.has(targetSpan.dataset.wordId ?? '')) return;
+
+      const rect = targetSpan.getBoundingClientRect();
+      const insertRight = moveEvent.clientX > rect.left + rect.width / 2;
+      targetSpan.classList.toggle(styles.dropLeft!, !insertRight);
+      targetSpan.classList.toggle(styles.dropRight!, insertRight);
+      dropTargetRef.current = {
+        el: targetSpan,
+        lineId: targetSpan.dataset.lineId ?? '',
+        wordId: targetSpan.dataset.wordId ?? '',
+        insertRight,
+      };
+    };
+
+    window.addEventListener('pointermove', handleMove, { signal });
+    window.addEventListener(
+      'pointerup',
+      (e) => {
+        if (e.pointerId === state.pointerId) finish(e, false);
+      },
+      { signal }
+    );
+    window.addEventListener(
+      'pointercancel',
+      (e) => {
+        if (e.pointerId === state.pointerId) finish(null, true);
+      },
+      { signal }
+    );
+    // 长按激活后阻止页面滚动
+    window.addEventListener(
+      'touchmove',
+      (e) => {
+        if (state.active && e.cancelable) e.preventDefault();
+      },
+      { capture: true, passive: false, signal }
+    );
+
+    state.timer = window.setTimeout(() => {
+      if (touchDragRef.current !== state || state.cancelled) return;
+      state.timer = null;
+      state.active = true;
+      hapticFeedback(15);
+      // 清掉 Radix ContextMenu 自带的 700ms 长按定时器，避免拖动中途弹出菜单
+      cancelRadixLongPress(span, state.pointerId, state.startX, state.startY);
+    }, LONG_PRESS_MS);
+  };
+
   return (
     <ContextMenu
       onOpenChange={(open) => {
@@ -196,10 +468,19 @@ const LyricWordViewEditSpan = ({
       <ContextMenuTrigger>
         <span
           draggable={toolMode === ToolMode.Edit}
+          data-word-id={word.id}
+          data-line-id={line.id}
           onPointerDown={(evt) => {
-            blockDragRef.current = (evt.target as HTMLElement | null)?.tagName === 'INPUT';
+            const target = evt.target as HTMLElement | null;
+            blockDragRef.current =
+              target?.tagName === 'INPUT' ||
+              !!target?.closest("input, textarea, button, select, a, [contenteditable='true']");
+            handleTouchPointerDown(evt);
           }}
           onPointerUp={() => {
+            blockDragRef.current = false;
+          }}
+          onPointerCancel={() => {
             blockDragRef.current = false;
           }}
           onDragStart={(evt) => {
@@ -242,63 +523,26 @@ const LyricWordViewEditSpan = ({
             if (!store.get(isDraggingAtom)) return;
             if (isWordSelected) return;
 
-            // 只在拖拽发生时读一次选中集，不为此订阅整个 selectedWordsAtom：
-            // 逐字组件数量与歌词字数成正比，全量订阅会让每次选词都重渲染所有字。
-            const selectedWords = store.get(selectedWordsAtom);
-
             const rect = evt.currentTarget.getBoundingClientRect();
             const innerX = evt.clientX - rect.left;
             const insertRight = innerX > rect.width / 2;
 
             const isCopyingWords = evt.ctrlKey || evt.metaKey;
-            editLyricLines((state) => {
-              let collectedWords: LyricWord[] = [];
-              for (const line of state.lyricLines) {
-                const words = line.words.filter((w) => selectedWords.has(w.id));
-                collectedWords.push(...words);
-                if (!isCopyingWords) {
-                  const firstWord = line.words[0];
-                  const lastWord = line.words[line.words.length - 1];
-                  const deletedAtBounds =
-                    !!firstWord &&
-                    !!lastWord &&
-                    (selectedWords.has(firstWord.id) || selectedWords.has(lastWord.id));
-                  line.words = line.words.filter((w) => !selectedWords.has(w.id));
-                  if (deletedAtBounds) normalizeLineTime(line);
-                }
-              }
-              const targetLine = state.lyricLines.find(({ id }) => id === line.id);
-              if (!targetLine) throw new Error('Target line not found');
-              const targetIndex = targetLine.words.findIndex((w) => w.id === word.id);
-              if (targetIndex < 0) throw new Error('Target word not found');
-              if (isCopyingWords) {
-                collectedWords = collectedWords.map((w) => ({
-                  ...w,
-                  id: newLyricWord().id,
-                }));
-                setSelectedWords((v) => {
-                  v.clear();
-                  for (const w of collectedWords) {
-                    v.add(w.id);
-                  }
-                });
-              }
-              const insertPosition = targetIndex + (insertRight ? 1 : 0);
-              const insertedAtBounds =
-                insertPosition === 0 || insertPosition === targetLine.words.length;
-              targetLine.words.splice(insertPosition, 0, ...collectedWords);
-              if (insertedAtBounds) normalizeLineTime(targetLine);
-            });
+            performWordDrop(line.id, word.id, insertRight, isCopyingWords);
           }}
           onDragLeave={(evt) => {
             evt.currentTarget.classList.remove(styles.dropLeft!);
             evt.currentTarget.classList.remove(styles.dropRight!);
           }}
           className={className}
-          onDoubleClick={onDoubleClick}
+          onDoubleClick={() => {
+            if (performance.now() < suppressClickUntilRef.current) return;
+            onDoubleClick?.();
+          }}
           onClick={(evt) => {
             evt.stopPropagation();
             evt.preventDefault();
+            if (performance.now() < suppressClickUntilRef.current) return;
             onWordSelect(evt);
           }}
         >

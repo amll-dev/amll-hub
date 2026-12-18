@@ -117,3 +117,21 @@
   background-color: var(--accent-8);
   transition: background-color 0.1s ease 0s;
 }
+
+.resizer {
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .resizer {
+    width: 24px;
+  }
+
+  .root[data-side='left'] .resizer {
+    right: -12px;
+  }
+
+  .root[data-side='right'] .resizer {
+    left: -12px;
+  }
+}

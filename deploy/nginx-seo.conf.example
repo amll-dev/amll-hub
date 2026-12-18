@@ -1,0 +1,67 @@
+# 前端构建产物（带 hash，长期缓存）
+location ^~ /assets/ {
+    try_files $uri =404;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+}
+
+# public/ 下的 wasm 运行时（ffmpeg_wasm.js / .wasm）必须本地返回
+location ^~ /wasm/ {
+    try_files $uri =404;
+    expires 30d;
+    add_header Cache-Control "public";
+}
+
+# 图片 / 字体 / 其它静态脚本样式（x.y 结尾路径不会被前端路由占用）
+location ~* \.(?:js|mjs|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|wasm|mp3|mp4|webm)$ {
+    try_files $uri =404;
+    expires 30d;
+    add_header Cache-Control "public";
+}
+
+# 站长平台验证文件（放到 /opt/1panel/www/sites/beta.amllhub/index 根目录）：
+#   BingSiteAuth.xml / google0123abcd.html / baidu_verify_xxx.html
+location ~ ^/(?:BingSiteAuth\.xml|google[0-9a-fA-F]+\.html|baidu_verify_[^/]+\.html)$ {
+    try_files $uri =404;
+}
+
+# sitemap / robots 由 Go 动态生成（域名取后端 SITE_URL）
+location = /sitemap.xml {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location = /robots.txt {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+# IndexNow 密钥文件 /<key>.txt（配了 SEO_INDEXNOW_KEY 才需要；没有可删掉这段）
+location ~ ^/[A-Za-z0-9-]+\.txt$ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+# 页面路径全部交给 Go：Go 读取 SEO_STATIC_DIR/index.html，
+# 注入该页 title/description/canonical/OG/JSON-LD，并在 #root 内塞入无脚本可读正文
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
+}
