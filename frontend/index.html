@@ -36,6 +36,8 @@
     <link rel="dns-prefetch" href="//p4.music.126.net" />
     <script>
       (() => {
+        // 标记 JS 可用：隐藏服务端预渲染正文，只给用户看首屏骨架屏
+        document.documentElement.classList.add('js');
         try {
           const stored = localStorage.getItem('amll-theme');
           const dark =
@@ -87,8 +89,8 @@
       .seo-prerender a {
         color: #0066cc;
       }
-      /* 服务端已注入可读正文时不再展示骨架屏 */
-      .seo-prerender + .boot-skeleton {
+      /* JS 可用时隐藏预渲染正文，首屏只展示骨架屏；无 JS / 爬虫仍能读到正文 */
+      html.js .seo-prerender {
         display: none;
       }
       /* 首屏骨架 */
