@@ -759,10 +759,12 @@ export const ReviewReportDialog = ({
                       disabled={submitting}
                       onClick={() => {
                         setAction(key);
+                        // 只有「需要修改」才上传修订版；接受 / 缺少音源不生成修订版
+                        const shouldUploadTtml = key === 'revision' && uploadTtml;
                         onSubmit({
                           reportMd: renderedReport,
                           action: key,
-                          uploadTtml,
+                          uploadTtml: shouldUploadTtml,
                         });
                       }}
                     >

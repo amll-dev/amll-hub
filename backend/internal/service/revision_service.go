@@ -105,8 +105,8 @@ func (s *RevisionService) SaveRevision(ctx context.Context, user *SubmissionUser
 	reportMD := strings.TrimSpace(in.ReportMD)
 	comment := sanitize(in.Comment, 500)
 
-	// 不上传修订版：只发报告
-	if !in.UploadTTML {
+	// 只有「需要修改」才生成修订版；接受 / 缺少音源等结论即使勾选了上传也不上传修订版
+	if !in.UploadTTML || (in.Action != "" && in.Action != ActionRevision) {
 		return s.saveWithoutRevision(ctx, sub, user, reviewerInfo, reportMD, comment, in)
 	}
 	return s.saveWithRevision(ctx, sub, user, reviewerInfo, reportMD, comment, in)
@@ -203,7 +203,7 @@ func (s *RevisionService) saveWithRevision(
 				model.FileVersionKindRevision, reviewerInfo, false); err != nil {
 				return err
 			}
-			return s.postReportToComments(ctx, sub.ID, reviewerInfo, reportMD, comment)
+			return s.postReportToComments(ctx, tx, sub.ID, reviewerInfo, reportMD, comment)
 		})
 	})
 	if err != nil {
@@ -272,7 +272,7 @@ func (s *RevisionService) saveWithoutRevision(
 			}); err != nil {
 				return err
 			}
-			return s.postReportToComments(ctx, sub.ID, reviewerInfo, reportMD, comment)
+			return s.postReportToComments(ctx, tx, sub.ID, reviewerInfo, reportMD, comment)
 		})
 	}
 
@@ -730,9 +730,10 @@ func reviewRequirementFromReport(report *model.ReviewReport) *EditorReviewRequir
 	}
 }
 
-// postReportToComments 把审核报告发到评论区
+// postReportToComments 把审核报告发到评论区（事务内调用，必须复用 tx）
 func (s *RevisionService) postReportToComments(
 	ctx context.Context,
+	tx *gorm.DB,
 	submissionID int64,
 	reviewerInfo model.UserInfo,
 	reportMD, comment string,
@@ -748,7 +749,7 @@ func (s *RevisionService) postReportToComments(
 		// 报告和说明都为空时不留空评论
 		return nil
 	}
-	return s.commentRepo.Insert(ctx, &model.Comment{
+	return s.commentRepo.InsertTx(ctx, tx, &model.Comment{
 		SubmissionID: submissionID,
 		Author:       reviewerInfo,
 		Content:      content,
