@@ -2,7 +2,8 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  background-color: var(--gray-2);
+  /* 保持透明，让父级音频卡片的 backdrop-blur 毛玻璃透出来，与进度条一行观感一致 */
+  background-color: transparent;
   position: relative;
   min-height: 100px;
   will-change: height;
@@ -48,7 +49,7 @@
 
 .sidebar {
   width: 36px;
-  background-color: var(--gray-2);
+  background-color: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -195,12 +196,12 @@
 
 .rulerHoverFadeLeft {
   left: 0;
-  background: linear-gradient(to left, var(--gray-4) 0%, transparent 100px);
+  background: linear-gradient(to left, var(--gray-2) 0%, transparent 100px);
 }
 
 .rulerHoverFadeRight {
   right: 0;
-  background: linear-gradient(to right, var(--gray-4) 0%, transparent 100px);
+  background: linear-gradient(to right, var(--gray-2) 0%, transparent 100px);
 }
 
 .virtualScrollContainer {
@@ -208,7 +209,7 @@
   overflow-x: hidden;
   overflow-y: hidden;
   position: relative;
-  /* 触控手势由 useSpectrogramInteraction 自行处理（单指平移 / 双指缩放） */
+  /* 触控手势由 useSpectrogramInteraction 自行处理（仅单指平移，无触控缩放） */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

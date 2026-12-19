@@ -6,27 +6,18 @@ import { spectrogramScrollLeftAtom, spectrogramZoomAtom } from '$/modules/spectr
 
 const clampZoom = (z: number) => Math.max(50, Math.min(z, 10000));
 
+/** 单指平移判定阈值：水平移动超过该像素才开始平移，否则视为轻点 */
+const PAN_MOVE_THRESHOLD_PX = 6;
+
 type TouchPanGesture = {
-  mode: 'pan';
   pointerId: number;
   startX: number;
-  startY: number;
   startScrollLeft: number;
   moved: boolean;
 };
 
-type TouchPinchGesture = {
-  mode: 'pinch';
-  startDistance: number;
-  startZoom: number;
-  /** 双指中点按下时对应的时间（秒），捏合缩放期间保持该时间点跟手 */
-  anchorTimeSec: number;
-};
-
-type TouchGesture = TouchPanGesture | TouchPinchGesture;
-
 export interface SpectrogramInteractionOptions {
-  /** 单指轻点（未移动、非双指）时触发，用于设置时间字段 / BPM 打拍 */
+  /** 单指轻点（未移动）时触发，用于设置时间字段 / BPM 打拍 */
   onTap?: (clientX: number, clientY: number) => void;
 }
 
@@ -185,10 +176,10 @@ export function useSpectrogramInteraction(
     }
   }, [loadedAudio, setScrollLeft, cancelAnimation]);
 
-  // ---- 触控手势：单指拖动平移，双指捏合缩放 ----
+  // ---- 触控手势：仅单指拖动平移 + 轻点，不提供触控缩放（桌面端仍可 Ctrl+滚轮缩放） ----
 
   const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const touchGestureRef = useRef<TouchGesture | null>(null);
+  const touchGestureRef = useRef<TouchPanGesture | null>(null);
 
   const handleTouchPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -197,39 +188,21 @@ export function useSpectrogramInteraction(
 
       const pointers = touchPointersRef.current;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      // 第二指及以后不参与手势，避免干扰第一指的平移
+      if (pointers.size > 1) return;
+
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
       } catch {
         // 个别环境不支持指针捕获，忽略即可
       }
 
-      if (pointers.size === 1) {
-        touchGestureRef.current = {
-          mode: 'pan',
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startY: event.clientY,
-          startScrollLeft: targetScrollLeftRef.current,
-          moved: false,
-        };
-        return;
-      }
-
-      if (pointers.size === 2) {
-        const [first, second] = Array.from(pointers.values());
-        if (!first || !second) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        const midX = (first.x + second.x) / 2 - rect.left;
-        const distance = Math.hypot(first.x - second.x, first.y - second.y);
-        const startZoom = targetZoomRef.current;
-        const startScrollLeft = targetScrollLeftRef.current;
-        touchGestureRef.current = {
-          mode: 'pinch',
-          startDistance: Math.max(distance, 1),
-          startZoom,
-          anchorTimeSec: (startScrollLeft + midX) / startZoom,
-        };
-      }
+      touchGestureRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startScrollLeft: targetScrollLeftRef.current,
+        moved: false,
+      };
     },
     [currentDurationMs]
   );
@@ -242,40 +215,19 @@ export function useSpectrogramInteraction(
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
       const gesture = touchGestureRef.current;
-      if (!gesture) return;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
 
-      if (gesture.mode === 'pan') {
-        if (gesture.pointerId !== event.pointerId) return;
-        const dx = event.clientX - gesture.startX;
-        const dy = event.clientY - gesture.startY;
-        if (!gesture.moved && Math.hypot(dx, dy) > 6) {
-          gesture.moved = true;
-        }
-        if (!gesture.moved) return;
+      const dx = event.clientX - gesture.startX;
+      if (!gesture.moved && Math.abs(dx) <= PAN_MOVE_THRESHOLD_PX) return;
+      gesture.moved = true;
 
-        targetScrollLeftRef.current = clampScrollLeft(
-          gesture.startScrollLeft - dx,
-          targetZoomRef.current
-        );
-        startAnimation();
-        return;
-      }
-
-      // 双指捏合：以双指中点为锚点缩放，同时跟随中点平移
-      if (pointers.size < 2) return;
-      const rect = scrollContainerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const [first, second] = Array.from(pointers.values());
-      if (!first || !second) return;
-      const midX = (first.x + second.x) / 2 - rect.left;
-      const distance = Math.hypot(first.x - second.x, first.y - second.y);
-      const nextZoom = clampZoom(gesture.startZoom * (distance / gesture.startDistance));
-      const nextScrollLeft = clampScrollLeft(gesture.anchorTimeSec * nextZoom - midX, nextZoom);
-      targetZoomRef.current = nextZoom;
-      targetScrollLeftRef.current = nextScrollLeft;
+      targetScrollLeftRef.current = clampScrollLeft(
+        gesture.startScrollLeft - dx,
+        targetZoomRef.current
+      );
       startAnimation();
     },
-    [clampScrollLeft, scrollContainerRef, startAnimation]
+    [clampScrollLeft, startAnimation]
   );
 
   const handleTouchPointerEnd = useCallback(
@@ -286,48 +238,10 @@ export function useSpectrogramInteraction(
       pointers.delete(event.pointerId);
 
       const gesture = touchGestureRef.current;
-      if (!gesture) return;
-
-      if (gesture.mode === 'pinch') {
-        if (pointers.size === 1) {
-          const entry = Array.from(pointers.entries())[0];
-          if (entry) {
-            const [pointerId, point] = entry;
-            touchGestureRef.current = {
-              mode: 'pan',
-              pointerId,
-              startX: point.x,
-              startY: point.y,
-              startScrollLeft: targetScrollLeftRef.current,
-              moved: true,
-            };
-          }
-        } else if (pointers.size === 0) {
-          touchGestureRef.current = null;
-        }
-        return;
-      }
-
-      if (gesture.pointerId !== event.pointerId) return;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
 
       const isTap = !cancelled && !gesture.moved && pointers.size === 0;
-      if (pointers.size > 0) {
-        const entry = Array.from(pointers.entries())[0];
-        if (entry) {
-          const [pointerId, point] = entry;
-          touchGestureRef.current = {
-            mode: 'pan',
-            pointerId,
-            startX: point.x,
-            startY: point.y,
-            startScrollLeft: targetScrollLeftRef.current,
-            moved: true,
-          };
-        }
-      } else {
-        touchGestureRef.current = null;
-      }
-
+      touchGestureRef.current = null;
       if (isTap) {
         onTapRef.current?.(event.clientX, event.clientY);
       }

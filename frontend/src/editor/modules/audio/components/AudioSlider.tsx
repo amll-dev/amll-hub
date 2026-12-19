@@ -1,7 +1,11 @@
 import { useAtomValue } from 'jotai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { audioEngine } from '$/modules/audio/audio-engine';
-import { audioEngineStateAtom, currentDurationAtom } from '$/modules/audio/states';
+import {
+  audioEngineStateAtom,
+  audioLoadProgressAtom,
+  currentDurationAtom,
+} from '$/modules/audio/states';
 import { lineTimelineAtom, selectedLinesAtom } from '$/states/main';
 import { useHoverGuide } from '../hooks';
 import { useWaveformAnalyzer } from '../hooks/useWaveformAnalyzer';
@@ -12,6 +16,7 @@ import { HoverGuide } from './HoverGuide';
 export const AudioSlider = () => {
   const currentDuration = useAtomValue(currentDurationAtom);
   const engineState = useAtomValue(audioEngineStateAtom);
+  const loadProgress = useAtomValue(audioLoadProgressAtom);
   const lineTimeline = useAtomValue(lineTimelineAtom);
   const selectedLines = useAtomValue(selectedLinesAtom);
 
@@ -171,6 +176,18 @@ export const AudioSlider = () => {
           containerRef={wsContainerRef}
           isDraggingRef={isDraggingRef}
         />
+
+        {engineState === 'loading' && (
+          <div className={styles.loadProgressOverlay} role="status" aria-live="polite">
+            <div
+              className={styles.loadProgressFill}
+              style={{ width: `${Math.max(0, loadProgress)}%` }}
+            />
+            <span className={styles.loadProgressLabel}>
+              {loadProgress > 0 ? `正在加载音频 ${loadProgress}%` : '正在加载音频…'}
+            </span>
+          </div>
+        )}
       </section>
     </div>
   );

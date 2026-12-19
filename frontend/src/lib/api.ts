@@ -884,12 +884,14 @@ export const api = {
   /** 投稿列表 GET /api/v1/submissions */
   listSubmissions(params: {
     status?: string;
+    language?: string;
     page?: number;
     limit?: number;
   }): Promise<SubmissionListResult> {
     const sp = new URLSearchParams();
     sp.set('mode', 'creator');
     sp.set('status', params.status ?? 'all');
+    if (params.language) sp.set('language', params.language);
     if (params.page) sp.set('page', String(params.page));
     if (params.limit) sp.set('limit', String(params.limit));
     return request<SubmissionListResult>(`/api/v1/submissions?${sp.toString()}`);

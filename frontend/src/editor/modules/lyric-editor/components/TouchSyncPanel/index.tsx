@@ -27,7 +27,7 @@ const TouchSyncButton: FC<{ label: string; cmd: SyncCommand }> = ({ label, cmd }
       type="button"
       variant="secondary"
       size="icon"
-      className="size-20 touch-manipulation select-none rounded-full border border-line bg-card/85 p-0 text-base font-medium shadow-lg backdrop-blur-md transition-transform active:scale-95"
+      className="size-20 touch-manipulation select-none rounded-full border border-line bg-card/55 p-0 text-base font-medium shadow-lg backdrop-blur-xl transition-transform active:scale-95"
       aria-label={label}
       onPointerDown={trigger}
       onContextMenu={(evt) => evt.preventDefault()}

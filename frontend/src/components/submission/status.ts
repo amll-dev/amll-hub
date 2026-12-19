@@ -25,6 +25,14 @@ const langLabel: Record<string, string> = {
   others: '其他',
 };
 
+/** 语言筛选选项（全部 + 内置语言），供各歌词列表筛选共用 */
+export const LANG_FILTER_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: '全部语言' },
+  ...Object.entries(langLabel)
+    .filter(([value]) => value !== 'others')
+    .map(([value, label]) => ({ value, label })),
+];
+
 export function langText(code?: string): string {
   if (!code) return '—';
   return langLabel[code] ?? code;

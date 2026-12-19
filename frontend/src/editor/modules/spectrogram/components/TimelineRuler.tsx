@@ -1,4 +1,6 @@
+import { useAtomValue } from 'jotai';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { resolvedThemeAtom } from '@/atoms/theme';
 
 export const DEFAULT_RULER_HEIGHT = 30;
 
@@ -67,6 +69,9 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
   ({ zoom, duration, containerWidth, height = DEFAULT_RULER_HEIGHT, onSeek }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const lastScrollLeft = useRef(0);
+    // 主题切换时 canvas 位图不会自动重画，把主题作为依赖触发重绘，
+    // 让刻度文字 / 线条取到对应主题的 --gray-11 / --gray-9。
+    const resolvedTheme = useAtomValue(resolvedThemeAtom);
 
     const drawRuler = useCallback(
       (scrollLeft: number) => {
@@ -141,7 +146,9 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
 
     useEffect(() => {
       drawRuler(lastScrollLeft.current);
-    }, [drawRuler]);
+      // resolvedTheme 变化会重新执行本 effect，让 canvas 位图按新主题的
+      // --gray-11 / --gray-9 重绘（canvas 不会随 CSS 变量变化自动重画）
+    }, [drawRuler, resolvedTheme]);
 
     const getTimeAtClientX = useCallback(
       (clientX: number) => {
@@ -193,7 +200,8 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
         style={{
           width: '100%',
           height: `${height}px`,
-          backgroundColor: 'var(--white-3)',
+          // --gray-2 深色下为近黑、浅色下为浅灰，跟随主题；与频谱容器底色一致
+          backgroundColor: 'var(--gray-2)',
           touchAction: 'none',
         }}
         onPointerDown={handlePointerDown}

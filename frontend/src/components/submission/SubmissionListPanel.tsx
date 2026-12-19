@@ -19,6 +19,8 @@ export interface SubmissionListPanelProps {
   status: string;
   /** 审核中心的搜索词；创作中心不传 */
   search?: string;
+  /** 语言筛选（zh / en / ja / ko / others，空表示全部） */
+  language?: string;
   /** 列表卡片是否展示投稿者 / 审核员 */
   showSubmitter?: boolean;
   showReviewer?: boolean;
@@ -36,6 +38,7 @@ export function SubmissionListPanel({
   mode,
   status,
   search,
+  language,
   showSubmitter = false,
   showReviewer = false,
   onOpen,
@@ -43,11 +46,19 @@ export function SubmissionListPanel({
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const trimmedSearch = mode === 'review' ? search?.trim() || undefined : undefined;
+  const trimmedLanguage = language?.trim() || undefined;
 
   const listKey = queryKeys.submissions(
     mode === 'review'
-      ? { mode, status, search: trimmedSearch, limit: SUBMISSION_LIST_PAGE_SIZE, page }
-      : { mode, status, limit: SUBMISSION_LIST_PAGE_SIZE, page }
+      ? {
+          mode,
+          status,
+          search: trimmedSearch,
+          language: trimmedLanguage,
+          limit: SUBMISSION_LIST_PAGE_SIZE,
+          page,
+        }
+      : { mode, status, language: trimmedLanguage, limit: SUBMISSION_LIST_PAGE_SIZE, page }
   );
 
   const listQuery = useQuery({
@@ -57,10 +68,16 @@ export function SubmissionListPanel({
         ? api.listAllSubmissions({
             status,
             search: trimmedSearch,
+            language: trimmedLanguage,
             page,
             limit: SUBMISSION_LIST_PAGE_SIZE,
           })
-        : api.listSubmissions({ status, page, limit: SUBMISSION_LIST_PAGE_SIZE }),
+        : api.listSubmissions({
+            status,
+            language: trimmedLanguage,
+            page,
+            limit: SUBMISSION_LIST_PAGE_SIZE,
+          }),
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
@@ -73,7 +90,7 @@ export function SubmissionListPanel({
   // 切换筛选条件或搜索词时回到第一页
   useEffect(() => {
     setPage(1);
-  }, [status, trimmedSearch]);
+  }, [status, trimmedSearch, trimmedLanguage]);
 
   // 条目减少后当前页可能越界（如末页稿件被审核掉），自动收回
   useEffect(() => {

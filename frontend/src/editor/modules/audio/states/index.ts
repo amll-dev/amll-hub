@@ -20,6 +20,8 @@ export const bpmStateAtom = atom<BpmState>({ status: 'idle' });
 export const bpmScaleAtom = atom<number>(1);
 export const bpmFollowPlaybackRateAtom = atomWithStorage('bpmFollowPlaybackRate', true);
 export const audioEngineStateAtom = atom<EngineState>('idle');
+/** 参考音频下载进度百分比（0~100）；-1 表示服务器未提供长度，无法计算百分比 */
+export const audioLoadProgressAtom = atom<number>(0);
 export const volumeAtom = atomWithStorage('volume-v2', 1);
 export const playbackRateAtom = atomWithStorage('playbackRate', 1);
 export const audioPlayingAtom = atom(false);

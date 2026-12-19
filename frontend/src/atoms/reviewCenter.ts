@@ -36,6 +36,8 @@ export const reviewViewAtom = atom<View>('home');
 export const reviewTabAtom = atom<ReviewTab>('pending');
 /** 歌词审核列表的搜索关键词 */
 export const reviewSearchAtom = atom('');
+/** 歌词审核列表的语言筛选（空表示全部） */
+export const reviewLanguageAtom = atom('');
 /** 搜索IP投稿列表的状态筛选 */
 export const searchIpTabAtom = atom<SearchIpTab>('all');
 /** 搜索IP投稿当前打开的详情 ID（null 表示停留在列表） */
@@ -51,6 +53,7 @@ export function resetReviewCenterState() {
   store.set(reviewViewAtom, 'home');
   store.set(reviewTabAtom, 'pending');
   store.set(reviewSearchAtom, '');
+  store.set(reviewLanguageAtom, '');
   store.set(searchIpTabAtom, 'all');
   store.set(searchIpDetailIdAtom, null);
   store.set(docEditorTargetAtom, null);

@@ -5,6 +5,7 @@ import { useAtom } from 'jotai';
 import {
   docEditorTargetAtom,
   resetReviewCenterState,
+  reviewLanguageAtom,
   reviewSearchAtom,
   reviewTabAtom,
   reviewViewAtom,
@@ -57,7 +58,7 @@ import { PluginReviewPanel } from '@/components/plugin/PluginReviewPanel';
 import { SubmissionListPanel } from '@/components/submission/SubmissionListPanel';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { statusMeta } from '@/components/submission/status';
+import { statusMeta, LANG_FILTER_OPTIONS } from '@/components/submission/status';
 
 // 状态与语言的展示元数据统一在 status.ts（纯模块，不带 marked 依赖）
 
@@ -90,6 +91,7 @@ function ReviewList() {
   // 列表筛选状态存全局 atoms（页面卸载时统一复位）
   const [tab, setTab] = useAtom(reviewTabAtom);
   const [search, setSearch] = useAtom(reviewSearchAtom);
+  const [language, setLanguage] = useAtom(reviewLanguageAtom);
   // 输入框本地即时更新，300ms 防抖后才写全局 atom（queryKey），
   // 避免每敲一个字符都触发一次 listAllSubmissions（含后端 count）
   const [searchInput, setSearchInput] = useState(search);
@@ -122,6 +124,25 @@ function ReviewList() {
         ))}
       </motion.div>
 
+      {/* 语言筛选 */}
+      <motion.div variants={fadeUp} className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-ink-3">语言</span>
+        {LANG_FILTER_OPTIONS.map((o) => (
+          <button
+            key={o.value || '__all__'}
+            type="button"
+            onClick={() => setLanguage(o.value)}
+            className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
+              language === o.value
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-surface-2 text-ink-2 hover:text-foreground'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </motion.div>
+
       <motion.div variants={fadeUp} className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
         <input
@@ -138,6 +159,7 @@ function ReviewList() {
           mode="review"
           status={tab}
           search={search}
+          language={language}
           showSubmitter
           showReviewer
           onOpen={openDetail}

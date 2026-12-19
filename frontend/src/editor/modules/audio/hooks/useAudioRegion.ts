@@ -25,6 +25,7 @@ export const useAudioRegion = (
     startTimeMs: number;
     endTimeMs: number;
     timePerPixelOnSlider: number;
+    zoom: number;
   } | null>(null);
 
   const handleDragMove = useCallback(
@@ -38,6 +39,7 @@ export const useAudioRegion = (
         startTimeMs,
         endTimeMs,
         timePerPixelOnSlider,
+        zoom,
       } = dragStateRef.current;
 
       const sliderLeftPx = containerRef.current.getBoundingClientRect().left;
@@ -85,7 +87,7 @@ export const useAudioRegion = (
         setScrollLeft(newScrollLeft);
       }
     },
-    [containerWidth, currentDuration, setScrollLeft, setZoom, zoom, containerRef]
+    [containerWidth, currentDuration, setScrollLeft, setZoom, containerRef]
   );
 
   const handleDragEnd = useCallback(() => {
@@ -118,6 +120,7 @@ export const useAudioRegion = (
         startTimeMs,
         endTimeMs,
         timePerPixelOnSlider,
+        zoom,
       };
 
       if (isDraggingRef) isDraggingRef.current = true;
