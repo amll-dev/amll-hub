@@ -50,6 +50,15 @@ export type LineTimingChangeCandidate = {
 
 export type TimingField = 'startTime' | 'endTime';
 
+export type LinePropertyKey = 'isBG' | 'isDuet' | 'ignoreSync' | 'vocal' | 'songPart' | 'agent';
+
+export type LinePropertyChange = {
+  property: LinePropertyKey;
+  label: string;
+  oldValue: string;
+  newValue: string;
+};
+
 export type TimingReportSelectionItem = {
   wordId: string;
   field: TimingField;
@@ -196,6 +205,14 @@ export type ReviewReportBlock =
       newStart: number;
       oldEnd: number;
       newEnd: number;
+    })
+  | (ReviewReportBlockBase & {
+      /** 歌词属性（背景/对唱/忽略同步/音色/歌曲段落/演唱角色）改动 */
+      kind: 'lineProperty';
+      lineId?: string;
+      lineNumber: number;
+      isBG: boolean;
+      changes: LinePropertyChange[];
     })
   | (ReviewReportBlockBase & {
       /** 元数据改动 */

@@ -58,6 +58,22 @@ func (r *FileVersionRepo) GetByObjectKey(ctx context.Context, submissionID int64
 	return &v, nil
 }
 
+// ReassignObjectKey 把指定旧对象 key 的版本记录指向新对象 key
+func (r *FileVersionRepo) ReassignObjectKey(
+	ctx context.Context,
+	tx *gorm.DB,
+	submissionID int64,
+	oldKey, newKey string,
+) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+	return db.WithContext(ctx).Model(&model.SubmissionFileVersion{}).
+		Where("submission_id = ? AND object_key = ?", submissionID, oldKey).
+		Update("object_key", newKey).Error
+}
+
 // DeleteByID 删除单条版本记录（仅用于临时对象转正失败后的补偿回滚）
 func (r *FileVersionRepo) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
 	db := r.db

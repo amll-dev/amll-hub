@@ -23,6 +23,7 @@ type LatestSongItem struct {
 	ID           int64  `json:"id"`
 	SongID       int64  `json:"songId"`
 	NcmID        string `json:"ncmId"`
+	QqID         string `json:"qqId"`
 	Title        string `json:"title"`
 	Artist       string `json:"artist"`
 	CoverURL     string `json:"coverUrl"`
@@ -41,6 +42,7 @@ func (s *LatestSongService) List(ctx context.Context) ([]LatestSongItem, error) 
 			ID:           l.ID,
 			SongID:       l.SongID,
 			NcmID:        l.NcmID,
+			QqID:         l.QqID,
 			Title:        l.Title,
 			Artist:       l.Artist,
 			CoverURL:     l.CoverURL,

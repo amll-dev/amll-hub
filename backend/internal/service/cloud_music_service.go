@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
@@ -17,29 +18,105 @@ import (
 
 // CloudMusicService 网易云解析服务
 type CloudMusicService struct {
-	cfg    *config.Config
-	redis  *redis.Client
+	cfg   *config.Config
+	redis *redis.Client
+	store *qmRedisStore
+
+	mu     sync.RWMutex
 	client *netease.Client
+	token  string
 }
 
-// NewCloudMusicService 构造函数；若 MusicU 为空则 client=nil，调用时返回错误
+// NewCloudMusicService 构造函数；优先使用持久化凭据，未配置时 client=nil，调用时返回错误
 func NewCloudMusicService(cfg *config.Config, redisClient *redis.Client) *CloudMusicService {
 	s := &CloudMusicService{cfg: cfg, redis: redisClient}
-	if cfg.NCM.MusicU != "" {
-		musicU := strings.TrimSpace(cfg.NCM.MusicU)
-		if !strings.Contains(musicU, "=") {
-			musicU = "MUSIC_U=" + musicU
-		}
-		s.client = netease.NewClient(musicU)
-	} else {
+	s.store = newNCMCredentialStore(redisClient, cfg.NCM.CookieKey, cfg.NCM.MusicU)
+
+	cookie, _ := s.store.Load()
+	cookie = normalizeNeteaseCookie(cookie)
+	if cookie == "" {
 		logrus.Warn("NCM_MUSIC_U not set, cloud music parse API will be disabled")
+		return s
 	}
+	s.token = cookie
+	s.client = netease.NewClient(cookie)
 	return s
+}
+
+// normalizeNeteaseCookie 允许只填 MUSIC_U 值或完整 Cookie 串
+func normalizeNeteaseCookie(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "=") {
+		return "MUSIC_U=" + raw
+	}
+	return raw
+}
+
+func (s *CloudMusicService) getClient() *netease.Client {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.client
+}
+
+// Credential 返回当前生效的网易云 Cookie（未登录为空）
+func (s *CloudMusicService) Credential() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.token
+}
+
+// SetCredential 持久化新凭据并热更新解析客户端
+func (s *CloudMusicService) SetCredential(cookie string) {
+	cookie = normalizeNeteaseCookie(cookie)
+	if cookie == "" {
+		s.ClearCredential()
+		return
+	}
+	client := netease.NewClient(cookie)
+	s.mu.Lock()
+	_ = s.store.Save(cookie)
+	s.token = cookie
+	s.client = client
+	s.mu.Unlock()
+	logrus.Info("ncm credential updated at runtime")
+}
+
+// ReplaceCredential 自动续期专用：仅当当前凭据仍为 expected 时才替换，
+// 避免续期期间用户登出或切换账号后旧结果覆盖新状态；返回是否替换成功。
+func (s *CloudMusicService) ReplaceCredential(expected, next string) bool {
+	next = normalizeNeteaseCookie(next)
+	if next == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.token != expected {
+		return false
+	}
+	_ = s.store.Save(next)
+	s.token = next
+	s.client = netease.NewClient(next)
+	logrus.Info("ncm credential refreshed at runtime")
+	return true
+}
+
+// ClearCredential 彻底退出：清空内存与 Redis 凭据，重启后也不再回退环境变量初值
+func (s *CloudMusicService) ClearCredential() {
+	s.mu.Lock()
+	s.store.Clear()
+	s.token = ""
+	s.client = nil
+	s.mu.Unlock()
+	logrus.Info("ncm credential cleared")
 }
 
 // Search 搜索音乐
 func (s *CloudMusicService) Search(ctx context.Context, keywords string, limit int) (*models.SearchResponse, error) {
-	if s.client == nil {
+	client := s.getClient()
+	if client == nil {
 		return nil, fmt.Errorf("%w: NCM_MUSIC_U 未配置", ErrUpstreamUnavailable)
 	}
 	if keywords = strings.TrimSpace(keywords); keywords == "" {
@@ -56,7 +133,7 @@ func (s *CloudMusicService) Search(ctx context.Context, keywords string, limit i
 		return &cached, nil
 	}
 
-	resp, err := s.client.Search(ctx, keywords, limit)
+	resp, err := client.Search(ctx, keywords, limit)
 	if err != nil {
 		logrus.WithError(err).Warn("ncm search failed")
 		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
@@ -74,7 +151,8 @@ func (s *CloudMusicService) Search(ctx context.Context, keywords string, limit i
 
 // ParseMusic 通过音乐 ID 解析单曲
 func (s *CloudMusicService) ParseMusic(ctx context.Context, songID, level string) (*models.MusicResponse, error) {
-	if s.client == nil {
+	client := s.getClient()
+	if client == nil {
 		return nil, fmt.Errorf("%w: NCM_MUSIC_U 未配置", ErrUpstreamUnavailable)
 	}
 	if !isValidLevel(level) {
@@ -92,7 +170,7 @@ func (s *CloudMusicService) ParseMusic(ctx context.Context, songID, level string
 		return &cached, nil
 	}
 
-	resp, err := s.client.ParseMusic(ctx, songID, level)
+	resp, err := client.ParseMusic(ctx, songID, level)
 	if err != nil {
 		logrus.WithError(err).Warn("ncm parse-music failed")
 		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
@@ -110,7 +188,8 @@ func (s *CloudMusicService) ParseMusic(ctx context.Context, songID, level string
 
 // ParsePlaylist 解析歌单
 func (s *CloudMusicService) ParsePlaylist(ctx context.Context, playlistID string) (*models.PlaylistResponse, error) {
-	if s.client == nil {
+	client := s.getClient()
+	if client == nil {
 		return nil, fmt.Errorf("%w: NCM_MUSIC_U 未配置", ErrUpstreamUnavailable)
 	}
 
@@ -125,7 +204,7 @@ func (s *CloudMusicService) ParsePlaylist(ctx context.Context, playlistID string
 		return &cached, nil
 	}
 
-	resp, err := s.client.ParsePlaylist(ctx, playlistID)
+	resp, err := client.ParsePlaylist(ctx, playlistID)
 	if err != nil {
 		logrus.WithError(err).Warn("ncm parse-playlist failed")
 		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)

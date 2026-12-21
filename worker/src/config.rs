@@ -258,18 +258,20 @@ impl GitHubConfig {
             self.repo, self.branch
         )
     }
-    pub fn raw_url(&self, path: &str) -> String {
+    /// 指定 commit / ref 下的 raw 文件 URL。
+    /// 同步时固定到本次目标 commit，避免 branch 的 raw CDN 缓存返回旧内容导致漏文件。
+    pub fn raw_url_at(&self, git_ref: &str, path: &str) -> String {
         format!(
             "https://raw.githubusercontent.com/{}/{}/{}",
-            self.repo, self.branch, path
+            self.repo, git_ref, path
         )
     }
 
-    /// 首次同步使用的整包 zip URL（github.com /raw/refs/heads/... 形式）
-    pub fn raw_lyrics_zip_url(&self) -> String {
+    /// 指定 commit / ref 下的整包 zip URL（github.com /raw/... 形式）
+    pub fn raw_lyrics_zip_url_at(&self, git_ref: &str) -> String {
         format!(
-            "https://github.com/{}/raw/refs/heads/{}/raw-lyrics/raw-lyrics.zip",
-            self.repo, self.branch
+            "https://github.com/{}/raw/{}/raw-lyrics/raw-lyrics.zip",
+            self.repo, git_ref
         )
     }
 }
@@ -645,12 +647,12 @@ mod tests {
             "https://api.github.com/repos/amll-dev/amll-ttml-db/commits/main"
         );
         assert_eq!(
-            cfg.raw_url("metadata/raw-lyrics-index.jsonl"),
-            "https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/metadata/raw-lyrics-index.jsonl"
+            cfg.raw_url_at("0b60aea8", "metadata/raw-lyrics-index.jsonl"),
+            "https://raw.githubusercontent.com/amll-dev/amll-ttml-db/0b60aea8/metadata/raw-lyrics-index.jsonl"
         );
         assert_eq!(
-            cfg.raw_lyrics_zip_url(),
-            "https://github.com/amll-dev/amll-ttml-db/raw/refs/heads/main/raw-lyrics/raw-lyrics.zip"
+            cfg.raw_lyrics_zip_url_at("0b60aea8"),
+            "https://github.com/amll-dev/amll-ttml-db/raw/0b60aea8/raw-lyrics/raw-lyrics.zip"
         );
     }
 

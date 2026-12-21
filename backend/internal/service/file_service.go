@@ -482,6 +482,21 @@ func (s *FileService) UploadRevisionVersionTTML(ctx context.Context, submissionI
 	return key, nil
 }
 
+// UploadRevisionEditTTML 上传审核员更新待确认修订版后的新对象（每次使用独立 key，避免覆盖旧对象）
+func (s *FileService) UploadRevisionEditTTML(ctx context.Context, submissionID int64, fileName string, content []byte) (string, error) {
+	if err := validateTTMLFileName(fileName); err != nil {
+		return "", invalidInput("%v", err)
+	}
+	if len(content) > int(s.cfg.Submission.MaxTTMLSize) {
+		return "", invalidInput("TTML 文件大小超过 %d 字节", s.cfg.Submission.MaxTTMLSize)
+	}
+	key := fmt.Sprintf("%sversions/%d/%d-edit-%s", RevisionLyricsPrefix, submissionID, time.Now().UnixNano(), fileName)
+	if err := s.putTTML(ctx, key, content); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
 // putTTML 把 TTML 内容写入指定对象 key
 func (s *FileService) putTTML(ctx context.Context, key string, content []byte) error {
 	_, err := s.minio.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{

@@ -91,12 +91,6 @@ func (s *RevisionService) SaveRevision(ctx context.Context, user *SubmissionUser
 		}
 		return err
 	}
-	switch sub.Status {
-	case model.StatusPending, model.StatusReviewing, model.StatusNeedRevision, model.StatusMissingAudio:
-	default:
-		return ErrInvalidStatus
-	}
-
 	reviewerInfo := model.UserInfo{
 		Username:    user.Name,
 		DisplayName: user.DisplayName,
@@ -104,6 +98,19 @@ func (s *RevisionService) SaveRevision(ctx context.Context, user *SubmissionUser
 	}
 	reportMD := strings.TrimSpace(in.ReportMD)
 	comment := sanitize(in.Comment, 500)
+
+	// 待投稿者确认阶段再次保存：直接更新当前待确认修订版，不新建修订版本与审核历史
+	if sub.Status == model.StatusRevised {
+		if !in.UploadTTML || (in.Action != "" && in.Action != ActionRevision) {
+			return ErrInvalidStatus
+		}
+		return s.updatePendingRevision(ctx, sub, reviewerInfo, in)
+	}
+	switch sub.Status {
+	case model.StatusPending, model.StatusReviewing, model.StatusNeedRevision, model.StatusMissingAudio:
+	default:
+		return ErrInvalidStatus
+	}
 
 	// 只有「需要修改」才生成修订版；接受 / 缺少音源等结论即使勾选了上传也不上传修订版
 	if !in.UploadTTML || (in.Action != "" && in.Action != ActionRevision) {
@@ -212,6 +219,92 @@ func (s *RevisionService) saveWithRevision(
 
 	s.broadcast(ctx, sub.ID)
 	s.notifyReviewResult(ctx, sub, comment)
+	return nil
+}
+
+// updatePendingRevision 审核员在待投稿者确认阶段直接编辑并更新当前修订版
+func (s *RevisionService) updatePendingRevision(
+	ctx context.Context,
+	sub *model.Submission,
+	reviewerInfo model.UserInfo,
+	in *SaveRevisionInput,
+) error {
+	if sub.FileName == "" {
+		return ErrMissingFile
+	}
+	if strings.TrimSpace(in.TTMLContent) == "" {
+		return fmt.Errorf("%w: 修订版 TTML 内容为空", ErrInvalidInput)
+	}
+	if sub.RevisionFileKey == "" {
+		return ErrMissingFile
+	}
+	if err := ValidateRepoTTMLFileName(sub.FileName); err != nil {
+		return err
+	}
+	prepared, err := PrepareTTML(ctx, s.validate, []byte(in.TTMLContent), true)
+	if err != nil {
+		return err
+	}
+	key, err := s.files.UploadRevisionEditTTML(ctx, sub.ID, sub.FileName, prepared)
+	if err != nil {
+		return fmt.Errorf("上传修订版失败: %w", err)
+	}
+
+	now := time.Now()
+	ttmlContent := string(prepared)
+	metadata := model.JSONObject{}
+	if in.Metadata != nil {
+		metadata = model.JSONObject(in.Metadata)
+	}
+	oldKey := sub.RevisionFileKey
+	info := reviewerInfo
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		su, err := s.subRepo.GetByIDForUpdate(ctx, tx, sub.ID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSubmissionNotFound
+			}
+			return err
+		}
+		// 仅当仍处于待确认且修订版未被他人更新时覆盖
+		if su.Status != model.StatusRevised || su.RevisionFileKey != oldKey {
+			return ErrInvalidStatus
+		}
+		su.RevisionFileKey = key
+		su.RevisionTTML = &ttmlContent
+		su.RevisionMetadata = metadata
+		su.RevisionAt = &now
+		su.RevisionReviewer = reviewerInfo.Username
+		su.RevisionReviewerInfo = &info
+		ok, err := s.subRepo.UpdateStatusWhere(ctx, tx, su, []string{model.StatusRevised})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInvalidStatus
+		}
+		return s.versions.ReassignObjectKey(ctx, tx, sub.ID, oldKey, key)
+	})
+	if err != nil {
+		if delErr := s.files.Delete(ctx, key); delErr != nil {
+			logrus.WithError(delErr).WithField("submission_id", sub.ID).Warn("cleanup updated revision object failed")
+		}
+		return err
+	}
+
+	sub.RevisionFileKey = key
+	sub.RevisionTTML = &ttmlContent
+	sub.RevisionMetadata = metadata
+	sub.RevisionAt = &now
+	sub.RevisionReviewer = reviewerInfo.Username
+	sub.RevisionReviewerInfo = &info
+	// 旧修订版对象不再被引用，尽力清理
+	if oldKey != "" && oldKey != key {
+		if delErr := s.files.Delete(ctx, oldKey); delErr != nil {
+			logrus.WithError(delErr).WithField("submission_id", sub.ID).Warn("cleanup previous revision object failed")
+		}
+	}
+	s.broadcast(ctx, sub.ID)
 	return nil
 }
 
@@ -534,8 +627,13 @@ func (s *RevisionService) RejectRevision(ctx context.Context, user *SubmissionUs
 }
 
 // GetRevisionContent 读取审核员修订版 TTML 原文
-// 投稿者本人与审核员均可查看，用于详情页对比。
-func (s *RevisionService) GetRevisionContent(ctx context.Context, user *SubmissionUser, id int64) (string, error) {
+// 投稿者本人与审核员/管理员均可查看，用于详情页对比。
+func (s *RevisionService) GetRevisionContent(
+	ctx context.Context,
+	user *SubmissionUser,
+	id int64,
+	isReviewer bool,
+) (string, error) {
 	sub, err := s.subRepo.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -543,7 +641,7 @@ func (s *RevisionService) GetRevisionContent(ctx context.Context, user *Submissi
 		}
 		return "", err
 	}
-	if sub.Submitter != user.Name {
+	if user == nil || (sub.Submitter != user.Name && !isReviewer) {
 		return "", ErrForbidden
 	}
 	if sub.RevisionTTML == nil || *sub.RevisionTTML == "" {
@@ -620,16 +718,38 @@ func (s *RevisionService) buildEditorContext(ctx context.Context, sub *model.Sub
 	if sub.FileName == "" {
 		return nil, ErrMissingFile
 	}
-	// 编辑器加载当前选中的歌词版本
-	current, err := s.versions.Current(ctx, sub)
-	if err != nil {
-		return nil, err
+	var raw, fileName string
+	// 待确认修订版阶段直接加载修订版内容
+	if sub.Status == model.StatusRevised && sub.RevisionFileKey != "" {
+		if sub.RevisionTTML != nil && strings.TrimSpace(*sub.RevisionTTML) != "" {
+			raw = *sub.RevisionTTML
+		} else {
+			reader, err := s.files.Get(ctx, sub.RevisionFileKey)
+			if err != nil {
+				return nil, fmt.Errorf("读取修订版文件失败: %w", err)
+			}
+			data, readErr := ReadTTMLLimited(reader, s.files.MaxTTMLSize())
+			_ = reader.Close()
+			if readErr != nil {
+				return nil, readErr
+			}
+			raw = string(data)
+		}
+		fileName = sub.FileName
 	}
-	rawBytes, err := s.versions.ReadContent(ctx, current)
-	if err != nil {
-		return nil, err
+	// 其余状态加载当前选中的歌词版本
+	if fileName == "" {
+		current, err := s.versions.Current(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		rawBytes, err := s.versions.ReadContent(ctx, current)
+		if err != nil {
+			return nil, err
+		}
+		raw = string(rawBytes)
+		fileName = current.FileName
 	}
-	raw := string(rawBytes)
 
 	audios, err := s.audioRepo.ListBySubmissionID(ctx, sub.ID)
 	if err != nil {
@@ -642,7 +762,7 @@ func (s *RevisionService) buildEditorContext(ctx context.Context, sub *model.Sub
 	}
 	return &EditorContext{
 		TTML:        raw,
-		FileName:    current.FileName,
+		FileName:    fileName,
 		Audios:      audios,
 		NcmIDs:      mergePlatformIDs(sub.NcmID, extractPlatformIDs(map[string]any(sub.Metadata), "ncm_music_id")),
 		QqIDs:       mergePlatformIDs(sub.QqID, extractPlatformIDs(map[string]any(sub.Metadata), "qq_music_id")),

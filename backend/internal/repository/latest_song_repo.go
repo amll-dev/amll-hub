@@ -20,6 +20,7 @@ type LatestSongRow struct {
 	ID           int64  `json:"id"`
 	SongID       int64  `json:"songId"`
 	NcmID        string `json:"ncmId"`
+	QqID         string `json:"qqId"`
 	Title        string `json:"title"`
 	Artist       string `json:"artist"`
 	CoverURL     string `json:"coverUrl"`
@@ -32,6 +33,11 @@ func (r *LatestSongRepo) ListAll(ctx context.Context) ([]LatestSongRow, error) {
 	err := r.db.WithContext(ctx).
 		Table("latest_songs").
 		Select(`latest_songs.id, latest_songs.song_id, latest_songs.ncm_id,
+			COALESCE(NULLIF(latest_songs.qq_id, ''), (
+				SELECT pm.platform_id FROM platform_mappings pm
+				WHERE pm.song_id = latest_songs.song_id AND pm.platform = 'qq'
+				ORDER BY pm.id ASC LIMIT 1
+			), '') AS qq_id,
 			latest_songs.title, latest_songs.artist, latest_songs.cover_url,
 			COALESCE(songs.raw_lyric_file, '') AS raw_lyric_file`).
 		Joins("LEFT JOIN songs ON songs.id = latest_songs.song_id AND songs.is_deleted = false").

@@ -308,6 +308,24 @@ export const reviewReportFormatBlockDefinitions: ReviewReportFormatBlockDefiniti
     ],
   },
   {
+    kind: 'lineProperty',
+    label: '歌词属性调整',
+    description: '歌词行的背景/对唱/忽略同步/音色/歌曲段落/演唱角色等属性变化时使用',
+    variables: [
+      ...commonLineVariables,
+      {
+        name: 'propertyChanges',
+        label: '属性变化描述',
+        description: '自动组合后的属性变化描述，例如：背景歌词由 `否` 改为 `是`',
+      },
+      {
+        name: 'propertyCount',
+        label: '属性变化数量',
+        description: '本行发生变化的属性个数',
+      },
+    ],
+  },
+  {
     kind: 'manual',
     label: '手写条目',
     description: '用户手动新增的报告条目',
@@ -417,6 +435,10 @@ export const DEFAULT_REVIEW_REPORT_FORMAT: ReviewReportFormat = {
       template: '{{lineLabel}}：行时轴修正，{{lineTimingChanges}}',
       listItem: true,
     },
+    lineProperty: {
+      template: '{{lineLabel}}：歌词属性调整，{{propertyChanges}}',
+      listItem: true,
+    },
   },
 };
 
@@ -488,6 +510,10 @@ export const DEFAULT_SUBMITTER_REPORT_FORMAT: ReviewReportFormat = {
     },
     lineTiming: {
       template: '{{lineLabel}}：行时轴调整，{{lineTimingChanges}}',
+      listItem: true,
+    },
+    lineProperty: {
+      template: '{{lineLabel}}：{{propertyChanges}}',
       listItem: true,
     },
   },

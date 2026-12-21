@@ -167,8 +167,9 @@ type SyncConfig struct {
 }
 
 type NCMConfig struct {
-	APIBase string
-	MusicU  string
+	APIBase   string
+	MusicU    string
+	CookieKey string
 }
 
 // QMConfig
@@ -571,8 +572,9 @@ func Load() (*Config, error) {
 			CronIntervalSec: v.GetInt("SYNC_CRON_INTERVAL_SEC"),
 		},
 		NCM: NCMConfig{
-			APIBase: v.GetString("NCM_API_BASE"),
-			MusicU:  v.GetString("NCM_MUSIC_U"),
+			APIBase:   v.GetString("NCM_API_BASE"),
+			MusicU:    v.GetString("NCM_MUSIC_U"),
+			CookieKey: v.GetString("NCM_COOKIE_KEY"),
 		},
 		QM: QMConfig{
 			Cookie:    v.GetString("QM_COOKIE"),

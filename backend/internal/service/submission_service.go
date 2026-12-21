@@ -822,7 +822,7 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 	if tempKey != "" {
 		if err := s.files.PutTTMLAt(ctx, PendingLyricKey(fileName), prepared); err != nil {
 			// 转正失败：撤销刚追加的版本与文件历史，并把当前版本指针恢复为更新前的值
-			if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus); rbErr != nil {
+			if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus, nil); rbErr != nil {
 				logrus.WithError(rbErr).WithField("submission_id", id).
 					Error("rollback file update failed, manual fix required")
 			}
@@ -843,7 +843,17 @@ func (s *SubmissionService) rollbackFileUpdate(
 	submissionID, versionID, historyID int64,
 	prevVersionID *int64,
 	prevFileName, prevStatus string,
+	prevRevision *model.Submission,
 ) error {
+	revisionUpdates := map[string]any{}
+	if prevRevision != nil {
+		revisionUpdates["revision_file_key"] = prevRevision.RevisionFileKey
+		revisionUpdates["revision_ttml"] = prevRevision.RevisionTTML
+		revisionUpdates["revision_metadata"] = prevRevision.RevisionMetadata
+		revisionUpdates["revision_at"] = prevRevision.RevisionAt
+		revisionUpdates["revision_reviewer"] = prevRevision.RevisionReviewer
+		revisionUpdates["revision_reviewer_info"] = prevRevision.RevisionReviewerInfo
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.versions.DeleteByID(ctx, tx, versionID); err != nil {
 			return err
@@ -851,13 +861,17 @@ func (s *SubmissionService) rollbackFileUpdate(
 		if err := s.fileHistoryRepo.DeleteByID(ctx, tx, historyID); err != nil {
 			return err
 		}
+		updates := map[string]any{
+			"current_file_version_id": prevVersionID,
+			"file_name":               prevFileName,
+			"status":                  prevStatus,
+		}
+		for k, v := range revisionUpdates {
+			updates[k] = v
+		}
 		return tx.WithContext(ctx).Model(&model.Submission{}).
 			Where("id = ?", submissionID).
-			Updates(map[string]any{
-				"current_file_version_id": prevVersionID,
-				"file_name":               prevFileName,
-				"status":                  prevStatus,
-			}).Error
+			Updates(updates).Error
 	})
 }
 
@@ -906,10 +920,11 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 	// 每次保存生成独立版本对象；旧版本文件保留不覆盖。
 	// 版本号在事务内锁行后分配，避免与审核员修订版并发保存撞唯一约束。
 	var finalKey string
-	// 更新前的版本指针与状态：Move 失败时用它回滚
+	// 更新前的版本指针、状态与修订版快照：Move 失败时用它回滚
 	var prevVersionID *int64
 	var prevFileName, prevStatus string
 	var newVersionID, historyID int64
+	revisionSnapshot := sub.SnapshotRevision()
 
 	// 先写临时对象；事务成功后再写入正式版本对象，避免事务失败时留下无效版本
 	tempKey, uploadErr := s.files.UploadTTMLTemp(ctx, sub.FileName, prepared)
@@ -978,6 +993,15 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 			prev := *su.CurrentFileVersionID
 			prevVersionID = &prev
 		}
+		// 投稿者在待确认修订版基础上修改并重新提交：清空旧修订版，回到待审核
+		if su.Status == model.StatusRevised {
+			updates["revision_file_key"] = ""
+			updates["revision_ttml"] = nil
+			updates["revision_metadata"] = model.JSONObject{}
+			updates["revision_at"] = nil
+			updates["revision_reviewer"] = ""
+			updates["revision_reviewer_info"] = nil
+		}
 		if err := tx.WithContext(ctx).Model(&model.Submission{}).
 			Where("id = ?", id).
 			Updates(updates).Error; err != nil {
@@ -1017,7 +1041,7 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 
 	// 事务已提交，再把临时对象写入新版本对象；失败时撤销本次版本并恢复原指针
 	if err := s.files.Move(ctx, tempKey, finalKey); err != nil {
-		if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus); rbErr != nil {
+		if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus, revisionSnapshot); rbErr != nil {
 			logrus.WithError(rbErr).WithField("submission_id", id).
 				Error("rollback editor save failed, manual fix required")
 		}
@@ -1050,7 +1074,7 @@ func (s *SubmissionService) SaveSubmitterContent(ctx context.Context, user *Subm
 // reviewing 状态不允许保存，避免审核员基于旧版本审核时投稿者改稿。
 func ensureSubmitterEditable(status string) error {
 	switch status {
-	case model.StatusPending, model.StatusNeedRevision, model.StatusMissingAudio:
+	case model.StatusPending, model.StatusNeedRevision, model.StatusMissingAudio, model.StatusRevised:
 		return nil
 	default:
 		return ErrInvalidStatus

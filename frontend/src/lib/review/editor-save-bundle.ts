@@ -34,8 +34,8 @@ export interface InvalidWordTiming {
  *
  * - 纯空白音节（TTML 里 span 之间的空格）不参与播放高亮，原稿里通常就是
  *   `begin == end` 或 0，不能因为这类空格把整次提交拦下来；
- * - 文本音节仍然拦截 `endTime <= startTime`：频谱里零时长词只有一条细线，
- *   导出后播放到该词不会高亮，属于必须修复的脏数据。
+ * - 文本音节允许 `startTime == endTime`（零时长词在频谱里以可点击细线展示，需要保留）；
+ *   只有 `endTime < startTime` 这种倒挂的非法时间才拦截提交。
  */
 export function findInvalidWordTimings(lyric: TTMLLyric): InvalidWordTiming[] {
   const result: InvalidWordTiming[] = [];
@@ -44,7 +44,7 @@ export function findInvalidWordTimings(lyric: TTMLLyric): InvalidWordTiming[] {
     if (index === 0 || !line.isBG) displayNumber += 1;
     line.words.forEach((word, wordIndex) => {
       if (!word.word.trim()) return;
-      if (word.endTime <= word.startTime) {
+      if (word.endTime < word.startTime) {
         result.push({ lineNumber: displayNumber, wordIndex: wordIndex + 1, word: word.word });
       }
     });
@@ -57,8 +57,7 @@ export type EditorTtmlResult = { ok: true; ttml: string } | { ok: false; error: 
 
 /** 只导出 TTML（投稿者保存用，不生成审核报告） */
 export function buildEditorTtml(current: TTMLLyric): EditorTtmlResult {
-  // 零时长词在频谱里会以细线标记，但导出后播放到该词不会高亮；
-  // 必须在导出前拦截，避免用户以为保存成功却留下脏数据。
+  // 结束时间早于开始时间的词属于非法时间轴，必须在导出前拦截。
   const invalid = findInvalidWordTimings(current);
   if (invalid.length > 0) {
     const first = invalid[0];

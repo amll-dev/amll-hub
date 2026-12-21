@@ -7,6 +7,7 @@ import {
   getLineText,
   getWordText,
 } from './lyric-utils';
+import { collectLinePropertyChanges } from './line-property-report-builder';
 import { keepPersistentReviewReportBlocks, mergeReports } from './merge-service';
 import {
   createReviewReport,
@@ -71,6 +72,18 @@ export const buildEditReport = (freeze: TTMLLyric, staged: TTMLLyric) => {
         newTrans,
         oldRoman: oldLineRoman,
         newRoman: newLineRoman,
+      });
+    }
+    const propertyChanges = collectLinePropertyChanges(freezeLine, stagedLine, freeze, staged);
+    if (propertyChanges.length > 0) {
+      blocks.push({
+        id: createReviewReportBlockId('line-property'),
+        kind: 'lineProperty',
+        enabled: true,
+        lineId: freezeLine.id,
+        lineNumber,
+        isBG: freezeLine.isBG ?? false,
+        changes: propertyChanges,
       });
     }
     const stagedWordMap = buildWordMap(stagedLine.words);

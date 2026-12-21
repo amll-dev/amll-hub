@@ -99,14 +99,90 @@ describe('computeRevisionDiff —— 文本与时间改动', () => {
     const after = doc([line('你好啊', 1300, 2300, { words: [] })]);
 
     const diff = computeRevisionDiff(before, after);
-    // 只有行级偏移，逐字偏移为空
+    // 只有行级偏移（起始 + 结束），逐字偏移为空
     expect(diff.lines[0]?.shifts.filter((s) => s.kind === 'word')).toHaveLength(0);
-    expect(diff.lines[0]?.shifts.filter((s) => s.kind === 'line')).toHaveLength(1);
+    const lineShifts = diff.lines[0]?.shifts.filter((s) => s.kind === 'line') ?? [];
+    expect(lineShifts).toHaveLength(2);
+    expect(lineShifts.map((s) => s.edge)).toEqual(['start', 'end']);
     // 平均/最大偏移只统计逐字，因此这里为 0
     expect(diff.stats.meanAbsWordShift).toBe(0);
     expect(diff.stats.maxAbsWordShift).toBe(0);
     // 丢逐字会被问题检测抓到
     expect(diff.stats.problems.some((p) => p.kind === 'missing-words')).toBe(true);
+  });
+
+  it('只改行/逐字结束时间也会检出 timingChanged 与结束偏移', () => {
+    const before = doc([
+      line('你好', 1000, 2000, {
+        words: [
+          { text: '你', startTime: 1000, endTime: 1500 },
+          { text: '好', startTime: 1500, endTime: 2000 },
+        ],
+      }),
+    ]);
+    const after = doc([
+      line('你好', 1000, 1800, {
+        words: [
+          { text: '你', startTime: 1000, endTime: 1500 },
+          { text: '好', startTime: 1500, endTime: 1800 },
+        ],
+      }),
+    ]);
+
+    const diff = computeRevisionDiff(before, after);
+    expect(diff.stats.timingChangedLines).toBe(1);
+    expect(diff.stats.modifiedLines).toBe(1);
+    const shifts = diff.lines[0]?.shifts ?? [];
+    expect(shifts.every((s) => s.edge === 'end')).toBe(true);
+    expect(shifts.find((s) => s.kind === 'line')).toMatchObject({
+      edge: 'end',
+      from: 2000,
+      to: 1800,
+      delta: -200,
+    });
+    expect(shifts.find((s) => s.kind === 'word')).toMatchObject({
+      edge: 'end',
+      index: 1,
+      text: '好',
+      from: 2000,
+      to: 1800,
+      delta: -200,
+    });
+  });
+
+  it('背景歌词结束时间改动被标记为背景偏移', () => {
+    const before = doc([
+      line('要温柔 要盛开', 1000, 3000, {
+        agentId: 'v1',
+        backgroundVocal: {
+          text: '盛开',
+          startTime: 2000,
+          endTime: 3000,
+          words: [{ text: '盛开', startTime: 2000, endTime: 3000 }],
+        },
+      }),
+    ]);
+    const after = doc([
+      line('要温柔 要盛开', 1000, 3000, {
+        agentId: 'v1',
+        backgroundVocal: {
+          text: '盛开',
+          startTime: 2000,
+          endTime: 2500,
+          words: [{ text: '盛开', startTime: 2000, endTime: 2500 }],
+        },
+      }),
+    ]);
+
+    const diff = computeRevisionDiff(before, after);
+    expect(diff.stats.timingChangedLines).toBe(1);
+    const bgShifts = (diff.lines[0]?.shifts ?? []).filter((s) => s.background);
+    expect(bgShifts.length).toBeGreaterThan(0);
+    expect(bgShifts.every((s) => s.edge === 'end')).toBe(true);
+    expect(bgShifts.find((s) => s.kind === 'word')).toMatchObject({
+      delta: -500,
+      text: '盛开',
+    });
   });
 });
 
@@ -154,6 +230,82 @@ describe('computeRevisionDiff —— 增删与配对', () => {
   });
 });
 
+describe('computeRevisionDiff —— 背景人声等价写法', () => {
+  it('独立成行的对唱背景行改为内联 backgroundVocal：不产生增删，记录对唱归属调整', () => {
+    const original = doc([
+      line('要温柔 要盛开', 1000, 3000, { agentId: 'v1' }),
+      line('盛开', 2000, 3000, { agentId: 'v2' }),
+      line('每一刻', 4000, 5000, { agentId: 'v1' }),
+      line('每一刻', 4000, 5000, { agentId: 'v2' }),
+    ]);
+    const revised = doc([
+      line('要温柔 要盛开', 1000, 3000, {
+        agentId: 'v1',
+        backgroundVocal: { text: '盛开', startTime: 2000, endTime: 3000 },
+      }),
+      line('每一刻', 4000, 5000, {
+        agentId: 'v1',
+        backgroundVocal: { text: '每一刻', startTime: 4000, endTime: 5000 },
+      }),
+    ]);
+
+    const diff = computeRevisionDiff(original, revised);
+    expect(diff.stats.originalLines).toBe(2);
+    expect(diff.stats.revisedLines).toBe(2);
+    expect(diff.stats.addedLines).toBe(0);
+    expect(diff.stats.removedLines).toBe(0);
+    expect(diff.stats.modifiedLines).toBe(2);
+    expect(diff.stats.unchangedLines).toBe(0);
+    for (const l of diff.lines) {
+      expect(l.featureChanges).toContain('歌词属性调整');
+      expect(l.agentText).toEqual({ before: 'v2', after: '背景歌词' });
+    }
+  });
+
+  it('反向对比（原稿内联背景人声，新稿独立对唱背景行）同样不产生增删', () => {
+    const inline = doc([
+      line('要温柔 要盛开', 1000, 3000, {
+        agentId: 'v1',
+        backgroundVocal: { text: '盛开', startTime: 2000, endTime: 3000 },
+      }),
+    ]);
+    const standalone = doc([
+      line('要温柔 要盛开', 1000, 3000, { agentId: 'v1' }),
+      line('盛开', 2000, 3000, { agentId: 'v2' }),
+    ]);
+
+    const diff = computeRevisionDiff(inline, standalone);
+    expect(diff.stats.addedLines).toBe(0);
+    expect(diff.stats.removedLines).toBe(0);
+    expect(diff.stats.modifiedLines).toBe(1);
+    expect(diff.lines[0]?.featureChanges).toContain('歌词属性调整');
+    expect(diff.lines[0]?.agentText).toEqual({ before: '背景歌词', after: 'v2' });
+  });
+
+  it('旧稿独立背景行在新稿中完全消失时仍按删除处理', () => {
+    const original = doc([
+      line('要温柔 要盛开', 1000, 3000, { agentId: 'v1' }),
+      line('盛开', 2000, 3000, { agentId: 'v2' }),
+    ]);
+    const revised = doc([line('要温柔 要盛开', 1000, 3000, { agentId: 'v1' })]);
+
+    const diff = computeRevisionDiff(original, revised);
+    expect(diff.stats.removedLines).toBe(1);
+    expect(diff.lines.some((l) => l.kind === 'removed' && l.originalText === '盛开')).toBe(true);
+  });
+
+  it('文本不是主行子串的重叠行不会被误折叠', () => {
+    const data = doc([
+      line('主行', 1000, 3000, { agentId: 'v1' }),
+      line('另一句', 1000, 3000, { agentId: 'v2' }),
+    ]);
+
+    const diff = computeRevisionDiff(structuredClone(data), structuredClone(data));
+    expect(diff.stats.originalLines).toBe(2);
+    expect(diff.stats.unchangedLines).toBe(2);
+  });
+});
+
 describe('computeRevisionDiff —— 结构变化与元数据', () => {
   it('翻译/音译/背景歌词/对唱变化被记为 featureChanges', () => {
     const before = doc([
@@ -176,7 +328,7 @@ describe('computeRevisionDiff —— 结构变化与元数据', () => {
     expect(features).toContain('翻译已修改');
     expect(features).toContain('音译已删除');
     expect(features).toContain('背景歌词已修改');
-    expect(features).toContain('对唱归属已调整');
+    expect(features).toContain('歌词属性调整');
     // 结构变化也算 modified，但不计入文本/时间改动
     expect(diff.stats.textChangedLines).toBe(0);
     expect(diff.stats.timingChangedLines).toBe(0);
@@ -219,13 +371,12 @@ describe('computeRevisionDiff —— 结构变化与元数据', () => {
 });
 
 describe('computeRevisionDiff —— 问题检测', () => {
-  it('检出时间倒挂 / 缺逐字 / 行间重叠 / 负时间', () => {
+  it('检出时间倒挂 / 缺逐字', () => {
     const after = doc([
       // 倒挂：end(1000) < start(2000)，且与下一行 (start 2000) 不重叠
       line('倒挂', 2000, 1000, { words: [{ text: '倒', startTime: 2000, endTime: 1000 }] }),
-      // 缺逐字（显式传空 words）+ 与下一行重叠：end(3000) > next.start(2500)
-      line('重叠', 2000, 3000, { words: [] }),
-      line('后续', 2500, 3500, { words: [{ text: '后', startTime: 2500, endTime: 3500 }] }),
+      // 缺逐字（显式传空 words）
+      line('缺逐字', 2000, 3000, { words: [] }),
     ]);
     const diff = computeRevisionDiff(
       doc([line('x', 0, 1, { words: [{ text: 'x', startTime: 0, endTime: 1 }] })]),
@@ -235,8 +386,17 @@ describe('computeRevisionDiff —— 问题检测', () => {
 
     expect(kinds).toContain('reversed');
     expect(kinds).toContain('missing-words');
-    expect(kinds).toContain('overlap');
     expect(diff.stats.problemLineCount).toBe(diff.stats.problems.length);
+  });
+
+  it('相邻行时间重叠属于合法写法，不报问题', () => {
+    const after = doc([
+      line('上一行', 1000, 3000, { words: [{ text: '上', startTime: 1000, endTime: 3000 }] }),
+      line('下一行', 2500, 3500, { words: [{ text: '下', startTime: 2500, endTime: 3500 }] }),
+    ]);
+    const diff = computeRevisionDiff(structuredClone(after), after);
+    expect(diff.stats.problems).toHaveLength(0);
+    expect(diff.stats.problemLineCount).toBe(0);
   });
 
   it('正常歌词不报问题', () => {

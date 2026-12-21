@@ -81,6 +81,9 @@ export const queryKeys = {
   /** 歌词播放排行榜封面（按平台与歌曲 ID 缓存） */
   lyricRankingCover: (platform: string, songId: string) =>
     ['lyric-ranking-cover', platform, songId] as const,
+  /** 最新收录缺失封面时按平台与歌曲 ID 补拉 */
+  latestSongCover: (platform: string, songId: string) =>
+    ['latest-song-cover', platform, songId] as const,
   latestSongs: ['latest-songs'] as const,
   todayRecommendation: ['today-recommendation'] as const,
   search: (q: string, field: string, page: number) => ['search', { q, field, page }] as const,
@@ -116,6 +119,8 @@ export const queryKeys = {
   mfaStatus: ['auth', 'mfa-status'] as const,
   /** 当前用户登录设备（账号安全页） */
   loginDevices: ['auth', 'login-devices'] as const,
+  /** 当前用户已授权的插件（账号安全页） */
+  pluginAuthorizations: ['auth', 'plugin-authorizations'] as const,
 
   // 投稿（creator 模式用无限滚动，page 不进 key；review 模式按页查询，page 进 key）
   submissions: (params: {
@@ -198,6 +203,9 @@ export const queryKeys = {
   // 词库同步状态 / API 调用统计（审核中心）
   lexiconStatus: ['lexicon', 'status'] as const,
   apiStats: (granularity: string) => ['lexicon', 'api-stats', granularity] as const,
+
+  // 音源账号管理
+  musicAccountStatus: ['admin', 'music-accounts', 'status'] as const,
 
   // 审核招募（前缀 key 用于 WS 失效与写操作后的整体刷新）
   recruitmentRoot: ['reviewer-recruitment'] as const,

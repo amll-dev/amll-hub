@@ -41,6 +41,10 @@ export interface EditorHeaderProps {
   status?: string;
   /** 在线观看者（WS） */
   viewers?: EditorViewersState;
+  /** 覆盖右侧主保存按钮文案 */
+  saveLabel?: string;
+  /** 覆盖主保存按钮提示 */
+  saveTitle?: string;
 }
 
 /** 参考音频选择器 */
@@ -149,6 +153,8 @@ export function LyricEditorHeader({
   textOnly = false,
   status,
   viewers,
+  saveLabel,
+  saveTitle,
 }: EditorHeaderProps) {
   const [, setMetadataEditorDialog] = useAtom(metadataEditorDialogAtom);
   const isCreator = mode === 'creator';
@@ -217,10 +223,10 @@ export function LyricEditorHeader({
           onClick={onSave}
           disabled={saving}
           data-editor-save
-          title={isCreator ? '提交修改并重新进入审核队列' : '提交审核结果（Ctrl+S）'}
+          title={saveTitle ?? (isCreator ? '提交修改并重新进入审核队列' : '提交审核结果（Ctrl+S）')}
         >
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-          {isCreator ? '提交修改' : '提交'}
+          {saveLabel ?? (isCreator ? '提交修改' : '提交')}
         </Button>
         {viewers && (
           <ViewersIndicator

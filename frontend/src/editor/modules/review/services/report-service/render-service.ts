@@ -38,6 +38,8 @@ export const getReviewReportBlockLabel = (block: ReviewReportBlock) => {
       return '时轴';
     case 'lineTiming':
       return '行时轴调整';
+    case 'lineProperty':
+      return '歌词属性';
   }
 };
 

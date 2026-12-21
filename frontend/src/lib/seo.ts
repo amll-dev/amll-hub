@@ -171,6 +171,7 @@ const PRIVATE_PREFIXES = [
   '/profile',
   '/messages',
   '/bind-account',
+  '/plugin-auth',
   '/register',
   '/reset-password',
   '/auth',
@@ -205,6 +206,11 @@ const PRIVATE_ROUTE_SEO: Record<string, RouteSeo> = {
   '/bind-account': {
     title: '绑定账号 · AMLL Hub',
     description: 'AMLL Hub 账号管理',
+    robots: NOINDEX,
+  },
+  '/plugin-auth': {
+    title: '插件授权 · AMLL Hub',
+    description: '授权插件访问你的 AMLL Hub 账号',
     robots: NOINDEX,
   },
   '/register': { title: '注册 · AMLL Hub', description: 'AMLL Hub 账号管理', robots: NOINDEX },

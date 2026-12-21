@@ -7,18 +7,47 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/amll-dev/amll-hub/backend/internal/middleware"
 	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 	"github.com/amll-dev/amll-hub/backend/internal/service"
 )
 
 // RevisionHandler 审核员修订版 handler
 type RevisionHandler struct {
-	svc *service.RevisionService
+	svc           *service.RevisionService
+	reviewerCache *middleware.ReviewerCache
+	adminCache    *middleware.AdminCache
 }
 
 // NewRevisionHandler 创建审核修订 handler
-func NewRevisionHandler(svc *service.RevisionService) *RevisionHandler {
-	return &RevisionHandler{svc: svc}
+func NewRevisionHandler(
+	svc *service.RevisionService,
+	reviewerCache *middleware.ReviewerCache,
+	adminCache *middleware.AdminCache,
+) *RevisionHandler {
+	return &RevisionHandler{
+		svc:           svc,
+		reviewerCache: reviewerCache,
+		adminCache:    adminCache,
+	}
+}
+
+// canManageSubmission 当前用户是否为审核员或超级管理员
+func (h *RevisionHandler) canManageSubmission(ctx context.Context, username string) bool {
+	if username == "" {
+		return false
+	}
+	if h.reviewerCache != nil {
+		if ok, err := h.reviewerCache.IsReviewer(ctx, username); err == nil && ok {
+			return true
+		}
+	}
+	if h.adminCache != nil {
+		if ok, err := h.adminCache.IsAdmin(ctx, username); err == nil && ok {
+			return true
+		}
+	}
+	return false
 }
 
 // GetEditorContext GET /api/v1/submissions/:id/editor-context
@@ -113,7 +142,8 @@ func (h *RevisionHandler) GetRevisionContent(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultTimeout)
 	defer cancel()
 
-	content, err := h.svc.GetRevisionContent(ctx, user, id)
+	isReviewer := h.canManageSubmission(ctx, user.Name)
+	content, err := h.svc.GetRevisionContent(ctx, user, id, isReviewer)
 	if err != nil {
 		writeSubmissionErr(c, err)
 		return

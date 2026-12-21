@@ -564,6 +564,7 @@ CREATE TABLE latest_songs (
     sync_history_id BIGINT NOT NULL,
     song_id BIGINT NOT NULL,
     ncm_id VARCHAR(100),
+    qq_id VARCHAR(100) NOT NULL DEFAULT '',
     title VARCHAR(500) NOT NULL DEFAULT '',
     artist VARCHAR(500) NOT NULL DEFAULT '',
     cover_url VARCHAR(1000) NOT NULL DEFAULT '',
@@ -891,7 +892,37 @@ CREATE TRIGGER trg_plugin_ratings_updated_at
     BEFORE UPDATE ON plugin_ratings
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
-    
+
+--  插件登录授权记录表
+--  AMLL TTML Tool 等外部插件通过设备码授权后签发的长期令牌（只存 SHA-256 摘要）。
+--  用户在「个人中心 → 账号安全」中撤销后立即失效。
+CREATE TABLE plugin_authorizations (
+    id             BIGSERIAL PRIMARY KEY,
+    user_id        VARCHAR(100) NOT NULL,
+    username       VARCHAR(100) NOT NULL,
+    display_name   VARCHAR(200) NOT NULL DEFAULT '',
+    avatar         VARCHAR(500) NOT NULL DEFAULT '',
+    plugin_id      VARCHAR(100) NOT NULL,
+    plugin_name    VARCHAR(100) NOT NULL,
+    plugin_version VARCHAR(32)  NOT NULL DEFAULT '',
+    scopes         VARCHAR(255) NOT NULL DEFAULT '',
+    token_hash     VARCHAR(64)  NOT NULL,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    last_used_at   TIMESTAMPTZ,
+    revoked_at     TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX uq_plugin_authorizations_token_hash
+    ON plugin_authorizations(token_hash);
+CREATE INDEX idx_plugin_authorizations_user_active
+    ON plugin_authorizations(user_id)
+    WHERE revoked_at IS NULL;
+
+COMMENT ON TABLE plugin_authorizations IS '外部插件（如 AMLL TTML Tool）设备码授权记录';
+COMMENT ON COLUMN plugin_authorizations.scopes IS '逗号分隔的授权权限 ID，如 profile:read,lyrics:search,lyrics:submit';
+COMMENT ON COLUMN plugin_authorizations.token_hash IS '插件令牌的 SHA-256 十六进制摘要，不保存明文令牌';
+COMMENT ON COLUMN plugin_authorizations.revoked_at IS '撤销时间；非空后该令牌立即失效';
+
 CREATE TABLE documents (
     id              BIGSERIAL PRIMARY KEY,
     -- slug 唯一性由下面的部分唯一索引表达；软删掉的行不再占用 slug
@@ -2069,7 +2100,7 @@ export interface Stats {
 
 [[api:hubLatestSongs]]
 
-响应 `data` 为 `LatestSongItem[]`：`id`、`songId`、`ncmId`、`title`、`artist`、`coverUrl`、`rawLyricFile`。
+响应 `data` 为 `LatestSongItem[]`：`id`、`songId`、`ncmId`、`qqId`、`title`、`artist`、`coverUrl`、`rawLyricFile`。
 
 ---
 
@@ -3285,6 +3316,7 @@ CREATE TABLE latest_songs (
     sync_history_id BIGINT NOT NULL,
     song_id BIGINT NOT NULL,
     ncm_id VARCHAR(100),
+    qq_id VARCHAR(100) NOT NULL DEFAULT '',
     title VARCHAR(500) NOT NULL DEFAULT '',
     artist VARCHAR(500) NOT NULL DEFAULT '',
     cover_url VARCHAR(1000) NOT NULL DEFAULT '',

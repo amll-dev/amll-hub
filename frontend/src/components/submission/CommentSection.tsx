@@ -124,6 +124,10 @@ export interface CommentSectionProps {
   canReview?: boolean;
   onReviewed?: () => void;
   detail?: SubmissionDetail;
+  /** 临时预览审核员修订版歌词 */
+  onPreviewRevision?: () => void;
+  /** 修订版歌词加载中 */
+  previewRevisionLoading?: boolean;
   /** 插件审核 */
   pluginReview?: {
     versionId: number;
@@ -139,6 +143,8 @@ export function CommentSection({
   canReview = false,
   onReviewed,
   detail,
+  onPreviewRevision,
+  previewRevisionLoading = false,
   pluginReview,
 }: CommentSectionProps) {
   const [text, setText] = useState('');
@@ -373,6 +379,8 @@ export function CommentSection({
           <RevisionConfirmInline
             detail={detail}
             isSubmitter={isSubmitter}
+            onPreviewRevision={onPreviewRevision}
+            previewRevisionLoading={previewRevisionLoading}
             onDone={() => {
               void queryClient.invalidateQueries({ queryKey: queryKeys.submission(detail.id) });
               onReviewed?.();

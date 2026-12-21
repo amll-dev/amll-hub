@@ -261,6 +261,17 @@ export const createReviewReportBlockVariables = (
         lineEndDelta: String(block.newEnd - block.oldEnd),
       };
     }
+    case 'lineProperty': {
+      if (block.changes.length === 0) return null;
+      const propertyChanges = block.changes
+        .map((change) => `${change.label}由 ${wrap(change.oldValue)} 改为 ${wrap(change.newValue)}`)
+        .join('，');
+      return {
+        ...createLineVariables(block.lineNumber, block.isBG),
+        propertyChanges,
+        propertyCount: String(block.changes.length),
+      };
+    }
   }
 };
 
@@ -355,6 +366,7 @@ const getLineMergeCategory = (block: ReviewReportBlock) => {
       return 'lineTiming';
     case 'manual':
     case 'metadata':
+    case 'lineProperty':
     case 'wordTextShared':
     case 'timeShift':
       return null;

@@ -111,6 +111,16 @@ func (s *FileVersionService) Add(
 	return v, nil
 }
 
+// ReassignObjectKey 更新某版本记录的对象 key
+func (s *FileVersionService) ReassignObjectKey(
+	ctx context.Context,
+	tx *gorm.DB,
+	submissionID int64,
+	oldKey, newKey string,
+) error {
+	return s.repo.ReassignObjectKey(ctx, tx, submissionID, oldKey, newKey)
+}
+
 // SetCurrent 把指定版本设为投稿的当前版本
 func (s *FileVersionService) SetCurrent(ctx context.Context, sub *model.Submission, versionID int64) error {
 	v, err := s.repo.GetByID(ctx, versionID)

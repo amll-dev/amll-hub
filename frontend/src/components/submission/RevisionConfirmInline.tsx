@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Check, Loader2 } from 'lucide-react';
+import { Check, Eye, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -13,10 +13,19 @@ import type { SubmissionDetail } from '@/lib/types';
 export interface RevisionConfirmInlineProps {
   detail: SubmissionDetail;
   isSubmitter: boolean;
+  /** 临时预览审核员修订版歌词 */
+  onPreviewRevision?: () => void;
+  previewRevisionLoading?: boolean;
   onDone: () => void;
 }
 
-export function RevisionConfirmInline({ detail, isSubmitter, onDone }: RevisionConfirmInlineProps) {
+export function RevisionConfirmInline({
+  detail,
+  isSubmitter,
+  onPreviewRevision,
+  previewRevisionLoading = false,
+  onDone,
+}: RevisionConfirmInlineProps) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [kept, setKept] = useState(false);
@@ -143,11 +152,45 @@ export function RevisionConfirmInline({ detail, isSubmitter, onDone }: RevisionC
                 >
                   保留我的版本
                 </Button>
+                {onPreviewRevision && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onPreviewRevision}
+                    disabled={previewRevisionLoading}
+                    title="在文件效果中临时查看修订版歌词"
+                  >
+                    {previewRevisionLoading ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                    预览歌词
+                  </Button>
+                )}
               </div>
             )}
           </div>
         ) : (
-          <p className="mt-2.5 text-xs text-ink-3">只有投稿者本人可以确认采用或保留自己的版本。</p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {onPreviewRevision && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onPreviewRevision}
+                disabled={previewRevisionLoading}
+                title="在文件效果中临时查看修订版歌词"
+              >
+                {previewRevisionLoading ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Eye className="size-4" />
+                )}
+                预览歌词
+              </Button>
+            )}
+            <p className="text-xs text-ink-3">只有投稿者本人可以确认采用或保留自己的版本。</p>
+          </div>
         )}
       </div>
     </li>

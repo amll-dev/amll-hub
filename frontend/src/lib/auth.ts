@@ -185,3 +185,42 @@ export interface LoginDevice {
   /** 是否为当前浏览器（按 X-Device-ID 匹配） */
   current: boolean;
 }
+
+/** 插件授权权限说明s */
+export interface PluginScopeInfo {
+  id: string;
+  title: string;
+  description: string;
+}
+
+/** 插件授权请求状态 */
+export type PluginAuthRequestStatus = 'pending' | 'approved' | 'denied' | 'expired';
+
+/** 后端 GET /api/v1/plugin-auth/device?code=xxx 返回的授权请求信息 */
+export interface PluginAuthRequestInfo {
+  status: PluginAuthRequestStatus;
+  pluginId?: string;
+  pluginName?: string;
+  pluginVersion?: string;
+  scopes?: PluginScopeInfo[];
+  userCode?: string;
+}
+
+/** 后端 POST /api/v1/plugin-auth/device/approve 返回 */
+export interface PluginAuthApproveResult {
+  status: 'approved';
+  authorizationId: number;
+  pluginName: string;
+  scopes: PluginScopeInfo[];
+}
+
+/** 账号安全页 · 已授权插件列表项 */
+export interface PluginAuthorization {
+  id: number;
+  pluginId: string;
+  pluginName: string;
+  pluginVersion?: string;
+  scopes: PluginScopeInfo[];
+  createdAt: string;
+  lastUsedAt: string | null;
+}

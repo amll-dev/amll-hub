@@ -28,7 +28,8 @@ type View =
   | 'announcement'
   | 'reviewers'
   | 'lexicon'
-  | 'api-stats';
+  | 'api-stats'
+  | 'music-accounts';
 
 /** 审核中心当前视图 */
 export const reviewViewAtom = atom<View>('home');
