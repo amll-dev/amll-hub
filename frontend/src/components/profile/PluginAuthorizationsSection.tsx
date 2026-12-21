@@ -60,9 +60,7 @@ export function PluginAuthorizationsSection() {
           </Button>
         </div>
       ) : authorizations.length === 0 ? (
-        <p className="text-sm text-ink-3">
-          当前无已授权的应用
-        </p>
+        <p className="text-sm text-ink-3">当前无已授权的应用</p>
       ) : (
         <ul className="divide-y divide-line">
           {authorizations.map((auth) => (

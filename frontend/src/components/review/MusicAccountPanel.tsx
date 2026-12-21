@@ -60,8 +60,7 @@ const PLATFORM_META: Record<
 > = {
   netease: {
     name: '网易云音乐',
-    cookieHint:
-      '从已登录 music.163.com 的浏览器请求头中复制包含 MUSIC_U 的完整 Cookie',
+    cookieHint: '从已登录 music.163.com 的浏览器请求头中复制包含 MUSIC_U 的完整 Cookie',
     cookiePlaceholder: 'MUSIC_U=xxxx; __csrf=xxxx',
   },
   qqmusic: {
