@@ -245,10 +245,11 @@ export const LyricWordSegment = memo(function LyricWordSegment({
   }
 
   // 零时长词保留最小可点击宽度，否则渲染成 0px 后用户完全点不到
-  const invalidTiming = segment.isInvalidTiming === true || endTime <= startTime;
+  const zeroDuration = endTime <= startTime;
+  const invalidTiming = segment.isInvalidTiming === true || endTime < startTime;
   const left = ((startTime - lineStartTime) / 1000) * zoom;
   const rawWidth = ((endTime - startTime) / 1000) * zoom;
-  const width = invalidTiming ? Math.max(rawWidth, 3) : rawWidth;
+  const width = zeroDuration ? Math.max(rawWidth, 3) : rawWidth;
 
   const hasRoman = showPerWordRomanization && romanWord && romanWord.trim() !== '';
 
@@ -258,7 +259,13 @@ export const LyricWordSegment = memo(function LyricWordSegment({
       style={{ left: `${left}px`, width: `${width}px` }}
       data-visual-state={visualState}
       data-invalid-timing={invalidTiming ? 'true' : undefined}
-      title={invalidTiming ? '该词结束时间不晚于开始时间，请修复后再导出' : undefined}
+      title={
+        invalidTiming
+          ? '该词结束时间早于开始时间，请修复后再导出'
+          : zeroDuration
+            ? '该词起始时间与结束时间相同'
+            : undefined
+      }
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onContextMenu={handleContextMenu}

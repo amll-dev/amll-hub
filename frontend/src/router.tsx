@@ -23,6 +23,7 @@ import {
   Placeholder,
   PlaceholderDetailPage,
   PluginAdmin,
+  PluginAuthPage,
   PluginDetail,
   PluginManageDetailPage,
   PluginStore,
@@ -105,6 +106,7 @@ export const router = createBrowserRouter([
       },
       { path: '/user/:name', element: <UserProfilePage /> },
       { path: '/bind-account', element: <BindAccount /> },
+      { path: '/plugin-auth', element: <PluginAuthPage /> },
       { path: '/messages', element: <MessagesPage /> },
       { path: '/creator', element: guard('auth', <CreatorCenter />) },
       // 投稿广场与详情公开可读（支持游客浏览），登录后可评论

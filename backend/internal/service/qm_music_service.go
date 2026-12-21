@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
@@ -57,8 +58,11 @@ type QMSongIDResult struct {
 
 // QMMusicServicel
 type QMMusicService struct {
-	cfg    *config.Config
-	redis  *redis.Client
+	cfg   *config.Config
+	redis *redis.Client
+	store *qmRedisStore
+
+	mu     sync.RWMutex
 	client *qm.Client
 }
 
@@ -66,16 +70,67 @@ type QMMusicService struct {
 func NewQMMusicService(cfg *config.Config, redisClient *redis.Client) *QMMusicService {
 	cookie := strings.TrimSpace(cfg.QM.Cookie)
 	store := newQMCookieStore(redisClient, cfg.QM.CookieKey, cookie)
+	loaded, _ := store.Load()
 
-	if cookie == "" {
+	if loaded == "" {
 		logrus.Warn("QM_COOKIE not set, qq music will run in anonymous mode (search only)")
 	}
 
 	return &QMMusicService{
 		cfg:    cfg,
 		redis:  redisClient,
-		client: qm.NewClient(cookie, qm.WithCookieStore(store)),
+		store:  store,
+		client: qm.NewClient(loaded, qm.WithCookieStore(store)),
 	}
+}
+
+func (s *QMMusicService) getClient() *qm.Client {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.client
+}
+
+// Credential 返回当前生效的 QQ 音乐 Cookie（未登录为空）
+func (s *QMMusicService) Credential() string {
+	if client := s.getClient(); client != nil {
+		return client.Cookie()
+	}
+	return ""
+}
+
+// SetCredential 持久化新凭据并热更新解析客户端
+func (s *QMMusicService) SetCredential(cookie string) {
+	cookie = strings.TrimSpace(cookie)
+	if cookie == "" {
+		s.ClearCredential()
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.store.Save(cookie)
+	s.client = qm.NewClient(cookie, qm.WithCookieStore(s.store))
+	logrus.Info("qm credential updated at runtime")
+}
+
+// RefreshCredential 主动触发一次凭据续期（内部单飞，成功后由底层客户端写回存储并更新内存）
+func (s *QMMusicService) RefreshCredential(ctx context.Context) error {
+	client := s.getClient()
+	if client == nil || strings.TrimSpace(client.Cookie()) == "" {
+		return fmt.Errorf("%w: QM 凭据未登录", ErrUpstreamUnavailable)
+	}
+	if err := client.RefreshCredential(ctx); err != nil {
+		return fmt.Errorf("%w: %v", ErrUpstreamUnavailable, err)
+	}
+	return nil
+}
+
+// ClearCredential 彻底退出：清空内存与 Redis 凭据，重启后也不再回退环境变量初值
+func (s *QMMusicService) ClearCredential() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.store.Clear()
+	s.client = qm.NewClient("", qm.WithCookieStore(s.store))
+	logrus.Info("qm credential cleared")
 }
 
 // Search 搜索歌曲，limit 收敛到 1..100
@@ -95,7 +150,7 @@ func (s *QMMusicService) Search(ctx context.Context, keywords string, limit int)
 		return &cached, nil
 	}
 
-	resp, err := s.client.Search(ctx, keywords, limit)
+	resp, err := s.getClient().Search(ctx, keywords, limit)
 	if err != nil {
 		return nil, s.wrapErr("search", err)
 	}
@@ -115,7 +170,7 @@ func (s *QMMusicService) GetSong(ctx context.Context, idOrMid string) (*qm.Song,
 		return &cached, nil
 	}
 
-	song, err := s.client.GetSong(ctx, idOrMid)
+	song, err := s.getClient().GetSong(ctx, idOrMid)
 	if err != nil {
 		return nil, s.wrapErr("song", err)
 	}
@@ -137,7 +192,7 @@ func (s *QMMusicService) ParseMusic(ctx context.Context, idOrMid, level string) 
 		return nil, fmt.Errorf("%w: 不支持的音质 %s", ErrInvalidInput, level)
 	}
 
-	music, err := s.client.ParseMusic(ctx, idOrMid, level)
+	music, err := s.getClient().ParseMusic(ctx, idOrMid, level)
 	if err != nil {
 		return nil, s.wrapErr("parse-music", err)
 	}
@@ -166,7 +221,7 @@ func (s *QMMusicService) ParsePlaylist(ctx context.Context, playlistID string) (
 		return &cached, nil
 	}
 
-	resp, err := s.client.ParsePlaylist(ctx, playlistID)
+	resp, err := s.getClient().ParsePlaylist(ctx, playlistID)
 	if err != nil {
 		return nil, s.wrapErr("parse-playlist", err)
 	}

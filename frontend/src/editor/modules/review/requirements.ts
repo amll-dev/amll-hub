@@ -2,6 +2,7 @@ import type { EditorReviewRequirement } from '@/lib/types';
 import type { LyricLine, LyricWord, TTMLLyric } from '$/types/ttml';
 import { normalizeReviewReport } from './services/report-service/normalize-service';
 import { renderReviewReportBlock } from './services/report-service/format-service';
+import { formatLinePropertyValue } from './services/report-service/line-property-report-builder';
 import type {
   ReviewReportBlock,
   ReviewReportInput,
@@ -482,6 +483,28 @@ function parseStructuredReport(review: EditorReviewRequirement): ParsedRequireme
             block.oldEnd,
             block.newEnd
           ),
+        });
+        break;
+      case 'lineProperty':
+        lines.push({
+          ...base,
+          kind: 'text',
+          check: (lyric) => {
+            const line =
+              (block.lineId
+                ? lyric.lyricLines.find((item) => item.id === block.lineId)
+                : undefined) ?? getLine(lyric, block.lineNumber, block.isBG);
+            if (!line) return null;
+            return combineStatuses(
+              block.changes.map((change) =>
+                compareText(
+                  formatLinePropertyValue(change.property, line, lyric),
+                  change.oldValue,
+                  change.newValue
+                )
+              )
+            );
+          },
         });
         break;
       default:

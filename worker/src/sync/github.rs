@@ -126,19 +126,16 @@ pub async fn download_raw_bytes(client: &Client, url: &str, cfg: &GitHubConfig) 
     .await
 }
 
-/// 下载整包 zip
-pub async fn download_zip(client: &Client, cfg: &GitHubConfig) -> Result<Vec<u8>> {
-    with_retry("download zip", move || async move {
-        let resp = send_github_get(
-            client,
-            &cfg.raw_lyrics_zip_url(),
-            None,
-            cfg,
-            "download zip",
-        )
-        .await?;
-        let bytes = resp.bytes().await.context("read zip bytes")?;
-        Ok(bytes.to_vec())
+/// 下载整包 zip（固定到指定 commit，避免 branch raw 缓存拿到旧包）
+pub async fn download_zip(client: &Client, cfg: &GitHubConfig, git_ref: &str) -> Result<Vec<u8>> {
+    let url = cfg.raw_lyrics_zip_url_at(git_ref);
+    with_retry("download zip", move || {
+        let url = url.clone();
+        async move {
+            let resp = send_github_get(client, &url, None, cfg, "download zip").await?;
+            let bytes = resp.bytes().await.context("read zip bytes")?;
+            Ok(bytes.to_vec())
+        }
     })
     .await
 }

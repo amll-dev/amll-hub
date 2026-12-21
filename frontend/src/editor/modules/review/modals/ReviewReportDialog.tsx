@@ -124,6 +124,8 @@ function blockSummary(block: ReviewReportBlock): string {
       return `第 ${block.lineNumber} 行时轴调整`;
     case 'metadata':
       return `元数据（${block.label}）${block.action === 'add' ? '增加' : '删除'} ${block.items.join('、')}`;
+    case 'lineProperty':
+      return `第 ${block.lineNumber} 行歌词属性调整${block.changes.length > 0 ? `：${block.changes.map((change) => change.label).join('、')}` : ''}`;
     default:
       return '未知条目';
   }

@@ -50,11 +50,13 @@ async fn collect_download_results(
 /// 返回成功下载的列表，失败项通过 on_failure 回调上报
 pub async fn download_and_upload_all(
     app: Arc<AppState>,
+    git_ref: &str,
     entries: Vec<IndexEntry>,
     on_progress: impl Fn(usize, usize, &str) + Send + Sync + 'static,
     on_failure: impl Fn(&IndexEntry, anyhow::Error) + Send + Sync + 'static,
 ) -> Result<Vec<DownloadResult>> {
     let total = entries.len();
+    let git_ref = git_ref.to_string();
     let semaphore = Arc::new(Semaphore::new(app.cfg.worker.concurrency));
     let on_progress = Arc::new(on_progress);
     let on_failure = Arc::new(on_failure);
@@ -72,9 +74,13 @@ pub async fn download_and_upload_all(
         let http = http.clone();
         let on_progress = on_progress.clone();
         let on_failure = on_failure.clone();
+        let git_ref = git_ref.clone();
         handles.push(tokio::spawn(async move {
             let _permit = permit;
-            let url = app.cfg.github.raw_url(&format!("raw-lyrics/{}", raw));
+            let url = app
+                .cfg
+                .github
+                .raw_url_at(&git_ref, &format!("raw-lyrics/{}", raw));
 
             let result =
                 download_one(&http, &app.s3, &app.cfg.minio.bucket, &url, &raw, &entry, &app.cfg.github).await;

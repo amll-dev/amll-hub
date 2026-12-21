@@ -174,6 +174,9 @@ func Run() {
 	pluginCommentRepo := repository.NewPluginCommentRepo(db)
 	pluginRatingRepo := repository.NewPluginRatingRepo(db)
 
+	// 外部插件授权 repository
+	pluginAuthRepo := repository.NewPluginAuthRepo(db)
+
 	// 4. 初始化 service
 	syncSvc := service.NewSyncService(cfg, syncRepo, progressRepo, mq)
 	lyricsSvc := service.NewLyricsService(cfg, songRepo, minioClient, redisClient)
@@ -186,6 +189,7 @@ func Run() {
 	indexSvc := service.NewIndexService(cfg, minioClient)
 	cloudMusicSvc := service.NewCloudMusicService(cfg, redisClient)
 	qmMusicSvc := service.NewQMMusicService(cfg, redisClient)
+	musicAccountSvc := service.NewMusicAccountService(cloudMusicSvc, qmMusicSvc)
 	notFoundSvc := service.NewNotFoundService(notFoundRepo, redisClient, mq, cfg.NCM.APIBase, qmMusicSvc)
 	onlineSearchSvc := service.NewOnlineSearchService(cfg)
 	authCasdoorClient := infrastructure.NewCasdoorClient(cfg.Casdoor)
@@ -355,6 +359,7 @@ func Run() {
 		MaxEntries:        cfg.PluginStore.MaxEntries,
 	})
 	pluginCatalogSvc := service.NewPluginCatalogService(cfg, redisClient, pluginRepo)
+	pluginAuthSvc := service.NewPluginAuthService(pluginAuthRepo, redisClient, cfg.SEO.SiteURL)
 	pluginStoreSvc := service.NewPluginStoreService(
 		cfg, db, pluginRepo, pluginVersionRepo, pluginReviewRepo, pluginAuditRepo, pluginCommentRepo, pluginRatingRepo,
 		pluginFileSvc, pluginValidator, pluginCatalogSvc,
@@ -387,6 +392,8 @@ func Run() {
 		// 每 5 分钟补齐歌名/封面缺失的无歌词记录
 		notFoundSvc.StartBackfillTask(appCtx)
 	}
+	// 音源账号 Cookie 自动续期
+	musicAccountSvc.StartAutoRefresh(appCtx)
 
 	// 4.2 启动 WebSocket Hub
 	hub := ws.NewHub(redisClient)
@@ -487,6 +494,7 @@ func Run() {
 	lyricPlayH := handler.NewLyricPlayHandler(lyricPlaySvc)
 	cloudMusicH := handler.NewCloudMusicHandler(cloudMusicSvc)
 	qmMusicH := handler.NewQMMusicHandler(qmMusicSvc)
+	musicAccountH := handler.NewMusicAccountHandler(musicAccountSvc)
 	authH := handler.NewAuthHandler(authSvc, oneClickSvc, reviewerCache, adminCache)
 	authGithubH := handler.NewAuthGithubHandler(githubBindSvc, reviewerCache, adminCache)
 	migrationH := handler.NewMigrationHandler(migrationSvc)
@@ -494,7 +502,7 @@ func Run() {
 	// 投稿 handler
 	submissionH := handler.NewSubmissionHandler(submissionSvc, reviewerCache, petitionLinkSvc, placeholderLinkSvc)
 	reviewH := handler.NewReviewHandler(reviewSvc)
-	revisionH := handler.NewRevisionHandler(revisionSvc)
+	revisionH := handler.NewRevisionHandler(revisionSvc, reviewerCache, adminCache)
 	commentH := handler.NewCommentHandler(submissionSvc)
 	uploadH := handler.NewUploadHandler(fileSvc, submissionSvc, githubBindSvc)
 	searchIpH := handler.NewSearchIPHandler(searchIpSvc, reviewerCache)
@@ -542,6 +550,7 @@ func Run() {
 	)
 	pluginReviewH := handler.NewPluginReviewHandler(pluginReviewSvc)
 	pluginAdminH := handler.NewPluginAdminHandler(pluginStoreSvc)
+	pluginAuthH := handler.NewPluginAuthHandler(pluginAuthSvc)
 	wsH := handler.NewWSHandler(hub, viewerSvc, reviewerCache, cfg.Casdoor.JWTSecret)
 
 	// SEO：服务端 meta 注入 / sitemap / robots
@@ -604,6 +613,8 @@ func Run() {
 		APIStats:        apiStatsH,
 		APIStatsSvc:     apiStatsSvc,
 		LyricPlay:       lyricPlayH,
+		MusicAccount:    musicAccountH,
+		PluginAuth:      pluginAuthH,
 
 		ReviewerCache: reviewerCache,
 		AdminCache:    adminCache,

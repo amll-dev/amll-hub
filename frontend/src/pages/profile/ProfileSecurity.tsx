@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/form';
 import { SectionCard } from '@/components/profile/SectionCard';
 import { LoginDevicesSection } from '@/components/profile/LoginDevicesSection';
+import { PluginAuthorizationsSection } from '@/components/profile/PluginAuthorizationsSection';
 import { MfaSection } from '@/components/profile/MfaSection';
 import { CaptchaProvider } from '@/components/profile/CaptchaProvider';
 import { useCaptcha } from '@/components/profile/captchaContext';
@@ -472,6 +473,8 @@ function ProfileSecurityContent() {
       </SectionCard>
 
       <LoginDevicesSection />
+
+      <PluginAuthorizationsSection />
 
       <MfaSection />
     </div>

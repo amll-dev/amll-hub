@@ -22,6 +22,7 @@ import {
   Database,
   FolderOpen,
   Home,
+  KeyRound,
   Megaphone,
   Package,
   Search,
@@ -52,6 +53,7 @@ import { DocEditorPanel } from '@/components/docs/DocEditorPanel';
 import { ReviewerManagePanel } from '@/components/review/ReviewerManagePanel';
 import { LexiconStatusPanel } from '@/components/review/LexiconStatusPanel';
 import { APIStatsPanel } from '@/components/review/APIStatsPanel';
+import { MusicAccountPanel } from '@/components/review/MusicAccountPanel';
 import { ReviewerRecruitmentPanel } from '@/components/recruitment/ReviewerRecruitmentPanel';
 import { ReviewHome } from '@/components/center/ReviewHome';
 import { PluginReviewPanel } from '@/components/plugin/PluginReviewPanel';
@@ -320,6 +322,7 @@ export function ReviewCenter() {
       'reviewers',
       'lexicon',
       'api-stats',
+      'music-accounts',
     ] as const;
     if ((allowed as readonly string[]).includes(viewParam)) {
       setView(viewParam as (typeof allowed)[number]);
@@ -538,6 +541,14 @@ export function ReviewCenter() {
                   active={view === 'api-stats'}
                   onClick={() => setView('api-stats')}
                 />
+                {user.isAdmin && (
+                  <NavItem
+                    icon={<KeyRound className="h-4 w-4" />}
+                    label="音源账号管理"
+                    active={view === 'music-accounts'}
+                    onClick={() => setView('music-accounts')}
+                  />
+                )}
               </div>
             </div>
           </nav>
@@ -726,6 +737,20 @@ export function ReviewCenter() {
                 className="col-start-1 row-start-1 self-start rounded-lg border border-line bg-card p-6"
               >
                 <APIStatsPanel />
+              </motion.div>
+            )}
+
+            {/* 音源账号管理 */}
+            {view === 'music-accounts' && (
+              <motion.div
+                key="music-accounts"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, pointerEvents: 'none' }}
+                transition={{ duration: 0.15 }}
+                className="col-start-1 row-start-1 self-start rounded-lg border border-line bg-card p-6"
+              >
+                <MusicAccountPanel />
               </motion.div>
             )}
           </AnimatePresence>

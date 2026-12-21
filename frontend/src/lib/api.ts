@@ -75,6 +75,12 @@ import type {
   UserSearchResult,
   TtmlValidationResult,
   MyProfileFields,
+  MusicAccountPlatform,
+  MusicAccountProfile,
+  MusicAccountQRCheckResult,
+  MusicAccountQRCode,
+  MusicAccountsStatus,
+  QQMusicLoginType,
   PublicSubmissionList,
   PublicHighlights,
   PublicFeedList,
@@ -120,6 +126,9 @@ import type {
   LoginResult,
   LoginSuccess,
   MfaSetupResult,
+  PluginAuthApproveResult,
+  PluginAuthRequestInfo,
+  PluginAuthorization,
   MfaSetupStart,
   MfaStatus,
   QrTicket,
@@ -605,6 +614,37 @@ export const api = {
     return request<void>(`/api/v1/auth/security/devices/${encodeURIComponent(deviceId)}`, {
       method: 'DELETE',
     });
+  },
+
+  /** 插件授权请求详情 GET /api/v1/plugin-auth/device?code=xxx */
+  getPluginAuthRequest(code: string): Promise<PluginAuthRequestInfo> {
+    return request<PluginAuthRequestInfo>(`/api/v1/plugin-auth/device${buildQuery({ code })}`);
+  },
+
+  /** 同意插件授权 POST /api/v1/plugin-auth/device/approve */
+  approvePluginAuth(code: string): Promise<PluginAuthApproveResult> {
+    return request<PluginAuthApproveResult>('/api/v1/plugin-auth/device/approve', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  /** 拒绝插件授权 POST /api/v1/plugin-auth/device/deny */
+  denyPluginAuth(code: string): Promise<void> {
+    return request<void>('/api/v1/plugin-auth/device/deny', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  /** 已授权插件列表 GET /api/v1/auth/plugin-authorizations */
+  listPluginAuthorizations(): Promise<{ items: PluginAuthorization[] }> {
+    return request<{ items: PluginAuthorization[] }>('/api/v1/auth/plugin-authorizations');
+  },
+
+  /** 撤销插件授权 DELETE /api/v1/auth/plugin-authorizations/:id */
+  revokePluginAuthorization(id: number): Promise<void> {
+    return request<void>(`/api/v1/auth/plugin-authorizations/${id}`, { method: 'DELETE' });
   },
 
   /** 完成登录二次验证 POST /api/v1/auth/login/mfa */
@@ -1785,6 +1825,56 @@ export const api = {
   /** 审核中心：词库 API 调用统计 GET /api/v1/manage/lexicon/api-stats（日/周/月/年） */
   getAPIStats(granularity: APIStatsGranularity): Promise<APIStatsResponse> {
     return request<APIStatsResponse>(`/api/v1/manage/lexicon/api-stats?granularity=${granularity}`);
+  },
+
+  // ===== 审核中心 · 音源账号管理（仅超级管理员） =====
+
+  /** 获取网易云与 QQ 音乐账号状态 GET /api/v1/admin/music-accounts/status */
+  getMusicAccountStatus(): Promise<MusicAccountsStatus> {
+    return request<MusicAccountsStatus>('/api/v1/admin/music-accounts/status');
+  },
+
+  /** 退出指定音源账号 POST /api/v1/admin/music-accounts/:platform/logout */
+  logoutMusicAccount(platform: MusicAccountPlatform): Promise<void> {
+    return request<void>(`/api/v1/admin/music-accounts/${platform}/logout`, {
+      method: 'POST',
+    });
+  },
+
+  /** 获取音源扫码登录二维码 POST /api/v1/admin/music-accounts/:platform/qr */
+  createMusicAccountQR(
+    platform: MusicAccountPlatform,
+    loginType?: QQMusicLoginType
+  ): Promise<MusicAccountQRCode> {
+    return request<MusicAccountQRCode>(`/api/v1/admin/music-accounts/${platform}/qr`, {
+      method: 'POST',
+      body: JSON.stringify(loginType ? { loginType } : {}),
+    });
+  },
+
+  /** 轮询扫码登录状态 GET /api/v1/admin/music-accounts/:platform/qr/check */
+  checkMusicAccountQR(
+    platform: MusicAccountPlatform,
+    key: string,
+    loginType?: QQMusicLoginType
+  ): Promise<MusicAccountQRCheckResult> {
+    return request<MusicAccountQRCheckResult>(
+      `/api/v1/admin/music-accounts/${platform}/qr/check${buildQuery({ key, loginType })}`
+    );
+  },
+
+  /** Cookie 登录音源账号 POST /api/v1/admin/music-accounts/:platform/cookie */
+  loginMusicAccountWithCookie(
+    platform: MusicAccountPlatform,
+    cookie: string
+  ): Promise<{ platform: MusicAccountPlatform; profile: MusicAccountProfile }> {
+    return request<{ platform: MusicAccountPlatform; profile: MusicAccountProfile }>(
+      `/api/v1/admin/music-accounts/${platform}/cookie`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ cookie }),
+      }
+    );
   },
 
   //GitHub OAuth 登录/绑定

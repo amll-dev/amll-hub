@@ -69,7 +69,10 @@ function DiffLine({ line }: { line: LineDiff }) {
   const kind = KIND_META[line.kind] ?? KIND_META.modified;
   const shifts = line.shifts ?? [];
   const wordShifts = shifts.filter((s) => s.kind === 'word');
-  const lineShift = shifts.find((s) => s.kind === 'line');
+  const lineShifts = shifts.filter((s) => s.kind === 'line' && !s.background);
+  const lineStartShift = lineShifts.find((s) => s.edge !== 'end');
+  const lineEndShift = lineShifts.find((s) => s.edge === 'end');
+  const backgroundLineShifts = shifts.filter((s) => s.kind === 'line' && s.background);
   const featureChanges = line.featureChanges ?? [];
   const featureDetails = line.featureDetails ?? [];
   const wordParts = diffWords(line.originalWords ?? [], line.revisedWords ?? []);
@@ -96,9 +99,14 @@ function DiffLine({ line }: { line: LineDiff }) {
             {line.revisedText || line.originalText}
           </span>
           {line.textChanged && <span className="shrink-0 text-ink-3">文本</span>}
-          {lineShift && <span className="shrink-0 text-ink-3">{shiftText(lineShift.delta)}</span>}
+          {lineStartShift && (
+            <span className="shrink-0 text-ink-3">起始 {shiftText(lineStartShift.delta)}</span>
+          )}
+          {lineEndShift && (
+            <span className="shrink-0 text-ink-3">结束 {shiftText(lineEndShift.delta)}</span>
+          )}
           {!line.textChanged && wordShifts.length > 0 && (
-            <span className="shrink-0 text-ink-3">{wordShifts.length} 字偏移</span>
+            <span className="shrink-0 text-ink-3">{wordShifts.length} 处偏移</span>
           )}
           {featureChanges.map((f) => (
             <span key={f} className="shrink-0 text-ink-3">
@@ -153,20 +161,29 @@ function DiffLine({ line }: { line: LineDiff }) {
                   </div>
                 )}
                 {line.kind !== 'added' && line.kind !== 'removed' && (
-                  <p className="text-ink-3">
-                    时间轴：{formatLyricTime(line.originalStart)} →{' '}
-                    {formatLyricTime(line.revisedStart)}
-                    {line.startShift !== 0 && `（${shiftText(line.startShift)}）`}
-                  </p>
+                  <div className="space-y-0.5 text-ink-3">
+                    <p>
+                      行起始：{formatLyricTime(line.originalStart)} →{' '}
+                      {formatLyricTime(line.revisedStart)}
+                      {lineStartShift && `（${shiftText(lineStartShift.delta)}）`}
+                    </p>
+                    <p>
+                      行结束：{formatLyricTime(line.originalEnd)} →{' '}
+                      {formatLyricTime(line.revisedEnd)}
+                      {lineEndShift && `（${shiftText(lineEndShift.delta)}）`}
+                    </p>
+                  </div>
                 )}
-                {wordShifts.length > 0 && (
+                {(wordShifts.length > 0 || backgroundLineShifts.length > 0) && (
                   <div className="flex flex-wrap gap-1">
-                    {wordShifts.map((s) => (
+                    {[...wordShifts, ...backgroundLineShifts].map((s) => (
                       <span
-                        key={`${s.index}-${s.to}`}
+                        key={`${s.background ? 'bg' : 'main'}-${s.kind}-${s.index}-${s.edge ?? 'start'}-${s.to}`}
                         className="max-w-full rounded bg-surface-2 px-1.5 py-0.5 text-[11px] break-all text-ink-2"
                       >
+                        {s.background ? '背景' : ''}
                         {s.index >= 0 ? `第 ${s.index + 1} 字` : '行'}
+                        {s.edge === 'end' ? '结束' : ''}
                         {s.text ? `「${s.text}」` : ''} {shiftText(s.delta)}
                       </span>
                     ))}

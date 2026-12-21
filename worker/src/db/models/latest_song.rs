@@ -11,6 +11,8 @@ pub struct Model {
     #[sea_orm(default_value = "")]
     pub ncm_id: String,
     #[sea_orm(default_value = "")]
+    pub qq_id: String,
+    #[sea_orm(default_value = "")]
     pub title: String,
     #[sea_orm(default_value = "")]
     pub artist: String,

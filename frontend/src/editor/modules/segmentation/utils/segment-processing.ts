@@ -7,7 +7,7 @@ export interface WordSegment extends LyricWord {
   isRuby?: boolean;
   parentId?: string;
   rubyIndex?: number;
-  /** endTime <= startTime：频谱里渲染为可点击的细线，导出前会被拦截 */
+  /** endTime < startTime：频谱里渲染为可点击的细线，导出前会被拦截 */
   isInvalidTiming?: boolean;
 }
 
@@ -51,10 +51,9 @@ export function processSingleLine(line: LyricLine): ProcessedLyricLine {
     ];
   });
 
-  // 不静默过滤零时长词：保留并打上标记，频谱里渲染成可点击细线，
-  // 导出时由 buildEditorTtml 拦截，避免「文件里有、界面看不见」。
+  // 不静默过滤零时长词
   const validWords = rawWordSegments
-    .map((w) => (w.endTime <= w.startTime ? { ...w, isInvalidTiming: true } : w))
+    .map((w) => (w.endTime < w.startTime ? { ...w, isInvalidTiming: true } : w))
     .sort((a, b) => a.startTime - b.startTime || a.endTime - b.endTime);
 
   let cursor = line.startTime;

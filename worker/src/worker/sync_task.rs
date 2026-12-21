@@ -224,7 +224,7 @@ impl SyncTaskRunner {
         http: &reqwest::Client,
         repo: &Repository,
         history_id: i64,
-        _target_commit: &str,
+        target_commit: &str,
         is_first_sync: bool,
         force_full: bool,
     ) -> Result<SyncSummary> {
@@ -252,7 +252,13 @@ impl SyncTaskRunner {
         }
 
         // 1. 下载 raw-lyrics-index.jsonl
-        let index_url = self.app.cfg.github.raw_url("metadata/raw-lyrics-index.jsonl");
+        // 固定到本次目标 commit：branch 的 raw CDN 可能仍缓存上一版索引，
+        // 刚完成提交后立即同步会算出空差集并推进 last_synced_commit，导致新歌词永久漏入库。
+        let index_url = self
+            .app
+            .cfg
+            .github
+            .raw_url_at(target_commit, "metadata/raw-lyrics-index.jsonl");
         let text = github::download_raw_text(http, &index_url, &self.app.cfg.github).await?;
         // 空 body 也是 200：上游被清空、CDN 缓存了空响应时，放行会一路走到「删光本地」
         if text.trim().is_empty() {
@@ -372,7 +378,7 @@ impl SyncTaskRunner {
             }
             // 仍同步索引文件到 MinIO（jsonl 可能含 metadata 变更）
             // 索引/zip 同步为关键流程，失败则本次同步失败，由上层重试机制重新触发
-            sync_index_files(http, &self.app).await?;
+            sync_index_files(http, &self.app, target_commit).await?;
             return Ok(SyncSummary {
                 added: 0,
                 updated: 0,
@@ -409,7 +415,7 @@ impl SyncTaskRunner {
             } else {
                 info!("差集 {} > 阈值 {}, 降级为全量 zip 下载", total, threshold);
             }
-            let zip_bytes = github::download_zip(http, &self.app.cfg.github).await?;
+            let zip_bytes = github::download_zip(http, &self.app.cfg.github, target_commit).await?;
             debug!(size = zip_bytes.len(), "zip 下载完成");
             downloader::download_and_upload_from_zip(
                 self.app.clone(),
@@ -424,6 +430,7 @@ impl SyncTaskRunner {
             let entries_backup = all.clone();
             match downloader::download_and_upload_all(
                 self.app.clone(),
+                target_commit,
                 std::mem::take(&mut all),
                 make_progress_callback(progress_state.clone(), repo_arc.clone(), progress_id_inner),
                 make_failure_callback(progress_state.clone(), repo_arc.clone(), progress_id_inner, "download failed"),
@@ -433,7 +440,8 @@ impl SyncTaskRunner {
                 Ok(d) => d,
                 Err(e) => {
                     warn!("增量同步失败: {}, 降级为全量 zip 下载", e);
-                    let zip_bytes = github::download_zip(http, &self.app.cfg.github).await?;
+                    let zip_bytes =
+                        github::download_zip(http, &self.app.cfg.github, target_commit).await?;
                     debug!(size = zip_bytes.len(), "zip 下载完成");
                     downloader::download_and_upload_from_zip(
                         self.app.clone(),
@@ -585,7 +593,7 @@ impl SyncTaskRunner {
         summary.deleted = deleted_count;
 
         // 7.2 同步索引文件到 MinIO（关键流程，失败则本次同步失败，由上层重试机制重新触发）
-        sync_index_files(http, &self.app).await?;
+        sync_index_files(http, &self.app, target_commit).await?;
 
         Ok(summary)
     }
@@ -905,7 +913,11 @@ fn repo_db_arc(s: &SyncTaskRunner) -> Arc<Repository> {
 
 /// 下载索引文件和 zip 包并上传到 MinIO
 /// 关键流程：任一文件下载或上传失败都返回错误，由上层重试整个同步
-async fn sync_index_files(http: &reqwest::Client, app: &Arc<AppState>) -> Result<()> {
+async fn sync_index_files(
+    http: &reqwest::Client,
+    app: &Arc<AppState>,
+    target_commit: &str,
+) -> Result<()> {
     let index_files = [
         ("metadata/raw-lyrics-index.jsonl", "index/metadata/raw-lyrics-index.jsonl", "application/x-ndjson"),
         ("ncm-lyrics/index.jsonl", "index/ncm-lyrics/index.jsonl", "application/x-ndjson"),
@@ -915,7 +927,7 @@ async fn sync_index_files(http: &reqwest::Client, app: &Arc<AppState>) -> Result
     ];
 
     for (remote_path, minio_key, content_type) in &index_files {
-        let url = app.cfg.github.raw_url(remote_path);
+        let url = app.cfg.github.raw_url_at(target_commit, remote_path);
         let text = github::download_raw_text(http, &url, &app.cfg.github)
             .await
             .with_context(|| format!("下载索引文件 {} 失败", remote_path))?;
@@ -925,7 +937,7 @@ async fn sync_index_files(http: &reqwest::Client, app: &Arc<AppState>) -> Result
     }
 
     // raw-lyrics.zip 用二进制下载
-    let bytes = github::download_zip(http, &app.cfg.github)
+    let bytes = github::download_zip(http, &app.cfg.github, target_commit)
         .await
         .context("下载 raw-lyrics.zip 失败")?;
     downloader::upload_to_minio(&app.s3, &app.cfg.minio.bucket, "index/raw-lyrics/raw-lyrics.zip", &bytes, "application/zip").await?;

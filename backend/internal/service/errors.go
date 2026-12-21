@@ -225,3 +225,17 @@ var ErrMigrationInProgress = errors.New("migration already in progress")
 
 // ErrMigrationTaskNotFound 迁移任务不存在或不属于当前用户
 var ErrMigrationTaskNotFound = errors.New("migration task not found")
+
+// 插件设备码授权模块
+
+// ErrPluginAuthCodeExpired 插件授权码不存在或已过期
+var ErrPluginAuthCodeExpired = errors.New("plugin auth code expired")
+
+// ErrPluginAuthCodeHandled 插件授权码已被授权或拒绝
+var ErrPluginAuthCodeHandled = errors.New("plugin auth code already handled")
+
+// ErrPluginAuthNotFound 插件授权记录不存在或已撤销
+var ErrPluginAuthNotFound = errors.New("plugin authorization not found")
+
+// ErrPluginTokenInvalid 插件令牌无效或已撤销
+var ErrPluginTokenInvalid = errors.New("plugin token invalid")

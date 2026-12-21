@@ -977,6 +977,8 @@ export interface LatestSongItem {
   id: number;
   songId: number;
   ncmId: string;
+  /** QQ 音乐歌曲 ID */
+  qqId?: string;
   title: string;
   artist: string;
   coverUrl: string;
@@ -2143,4 +2145,53 @@ export interface APIStatsResponse {
   overview: APIStatsOverview;
   trend: APIStatsTrendPoint[];
   endpoints: APIStatsEndpointStat[];
+}
+
+/** 音源账号平台（与后端 platform 参数一致） */
+export type MusicAccountPlatform = 'netease' | 'qqmusic';
+
+/** QQ 音乐扫码登录方式 */
+export type QQMusicLoginType = 'qq' | 'wx';
+
+/** 音源账号资料 */
+export interface MusicAccountProfile {
+  userId: string;
+  nickname: string;
+  avatarUrl: string;
+  isVip: boolean;
+  vipLevel?: number;
+  vipType?: number;
+}
+
+/** 单个音源账号状态 */
+export interface MusicAccountStatus {
+  platform: MusicAccountPlatform;
+  loggedIn: boolean;
+  hasCredential: boolean;
+  profile?: MusicAccountProfile;
+  message?: string;
+}
+
+/** 音源账号状态（GET /api/v1/admin/music-accounts/status） */
+export interface MusicAccountsStatus {
+  netease: MusicAccountStatus;
+  qqmusic: MusicAccountStatus;
+}
+
+/** 扫码登录二维码 */
+export interface MusicAccountQRCode {
+  key: string;
+  content: string;
+  loginType?: QQMusicLoginType;
+}
+
+/** 扫码登录轮询状态 */
+export type MusicQRState = 'waiting' | 'scanned' | 'success' | 'expired';
+
+/** 扫码登录轮询结果 */
+export interface MusicAccountQRCheckResult {
+  state: MusicQRState;
+  nickname?: string;
+  avatarUrl?: string;
+  profile?: MusicAccountProfile;
 }

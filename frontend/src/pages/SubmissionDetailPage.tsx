@@ -117,6 +117,9 @@ function SubmissionDetailContent({
   // 操作区
   const [showUpdateLyric, setShowUpdateLyric] = useAtom(showUpdateLyricAtom);
   const [showUploadAudio, setShowUploadAudio] = useAtom(showUploadAudioAtom);
+  // 临时预览审核员修订版歌词（仅本地展示，不改动投稿数据）
+  const [revisionPreviewTtml, setRevisionPreviewTtml] = useState<string | null>(null);
+  const [revisionPreviewLoading, setRevisionPreviewLoading] = useState(false);
 
   // 页面卸载时复位全部详情页状态
   useEffect(() => () => resetSubmissionDetailState(), []);
@@ -352,6 +355,29 @@ function SubmissionDetailContent({
     void ttmlQuery.refetch();
   }, [detailQuery, ttmlQuery]);
 
+  // 修订版已处理（采用/保留）或切到其他投稿时退出修订版预览
+  useEffect(() => {
+    if (!detailQuery.data?.hasRevision) setRevisionPreviewTtml(null);
+  }, [detailQuery.data?.hasRevision]);
+
+  const handlePreviewRevision = useCallback(async () => {
+    if (revisionPreviewLoading) return;
+    setRevisionPreviewLoading(true);
+    try {
+      const revisionTtml = await queryClient.fetchQuery({
+        queryKey: queryKeys.revisionTtml(id),
+        queryFn: () => api.getRevisionTtml(id),
+      });
+      setRevisionPreviewTtml(revisionTtml);
+      setTab('file');
+      setFileView('effect');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '获取修订版歌词失败');
+    } finally {
+      setRevisionPreviewLoading(false);
+    }
+  }, [id, queryClient, revisionPreviewLoading, setTab, setFileView]);
+
   const closeMutation = useMutation({
     mutationFn: () => api.closeSubmission(id),
     onSuccess: () => {
@@ -434,9 +460,11 @@ function SubmissionDetailContent({
   const hasAudioSource = audios.length > 0 || ncmSongIds.length > 0 || qmSongIds.length > 0;
   const canEditAsSubmitter =
     isSubmitter &&
-    ['pending', 'reviewing', 'need_revision', 'missing_audio'].includes(detail.status);
+    ['pending', 'reviewing', 'need_revision', 'missing_audio', 'revised'].includes(detail.status);
   // 审核中时入口可见但禁用，避免和审核员的编辑互相打架
   const submitterEditing = detail.status === 'reviewing';
+  // 当前展示/播放使用的歌词：修订版预览开启时跟随预览，否则用当前投稿版本
+  const effectiveTtml = revisionPreviewTtml ?? ttml;
 
   return (
     <motion.div
@@ -580,7 +608,9 @@ function SubmissionDetailContent({
               title={
                 submitterEditing
                   ? '审核员正在审核该投稿，请等待审核结果后再修改'
-                  : '打开歌词编辑器，修改歌词、时间轴与元数据后重新提交'
+                  : detail.status === 'revised'
+                    ? '打开歌词编辑器，直接修改审核员提交的修订版后重新提交'
+                    : '打开歌词编辑器，修改歌词、时间轴与元数据后重新提交'
               }
             >
               <PencilLine className="h-3.5 w-3.5" />
@@ -843,18 +873,28 @@ function SubmissionDetailContent({
                   <AudioCard
                     key={a.id || a.fileName}
                     audio={a}
-                    ttml={ttml}
+                    ttml={effectiveTtml}
                     submitterInfo={detail.submitterInfo}
                     submitter={detail.submitter}
                   />
                 ))}
                 {/* 网易云歌曲信息自动解析（解析接口需登录，游客跳过） */}
                 {ncmSongIds.map((sid) => (
-                  <NcmSongCard key={`ncm-${sid}`} songId={sid} ttml={ttml} enabled={!!user} />
+                  <NcmSongCard
+                    key={`ncm-${sid}`}
+                    songId={sid}
+                    ttml={effectiveTtml}
+                    enabled={!!user}
+                  />
                 ))}
                 {/* QQ 音乐歌曲信息自动解析 */}
                 {qmSongIds.map((sid) => (
-                  <QmSongCard key={`qq-${sid}`} songId={sid} ttml={ttml} enabled={!!user} />
+                  <QmSongCard
+                    key={`qq-${sid}`}
+                    songId={sid}
+                    ttml={effectiveTtml}
+                    enabled={!!user}
+                  />
                 ))}
                 {/* 无音频也无平台 ID */}
                 {!hasAudioSource && <p className="text-sm text-ink-3">暂无歌曲信息</p>}
@@ -914,9 +954,27 @@ function SubmissionDetailContent({
                 </div>
               </div>
 
+              {revisionPreviewTtml !== null && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-purple-300 bg-purple-50 px-3 py-2 text-xs text-purple-800">
+                  <span>正在预览审核员提交的修订版歌词</span>
+                  <button
+                    type="button"
+                    onClick={() => setRevisionPreviewTtml(null)}
+                    className="rounded border border-purple-300 bg-white px-2 py-0.5 font-medium text-purple-700 transition-colors hover:bg-purple-100"
+                  >
+                    退出预览
+                  </button>
+                </div>
+              )}
+
               {fileView === 'effect' ? (
-                ttml ? (
-                  <LyricViewer ttml={ttml} showHeader={false} showActions={false} showLineNumbers />
+                effectiveTtml ? (
+                  <LyricViewer
+                    ttml={effectiveTtml}
+                    showHeader={false}
+                    showActions={false}
+                    showLineNumbers
+                  />
                 ) : (
                   <pre className="max-h-96 overflow-auto rounded bg-background p-3 text-xs leading-relaxed text-ink-2">
                     (空)
@@ -924,7 +982,7 @@ function SubmissionDetailContent({
                 )
               ) : (
                 <pre className="max-h-96 overflow-auto rounded bg-[#1e1e1e] p-3 text-xs leading-relaxed text-[#d4d4d4]">
-                  {ttml || '(空)'}
+                  {effectiveTtml || '(空)'}
                 </pre>
               )}
             </div>
@@ -952,6 +1010,8 @@ function SubmissionDetailContent({
             canReview={canReview}
             detail={detail}
             onReviewed={loadDetail}
+            onPreviewRevision={() => void handlePreviewRevision()}
+            previewRevisionLoading={revisionPreviewLoading}
           />
         </motion.div>
 
@@ -1037,7 +1097,11 @@ function SubmissionDetailContent({
                     {detail.reviewHistory
                       .filter((h) => h.status !== 'file_updated')
                       .map((h) => {
-                        const m = statusMeta[h.status] ?? {
+                        // 审核历史里修订版对应的是审核员「需要修改」的结论，
+                        // 展示与需修改状态一致；顶部当前状态仍为「待投稿者确认」
+                        const m = (h.status === 'revised'
+                          ? statusMeta.need_revision
+                          : statusMeta[h.status]) ?? {
                           label: h.status,
                           className: 'bg-surface-2 text-ink-2',
                         };

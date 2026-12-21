@@ -62,6 +62,10 @@ export const getReviewReportSelectionKey = (block: ReviewReportBlock) => {
     case 'metadata':
       // 元数据按「键 + 动作 + 内容」去重：同一键的增/删是两条独立条目。
       return `${block.kind}:${block.key}:${block.action}:${block.items.join('|')}`;
+    case 'lineProperty':
+      return `${block.kind}:${block.lineId ?? reportLineKey(block.lineNumber, block.isBG)}:${block.changes
+        .map((change) => `${change.property}:${change.oldValue}->${change.newValue}`)
+        .join('|')}`;
   }
 };
 

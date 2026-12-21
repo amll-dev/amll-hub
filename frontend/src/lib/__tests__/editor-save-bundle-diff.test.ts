@@ -18,6 +18,7 @@ import {
   buildSyncReport,
 } from '@/editor/modules/review/services/report-service/sync-report-builder';
 import { buildMetadataChanges } from '@/editor/modules/review/services/report-service/metadata-report-builder';
+import { buildReviewReportFromDiffs } from '@/editor/modules/review/services/report-service/edit-report-builder';
 import { createReviewReport } from '@/editor/modules/review/services/report-service/normalize-service';
 import { mergeReports } from '@/editor/modules/review/services/report-service/merge-service';
 import type { TTMLLyric } from '@/editor/types/ttml';
@@ -133,11 +134,23 @@ describe('导出校验：空白音节不应拦截提交', () => {
     expect(findInvalidWordTimings(makeLyric([line]))).toEqual([]);
   });
 
-  it('有文字的零时长音节仍然会被拦下', () => {
-    const broken = {
+  it('起始时间与结束时间相同的文字音节允许通过，不再拦截提交', () => {
+    const zeroDuration = {
       ...line,
       words: [
         { id: 'w1', word: 'ラ', startTime: 500, endTime: 500 },
+        { id: 'w2', word: ' ', startTime: 0, endTime: 0 },
+      ],
+    } as unknown as TTMLLyric['lyricLines'][number];
+
+    expect(findInvalidWordTimings(makeLyric([zeroDuration]))).toEqual([]);
+  });
+
+  it('结束时间早于开始时间的文字音节仍然会被拦下', () => {
+    const broken = {
+      ...line,
+      words: [
+        { id: 'w1', word: 'ラ', startTime: 500, endTime: 400 },
         { id: 'w2', word: ' ', startTime: 0, endTime: 0 },
       ],
     } as unknown as TTMLLyric['lyricLines'][number];
@@ -230,6 +243,82 @@ describe('审核报告：逐字时轴改动能否被检测到', () => {
     expect(buildSyncChanges(freeze, staged)).toHaveLength(0);
     expect(buildLineTimingChanges(freeze, staged)).toHaveLength(0);
     expect(hasReviewReportContent(buildSyncReport([], []))).toBe(false);
+  });
+});
+
+/**
+ * 歌词属性 diff（背景歌词 / 对唱歌词 / 音色标签 / 歌曲段落 / 演唱角色…）。
+ */
+describe('审核报告：歌词属性改动能否被检测到', () => {
+  function lineWithProps(
+    id: string,
+    props: Partial<TTMLLyric['lyricLines'][number]> = {}
+  ): TTMLLyric['lyricLines'][number] {
+    return {
+      ...makeLine(id, '你好', 1000, 2000),
+      ...props,
+    } as TTMLLyric['lyricLines'][number];
+  }
+
+  it('对唱改为背景歌词时生成歌词属性块，并带新旧值', () => {
+    const freeze = makeLyric([lineWithProps('l1', { isBG: false, isDuet: true })]);
+    const staged = makeLyric([
+      lineWithProps('l1', { isBG: true, isDuet: false, vocal: ['vocal-1'] }),
+    ]);
+
+    const report = buildReviewReportFromDiffs([], freeze, staged);
+    const block = report.blocks.find((item) => item.kind === 'lineProperty');
+    expect(block).toMatchObject({
+      kind: 'lineProperty',
+      lineId: 'l1',
+      lineNumber: 1,
+      changes: [
+        { property: 'isBG', label: '背景歌词', oldValue: '否', newValue: '是' },
+        { property: 'isDuet', label: '对唱歌词', oldValue: '是', newValue: '否' },
+        { property: 'vocal', label: '音色标签', oldValue: '（无）', newValue: 'vocal-1' },
+      ],
+    });
+    const rendered = renderReviewReport(report);
+    expect(rendered).toContain('歌词属性调整');
+    expect(rendered).toContain('背景歌词由 `否` 改为 `是`');
+    expect(rendered).toContain('对唱歌词由 `是` 改为 `否`');
+  });
+
+  it('歌曲段落与演唱角色变化可生成歌词属性块，音色标签按名称展示', () => {
+    const freeze = makeLyric([
+      lineWithProps('l1', { songPart: 'Verse', agent: 'v1', vocal: ['tag-1'] }),
+    ]);
+    const staged = makeLyric([
+      lineWithProps('l1', { songPart: 'Chorus', agent: 'v2', vocal: ['tag-2'] }),
+    ]);
+    staged.vocalTags = [
+      { key: 'tag-1', value: '主唱' },
+      { key: 'tag-2', value: '和声' },
+    ];
+    freeze.vocalTags = [
+      { key: 'tag-1', value: '主唱' },
+      { key: 'tag-2', value: '和声' },
+    ];
+
+    const report = buildReviewReportFromDiffs([], freeze, staged);
+    const block = report.blocks.find((item) => item.kind === 'lineProperty');
+    expect(block).toMatchObject({
+      kind: 'lineProperty',
+      changes: [
+        { property: 'vocal', oldValue: '主唱', newValue: '和声' },
+        { property: 'songPart', oldValue: 'Verse', newValue: 'Chorus' },
+        { property: 'agent', oldValue: 'v1', newValue: 'v2' },
+      ],
+    });
+    expect(renderReviewReport(report)).toContain('音色标签由 `主唱` 改为 `和声`');
+  });
+
+  it('歌词属性无变化时不生成歌词属性块', () => {
+    const freeze = makeLyric([lineWithProps('l1', { isBG: false, isDuet: true })]);
+    const staged = makeLyric([lineWithProps('l1', { isBG: false, isDuet: true })]);
+
+    const report = buildReviewReportFromDiffs([], freeze, staged);
+    expect(report.blocks.some((item) => item.kind === 'lineProperty')).toBe(false);
   });
 });
 

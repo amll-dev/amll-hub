@@ -111,6 +111,7 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
   });
 
   const ctx = ctxQuery.data;
+  const editingRevision = !isCreator && ctx?.status === 'revised';
   const recruitmentQuery = useSubmissionRecruitmentProgress(
     submissionId,
     !isCreator && Number.isFinite(submissionId)
@@ -547,6 +548,46 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
     },
   });
 
+  // 审核员在待确认阶段直接编辑并保存修订版：原地更新当前待确认修订版
+  const updateRevisionMutation = useMutation({
+    mutationFn: async () => {
+      const current = store.get(lyricLinesAtom);
+      if (current.lyricLines.length === 0) {
+        throw new Error('歌词尚未加载完成，请稍后再试');
+      }
+      const bundle = buildEditorSaveBundle(originalTtml, current);
+      if (!bundle.ok) {
+        throw new Error(bundle.error);
+      }
+      const validation = await api.validateTtml(bundle.bundle.ttml);
+      if (!validation.valid) {
+        const reason = validation.errors?.[0] || validation.parseError || 'TTML 校验未通过';
+        throw new Error(`校验未通过：${reason}`);
+      }
+      await api.saveRevision(submissionId, {
+        uploadTtml: true,
+        ttmlContent: bundle.bundle.ttml,
+        metadata: Object.fromEntries(current.metadata.map((m) => [m.key, m.value])),
+        reportMd: '',
+        structured: {},
+        comment: '',
+        action: 'revision',
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.submission(submissionId) });
+      void queryClient.invalidateQueries({ queryKey: ['submissions'] });
+      markLyricLinesSaved();
+      allowNavRef.current = true;
+      toast.success('修订版已更新，等待投稿者确认');
+      navigate(`/review/detail?id=${submissionId}`);
+    },
+    onError: (err) => {
+      const message = err instanceof Error ? err.message : '保存失败';
+      toast.error(stripValidationLinks(message));
+    },
+  });
+
   const backPath = isCreator
     ? `/creator/lyrics/detail?id=${submissionId}`
     : `/review/detail?id=${submissionId}`;
@@ -631,12 +672,20 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
           audioIndex={audioIndex}
           onAudioIndexChange={setAudioIndex}
           onBack={goBack}
-          onSave={openReviewDialog}
-          saving={isCreator ? submitMutation.isPending : saveMutation.isPending}
+          onSave={editingRevision ? () => updateRevisionMutation.mutate() : openReviewDialog}
+          saving={
+            isCreator
+              ? submitMutation.isPending
+              : editingRevision
+                ? updateRevisionMutation.isPending
+                : saveMutation.isPending
+          }
           mode={mode}
           textOnly={textOnly}
           status={ctx.status}
           viewers={viewerState}
+          saveLabel={editingRevision ? '保存修订版' : undefined}
+          saveTitle={editingRevision ? '保存对当前待确认修订版的修改' : undefined}
         />
 
         <div className="relative min-h-0 flex-1">
@@ -681,6 +730,12 @@ export function LyricEditorPage({ mode = 'review' }: { mode?: LyricEditorMode })
             <div className="pointer-events-none fixed bottom-24 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2 text-xs text-background shadow-lg">
               <Loader2 className="size-4 animate-spin" />
               正在校验并提交…
+            </div>
+          )}
+          {updateRevisionMutation.isPending && (
+            <div className="pointer-events-none fixed bottom-24 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2 text-xs text-background shadow-lg">
+              <Loader2 className="size-4 animate-spin" />
+              正在更新修订版…
             </div>
           )}
         </div>

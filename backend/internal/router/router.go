@@ -69,6 +69,10 @@ type RouterDeps struct {
 	APIStatsSvc *service.APIStatsService
 	// LyricPlay 歌词播放量与排行榜（公开接口）
 	LyricPlay *handler.LyricPlayHandler
+	// MusicAccount 音源账号管理
+	MusicAccount *handler.MusicAccountHandler
+	// PluginAuth 外部插件设备码授权
+	PluginAuth *handler.PluginAuthHandler
 
 	ReviewerCache *middleware.ReviewerCache
 	AdminCache    *middleware.AdminCache
@@ -111,6 +115,7 @@ func New(deps RouterDeps) *gin.Engine {
 	validateH := deps.Validate
 	latestSongH := deps.LatestSong
 	adminH := deps.Admin
+	musicAccountH := deps.MusicAccount
 	notifH := deps.Notification
 	announcementH := deps.Announcement
 	userActivityH := deps.UserActivity
@@ -127,6 +132,7 @@ func New(deps RouterDeps) *gin.Engine {
 	apiStatsH := deps.APIStats
 	apiStatsMW := middleware.APIStats(deps.APIStatsSvc)
 	lyricPlayH := deps.LyricPlay
+	pluginAuthH := deps.PluginAuth
 	optionalAuth := middleware.OptionalAuth(deps.JWTSecret, deps.Redis)
 	reviewerCache := deps.ReviewerCache
 	adminCache := deps.AdminCache
@@ -413,6 +419,32 @@ func New(deps RouterDeps) *gin.Engine {
 			protected.POST("/qrcode/confirm", authH.ConfirmQRCode)
 			protected.POST("/qrcode/cancel", authH.CancelQRCode)
 			protected.GET("/github/bind-url", authGithubH.BindURL)
+			// 账号安全：已授权插件（列表 / 撤销）
+			protected.GET("/plugin-authorizations", pluginAuthH.ListAuthorizations)
+			protected.DELETE("/plugin-authorizations/:id", pluginAuthH.RevokeAuthorization)
+		}
+
+		// 外部插件设备码授权
+		pluginAuth := api.Group("/plugin-auth")
+		{
+			// 插件侧（匿名）：发起授权、授权页查询、轮询结果
+			pluginAuth.POST("/device", pluginAuthH.StartDevice)
+			pluginAuth.GET("/device", pluginAuthH.GetDevice)
+			pluginAuth.POST("/device/token", pluginAuthH.PollDevice)
+			// 用户侧（普通用户 JWT）：确认 / 拒绝授权
+			pluginAuth.POST("/device/approve", middleware.Auth(jwtSecret, deps.Redis), pluginAuthH.ApproveDevice)
+			pluginAuth.POST("/device/deny", middleware.Auth(jwtSecret, deps.Redis), pluginAuthH.DenyDevice)
+
+			// 插件侧（插件令牌 ahp_）：查询身份、退出授权
+			pluginToken := middleware.PluginAuth(pluginAuthH, "")
+			pluginAuth.GET("/me", pluginToken, pluginAuthH.Me)
+			pluginAuth.POST("/revoke", pluginToken, pluginAuthH.RevokeSelf)
+
+			// 插件侧（需要投稿权限）：校验 / 上传 / 创建投稿，复用现有 handler
+			pluginSubmit := middleware.PluginAuth(pluginAuthH, service.PluginScopeLyricsSubmit)
+			pluginAuth.POST("/validate", pluginSubmit, validateH.Validate)
+			pluginAuth.POST("/uploads/ttml", pluginSubmit, uploadH.UploadTTML)
+			pluginAuth.POST("/submissions", pluginSubmit, submissionH.Create)
 		}
 
 		// 插件商店：公开接口（必须在 auth 组之前注册静态路径）
@@ -614,6 +646,13 @@ func New(deps RouterDeps) *gin.Engine {
 				adminGrp.DELETE("/reviewers/:username", adminH.RemoveReviewer)
 				// 歌词请愿状态
 				adminGrp.POST("/lyric-requests/:id/status", lyricRequestH.SetStatus)
+
+				// 音源账号管理：静态段 /status 需先于 /:platform 注册
+				adminGrp.GET("/music-accounts/status", musicAccountH.Status)
+				adminGrp.POST("/music-accounts/:platform/logout", musicAccountH.Logout)
+				adminGrp.POST("/music-accounts/:platform/qr", musicAccountH.CreateQR)
+				adminGrp.GET("/music-accounts/:platform/qr/check", musicAccountH.CheckQR)
+				adminGrp.POST("/music-accounts/:platform/cookie", musicAccountH.LoginWithCookie)
 			}
 
 			// 系统公告

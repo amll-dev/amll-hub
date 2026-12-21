@@ -62,7 +62,10 @@ pub async fn record_latest_songs(app: &Arc<AppState>, repo: &Repository, history
     };
 
     if songs.is_empty() {
-        info!(history_id, "latest_songs: no new songs in this sync, skipping");
+        info!(
+            history_id,
+            "latest_songs: no new songs in this sync, skipping"
+        );
         return;
     }
 
@@ -127,6 +130,7 @@ pub async fn record_latest_songs(app: &Arc<AppState>, repo: &Repository, history
             sync_history_id: Set(history_id),
             song_id: Set(song_model.id),
             ncm_id: Set(ncm_id.unwrap_or_default()),
+            qq_id: Set(qq_id.unwrap_or_default()),
             title: Set(title),
             artist: Set(artist),
             cover_url: Set(cover_url),
@@ -150,11 +154,18 @@ pub async fn record_latest_songs(app: &Arc<AppState>, repo: &Repository, history
         if new_song_ids.contains(&old.song_id) || items.len() >= LATEST_SONGS_MAX {
             continue;
         }
-        // 旧记录缺封面时（历史 QQ 歌曲），用 QQ 元数据补一次
+        // 旧记录补齐 QQ 音乐 ID：优先沿用快照值，早期快照缺失时回查 platform_mappings
+        let mut qq_id = old.qq_id.clone();
+        if qq_id.trim().is_empty()
+            && let Ok(Some(id)) = repo.get_platform_id(old.song_id, "qq").await
+        {
+            qq_id = id;
+        }
+        // 缺封面时（历史 QQ 歌曲），用 QQ 元数据补一次
         let mut cover_url = old.cover_url.clone();
         if cover_url.is_empty()
-            && let Ok(Some(qq)) = repo.get_platform_id(old.song_id, "qq").await
-            && let Some(meta) = fetch_qq_meta(app, &qq).await
+            && !qq_id.trim().is_empty()
+            && let Some(meta) = fetch_qq_meta(app, qq_id.trim()).await
         {
             cover_url = meta.cover;
         }
@@ -162,6 +173,7 @@ pub async fn record_latest_songs(app: &Arc<AppState>, repo: &Repository, history
             sync_history_id: Set(old.sync_history_id),
             song_id: Set(old.song_id),
             ncm_id: Set(old.ncm_id),
+            qq_id: Set(qq_id),
             title: Set(old.title),
             artist: Set(old.artist),
             cover_url: Set(cover_url),
