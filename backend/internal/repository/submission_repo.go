@@ -612,6 +612,15 @@ func (r *CommentRepo) Insert(ctx context.Context, c *model.Comment) error {
 	return r.db.WithContext(ctx).Create(c).Error
 }
 
+// InsertTx 在事务内插入评论。
+// 事务若持有 submissions 行锁，另开连接插入评论会因外键行锁等待造成自锁，必须复用 tx。
+func (r *CommentRepo) InsertTx(ctx context.Context, tx *gorm.DB, c *model.Comment) error {
+	if tx == nil {
+		return r.Insert(ctx, c)
+	}
+	return tx.WithContext(ctx).Create(c).Error
+}
+
 // ReviewReportRepo 审核报告
 type ReviewReportRepo struct {
 	db *gorm.DB

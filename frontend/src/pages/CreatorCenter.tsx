@@ -36,12 +36,17 @@ import { CreatorHome } from '@/components/center/CreatorHome';
 import { NavItem } from '@/components/NavItem';
 import { PageContainer } from '@/components/PageContainer';
 import { NotificationBellResponsive } from '@/components/notification/NotificationBellResponsive';
-import { statusMeta } from '@/components/submission/status';
+import { statusMeta, LANG_FILTER_OPTIONS } from '@/components/submission/status';
 import { SubmissionListPanel } from '@/components/submission/SubmissionListPanel';
 import { SubmissionSquareList } from '@/components/submission/SubmissionSquareList';
 import { UserAvatar } from '@/components/submission/UserAvatar';
 import { UserDisplayName } from '@/components/submission/UserDisplayName';
 import { UserLink } from '@/components/user/UserLink';
+import {
+  AvatarLightningBadge,
+  isStaffRole,
+  roleLabelOf,
+} from '@/components/user/UserIdentityBadge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -109,6 +114,7 @@ const lyricsStatusTabs: { key: LyricsStatusTab; label: string }[] = [
 /** 歌词管理列表（分页：每页 20 条） */
 function LyricsList() {
   const [statusTab, setStatusTab] = useState<LyricsStatusTab>('all');
+  const [language, setLanguage] = useState('');
   const navigate = useNavigate();
 
   const openDetail = (id: number) => {
@@ -135,7 +141,31 @@ function LyricsList() {
         ))}
       </motion.div>
 
-      <SubmissionListPanel mode="creator" status={statusTab} onOpen={openDetail} />
+      {/* 语言筛选 */}
+      <motion.div variants={fadeUp} className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-ink-3">语言</span>
+        {LANG_FILTER_OPTIONS.map((o) => (
+          <button
+            key={o.value || '__all__'}
+            type="button"
+            onClick={() => setLanguage(o.value)}
+            className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
+              language === o.value
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-surface-2 text-ink-2 hover:bg-surface-2 hover:text-foreground'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </motion.div>
+
+      <SubmissionListPanel
+        mode="creator"
+        status={statusTab}
+        language={language}
+        onOpen={openDetail}
+      />
     </motion.div>
   );
 }
@@ -602,22 +632,30 @@ export function CreatorCenter() {
             )}
             {user ? (
               <div className="flex items-center gap-2">
-                <div
-                  className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
-                    user.avatar ? '' : 'bg-primary text-primary-foreground'
-                  }`}
-                >
-                  {user.avatar ? (
-                    <img
-                      src={user.avatar}
-                      alt={user.displayName || user.name}
-                      width={36}
-                      height={36}
-                      decoding="async"
-                      className="h-9 w-9 rounded-full object-cover"
+                <div className="relative shrink-0">
+                  <div
+                    className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
+                      user.avatar ? '' : 'bg-primary text-primary-foreground'
+                    }`}
+                  >
+                    {user.avatar ? (
+                      <img
+                        src={user.avatar}
+                        alt={user.displayName || user.name}
+                        width={36}
+                        height={36}
+                        decoding="async"
+                        className="h-9 w-9 rounded-full object-cover"
+                      />
+                    ) : (
+                      initial
+                    )}
+                  </div>
+                  {isStaffRole(user) && (
+                    <AvatarLightningBadge
+                      label={roleLabelOf(user.isAdmin, user.isReviewer)}
+                      size={14}
                     />
-                  ) : (
-                    initial
                   )}
                 </div>
                 <span className="hidden text-sm text-ink-2 sm:inline">

@@ -259,7 +259,7 @@ class PnvsAuthManager @Inject constructor(
 
     companion object {
         private const val TAG = "PnvsAuth"
-        private const val BRAND_BASE = "https://beta.amllhub.bikonoo.com"
+        private const val BRAND_BASE = "https://amllhub.bikonoo.com"
         private const val BRAND_LOGO_DP = 48
     }
 }

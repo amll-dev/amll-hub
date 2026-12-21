@@ -73,6 +73,14 @@ export const queryKeys = {
     days?: number;
     platform?: string;
   }) => ['not-found-ranking', params] as const,
+  /** 歌词播放排行榜 */
+  lyricPlayRanking: (period: string, page: number, pageSize: number) =>
+    ['lyric-plays', 'ranking', period, page, pageSize] as const,
+  /** 批量歌词播放量（files 已排序去重） */
+  lyricPlayCounts: (files: string[]) => ['lyric-plays', 'counts', files] as const,
+  /** 歌词播放排行榜封面（按平台与歌曲 ID 缓存） */
+  lyricRankingCover: (platform: string, songId: string) =>
+    ['lyric-ranking-cover', platform, songId] as const,
   latestSongs: ['latest-songs'] as const,
   todayRecommendation: ['today-recommendation'] as const,
   search: (q: string, field: string, page: number) => ['search', { q, field, page }] as const,
@@ -89,6 +97,8 @@ export const queryKeys = {
   // 网易云解析
   ncmSearch: (q: string) => ['ncm-search', { q }] as const,
   ncmPlaylist: (id: string) => ['ncm-playlist', { id }] as const,
+  /** AMLL TTML Ready 精选歌单（按白名单 key） */
+  ttmlReadyPlaylist: (key: string) => ['ttml-ready-playlist', { key }] as const,
   qmSearch: (q: string) => ['qm-search', { q }] as const,
   qmPlaylist: (id: string) => ['qm-playlist', { id }] as const,
   /** 单曲解析（同一投稿可能有多个 ID，编辑器按批量 key 缓存） */
@@ -184,6 +194,10 @@ export const queryKeys = {
 
   // 审核员管理
   reviewers: ['admin', 'reviewers'] as const,
+
+  // 词库同步状态 / API 调用统计（审核中心）
+  lexiconStatus: ['lexicon', 'status'] as const,
+  apiStats: (granularity: string) => ['lexicon', 'api-stats', granularity] as const,
 
   // 审核招募（前缀 key 用于 WS 失效与写操作后的整体刷新）
   recruitmentRoot: ['reviewer-recruitment'] as const,

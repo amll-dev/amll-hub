@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -12,6 +12,7 @@ import {
   Disc3,
   Edit,
   ListOrdered,
+  Play,
   type LucideIcon,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -19,7 +20,15 @@ import { queryKeys } from '@/lib/query';
 import { downloadBlobFile, downloadText, sanitizeFileName } from '@/lib/download';
 import { listItem, staggerContainer } from '@/lib/motion';
 import { contentFingerprint } from '@/lib/hash';
-import { formatLyricTime } from '@/lib/format';
+import { formatLyricTime, formatNumber } from '@/lib/format';
+import {
+  absoluteUrl,
+  breadcrumbJsonLd,
+  clampDescription,
+  useSeo,
+  type SeoJsonLd,
+  type SeoMeta,
+} from '@/lib/seo';
 import type { LyricViewLine, LyricViewResponse, OnlinePlatform } from '@/lib/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 
@@ -268,6 +277,59 @@ export function LyricViewer({
 
   const { data, isPending, error } = viewQuery;
   const loading = mode !== null && isPending;
+
+  // 歌词详情页 SEO
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!data || data.lines.length === 0) return null;
+    if (mode !== 'file' && mode !== 'online') return null;
+    const md = data.metadata;
+    const songTitle = md.musicName?.[0] ?? '未知歌曲';
+    const artists = md.artists ?? [];
+    const artistText = artists.join(' / ') || '未知歌手';
+    const albumText = md.album?.[0] ?? '';
+    const excerpt = data.lines
+      .filter((line) => !line.isBg && line.text.trim() !== '')
+      .slice(0, 8)
+      .map((line) => line.text.trim())
+      .join(' / ');
+
+    if (mode === 'online') {
+      const heading = `${songTitle} - ${artistText} 歌词`;
+      return {
+        title: `${heading} · AMLL Hub`,
+        description: clampDescription(`${heading}，平台歌词查看工具页面。`),
+        canonicalPath: `/online-lyric/${onlinePlatform}/${encodeURIComponent(onlineSongId ?? '')}`,
+        robots: 'noindex,follow',
+      };
+    }
+
+    if (!filename) return null;
+    const heading = `${songTitle} - ${artistText} 歌词`;
+    const canonicalPath = `/lyric/${encodeURIComponent(filename)}`;
+    const jsonLd: SeoJsonLd[] = [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'MusicComposition',
+        name: songTitle,
+        byArtist: { '@type': 'MusicGroup', name: artistText },
+        ...(albumText ? { inAlbum: { '@type': 'MusicAlbum', name: albumText } } : {}),
+        url: absoluteUrl(canonicalPath),
+        inLanguage: 'zh-CN',
+      },
+      breadcrumbJsonLd([{ name: 'AMLL Hub', path: '/' }, { name: `${songTitle} 歌词` }]),
+    ];
+    return {
+      title: `${songTitle} - ${artistText} 歌词（TTML 逐词歌词） · AMLL Hub`,
+      description: clampDescription(
+        `${heading}，收录于 AMLL TTML 歌词库${albumText ? `（专辑《${albumText}》）` : ''}，支持逐字高亮、翻译与音译查看。${excerpt ? `歌词节选：${excerpt}` : ''}`
+      ),
+      canonicalPath,
+      type: 'music.song',
+      jsonLd,
+    };
+  }, [data, mode, filename, onlinePlatform, onlineSongId]);
+  useSeo(seoMeta);
+
   const errorMsg =
     mode === null
       ? '缺少歌词数据'
@@ -355,6 +417,9 @@ export function LyricViewer({
             {artists.length > 0 && <MetaChip icon={User}>{artists.join(', ')}</MetaChip>}
             {albums.length > 0 && <MetaChip icon={Disc3}>{albums.join(', ')}</MetaChip>}
             {author && <MetaChip icon={Edit}>{author}</MetaChip>}
+            {mode === 'file' && typeof data.playCount === 'number' && (
+              <MetaChip icon={Play}>{formatNumber(data.playCount)} 次播放</MetaChip>
+            )}
             <MetaChip icon={ListOrdered}>{groups.length} 行歌词</MetaChip>
           </div>
         </motion.div>

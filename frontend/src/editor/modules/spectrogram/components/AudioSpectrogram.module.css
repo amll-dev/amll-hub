@@ -2,7 +2,8 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  background-color: var(--gray-2);
+  /* 保持透明，让父级音频卡片的 backdrop-blur 毛玻璃透出来，与进度条一行观感一致 */
+  background-color: transparent;
   position: relative;
   min-height: 100px;
   will-change: height;
@@ -17,6 +18,7 @@
   cursor: ns-resize;
   z-index: 100;
   background: transparent;
+  touch-action: none;
 }
 
 .resizeHandle::after {
@@ -47,7 +49,7 @@
 
 .sidebar {
   width: 36px;
-  background-color: var(--gray-2);
+  background-color: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -125,6 +127,7 @@
   z-index: 11;
   cursor: ew-resize;
   pointer-events: auto;
+  touch-action: none;
 
   width: 0;
   height: 0;
@@ -133,6 +136,16 @@
   border-top: 15px solid var(--red-9);
 
   transform: translateX(-45%);
+}
+
+/* 扩大播放头拖拽把手的隐形热区，方便触控按住 */
+.playheadScrubHandle::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  top: -14px;
+  bottom: -20px;
 }
 
 .playheadScrubHandle:hover {
@@ -183,12 +196,12 @@
 
 .rulerHoverFadeLeft {
   left: 0;
-  background: linear-gradient(to left, var(--gray-4) 0%, transparent 100px);
+  background: linear-gradient(to left, var(--gray-2) 0%, transparent 100px);
 }
 
 .rulerHoverFadeRight {
   right: 0;
-  background: linear-gradient(to right, var(--gray-4) 0%, transparent 100px);
+  background: linear-gradient(to right, var(--gray-2) 0%, transparent 100px);
 }
 
 .virtualScrollContainer {
@@ -196,6 +209,11 @@
   overflow-x: hidden;
   overflow-y: hidden;
   position: relative;
+  /* 触控手势由 useSpectrogramInteraction 自行处理（仅单指平移，无触控缩放） */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .virtualScrollContent {
@@ -259,4 +277,14 @@
   height: 100%;
   background-color: var(--gray-2);
   user-select: none;
+}
+
+@media (pointer: coarse) {
+  .resizeHandle {
+    height: 22px;
+  }
+
+  .resizeHandle::after {
+    height: 3px;
+  }
 }

@@ -3,6 +3,7 @@ package router
 import (
 	"os"
 	"strings"
+	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/handler"
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
@@ -62,6 +63,12 @@ type RouterDeps struct {
 	PluginAdmin     *handler.PluginAdminHandler
 	Document        *handler.DocumentHandler
 	Recruitment     *handler.ReviewerRecruitmentHandler
+	// SEO 服务端 meta 注入 / sitemap / robots（为 nil 时不接管页面路由）
+	SEO         *handler.SEOHandler
+	APIStats    *handler.APIStatsHandler
+	APIStatsSvc *service.APIStatsService
+	// LyricPlay 歌词播放量与排行榜（公开接口）
+	LyricPlay *handler.LyricPlayHandler
 
 	ReviewerCache *middleware.ReviewerCache
 	AdminCache    *middleware.AdminCache
@@ -117,6 +124,10 @@ func New(deps RouterDeps) *gin.Engine {
 	pluginAdminH := deps.PluginAdmin
 	docH := deps.Document
 	recruitmentH := deps.Recruitment
+	apiStatsH := deps.APIStats
+	apiStatsMW := middleware.APIStats(deps.APIStatsSvc)
+	lyricPlayH := deps.LyricPlay
+	optionalAuth := middleware.OptionalAuth(deps.JWTSecret, deps.Redis)
 	reviewerCache := deps.ReviewerCache
 	adminCache := deps.AdminCache
 	jwtSecret := deps.JWTSecret
@@ -163,10 +174,54 @@ func New(deps RouterDeps) *gin.Engine {
 			}
 		}
 	}
+	// 公开只读 API 的跨域策略：
+	// - /v1/*：AMLL TTML 兼容接口，任意来源可读（与官方 api.amll.dev 一致）
+	// - 文档中标注公开的 /api/v1/* 只读接口：任意来源可读（方法/路径白名单见 cors_policy.go）
+	// - 其余 /api/*：继续使用 CORS_ALLOWED_ORIGINS 白名单（认证、写接口、管理接口）
+	publicExposeHeaders := []string{
+		"Content-Length", "Content-Type", "ETag", "X-Request-ID",
+		"Content-Disposition", "Accept-Ranges", "Content-Range", "Cache-Control", "Retry-After",
+	}
+	amllCORSConfig := cors.Config{
+		AllowAllOrigins:  true,
+		AllowMethods:     []string{"GET", "HEAD", "OPTIONS"},
+		AllowHeaders:     []string{"*"},
+		ExposeHeaders:    publicExposeHeaders,
+		AllowCredentials: false,
+		MaxAge:           12 * time.Hour,
+	}
+	publicHubCORSConfig := cors.Config{
+		AllowAllOrigins: true,
+		AllowMethods:    []string{"GET", "HEAD", "POST", "OPTIONS"},
+		AllowHeaders: []string{
+			"Accept", "Authorization", "Content-Type", "Origin",
+			"Range", "X-Request-ID",
+			// 前端所有请求都会带设备识别头（含公开只读接口），预检必须放行
+			"X-Device-ID", "X-Device-Model", "X-Device-Platform",
+			"X-Device-Platform-Version", "X-Device-Form",
+		},
+		ExposeHeaders:    publicExposeHeaders,
+		AllowCredentials: false,
+		MaxAge:           12 * time.Hour,
+	}
 	if len(corsConfig.AllowOrigins) == 0 {
 		corsConfig.AllowAllOrigins = true
 	}
-	r.Use(cors.New(corsConfig))
+	siteCORS := cors.New(corsConfig)
+	amllCORS := cors.New(amllCORSConfig)
+	publicHubCORS := cors.New(publicHubCORSConfig)
+	r.Use(func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if path == "/v1" || strings.HasPrefix(path, "/v1/") {
+			amllCORS(c)
+			return
+		}
+		if isPublicHubCORSRequest(c) {
+			publicHubCORS(c)
+			return
+		}
+		siteCORS(c)
+	})
 
 	// 全站限流：按 IP + 路径前缀分桶，配额见 middleware.DefaultRateLimitRules。
 	// RATE_LIMIT_ENABLED=false 可热重启关掉，不用回滚镜像。
@@ -189,6 +244,19 @@ func New(deps RouterDeps) *gin.Engine {
 		}),
 	))
 
+	// SEO：sitemap / robots / 页面 HTML 服务端注入
+	if deps.SEO != nil {
+		r.GET("/sitemap.xml", deps.SEO.Sitemap)
+		r.HEAD("/sitemap.xml", deps.SEO.Sitemap)
+		r.GET("/robots.txt", deps.SEO.Robots)
+		r.HEAD("/robots.txt", deps.SEO.Robots)
+		// IndexNow 密钥校验文件（Bing 等主动推送需要）
+		if key := deps.SEO.IndexNowKey(); key != "" && !strings.ContainsAny(key, "/\\?# ") {
+			r.GET("/"+key+".txt", deps.SEO.IndexNowKeyFile)
+		}
+		r.NoRoute(deps.SEO.Render)
+	}
+
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
 		loginRiskEnabled := deps.LoginRisk != nil
@@ -210,6 +278,7 @@ func New(deps RouterDeps) *gin.Engine {
 	// AMLL TTML API 兼容接口：路径与官方 api.amll.dev 保持一致，
 	// 客户端只需把 Base URL 换成本站即可直接使用。
 	amllV1 := r.Group("/v1")
+	amllV1.Use(apiStatsMW, optionalAuth)
 	{
 		amllV1.GET("/lyrics/search", amllAPIH.SearchLyrics)
 		amllV1.GET("/lyrics/get", amllAPIH.GetLyric)
@@ -221,10 +290,12 @@ func New(deps RouterDeps) *gin.Engine {
 
 	api := r.Group("/api/v1")
 	{
-		// 搜索
-		api.GET("/search", searchH.Search)
+		// 搜索（歌词相关接口纳入调用统计）
+		api.GET("/search", apiStatsMW, searchH.Search)
+		// 旧歌词站提交搜索接口兼容（POST {query,type} → 旧版数组）
+		api.POST("/search-lyrics", apiStatsMW, searchH.SearchLyricsLegacy)
 		// 搜索页 Tab 的命中数（歌曲各字段 + 社区内容 + 用户）
-		api.GET("/search/counts", searchH.Counts)
+		api.GET("/search/counts", apiStatsMW, searchH.Counts)
 
 		// 同步触发/状态
 		api.POST("/sync", syncH.Trigger)
@@ -237,6 +308,9 @@ func New(deps RouterDeps) *gin.Engine {
 			online.GET("/songs/:platform/:songId", onlineSearchH.GetSong)
 			online.GET("/lyrics/:platform/:songId", onlineSearchH.GetLyric)
 		}
+
+		// AMLL TTML Ready 精选歌单（公开浏览，仅白名单歌单）
+		api.GET("/ttml-ready/playlists/:key", cloudMusicH.TtmlReadyPlaylist)
 
 		// 媒体解析
 		media := api.Group("")
@@ -259,13 +333,14 @@ func New(deps RouterDeps) *gin.Engine {
 		api.GET("/qm/cover", qmMusicH.Cover)
 
 		// 批量查询
-		api.POST("/songs/batch", batchH.Post)
+		api.POST("/songs/batch", apiStatsMW, batchH.Post)
 
 		// 词库统计
 		api.GET("/stats", statsH.Get)
 
-		// 索引文件下载
+		// 索引文件下载（HEAD 供旧歌词站索引探测复用）
 		api.GET("/index/*path", indexH.GetIndex)
+		api.HEAD("/index/*path", indexH.GetIndex)
 
 		// 投稿音频/封面文件流式播放
 		api.GET("/uploads/file/*key", uploadH.ServeFile)
@@ -275,6 +350,10 @@ func New(deps RouterDeps) *gin.Engine {
 		api.GET("/not-found-stats", nfH.GetStats)
 		api.GET("/pure-music-whitelist", nfH.ListPureMusicWhitelist)
 		api.GET("/cloud-music-whitelist", nfH.ListCloudMusicWhitelist)
+
+		// 歌词播放量与排行榜（公开只读）
+		api.GET("/lyric-plays/ranking", lyricPlayH.Ranking)
+		api.GET("/lyric-plays/counts", lyricPlayH.Counts)
 
 		// 用户认证系统
 		auth := api.Group("/auth")
@@ -549,6 +628,12 @@ func New(deps RouterDeps) *gin.Engine {
 				manageGrp.POST("/announcements", announcementH.Publish)
 				manageGrp.GET("/announcements/:id", announcementH.Status)
 
+				// 词库同步状态 / 手动触发（审核员 + 超管）
+				manageGrp.GET("/lexicon/status", syncH.ReviewStatus)
+				manageGrp.POST("/lexicon/sync", syncH.TriggerFromReview)
+				manageGrp.POST("/lexicon/full-sync", syncH.TriggerFullFromReview)
+				manageGrp.GET("/lexicon/api-stats", apiStatsH.Get)
+
 				// 文档管理：静态段 /upload、/images 必须先于 /:id 注册
 				manageGrp.GET("/docs", docH.ListManage)
 				manageGrp.POST("/docs", docH.Create)
@@ -649,12 +734,14 @@ func New(deps RouterDeps) *gin.Engine {
 		// 歌词获取
 		// :folder ∈ {raw-lyrics, ncm-lyrics, qq-lyrics, spotify-lyrics, am-lyrics}
 		// 歌词历史版本（静态段需先于 /lyrics/:folder/:filename 注册）
-		api.GET("/lyrics/versions/:filename", lyricsH.ListVersions)
-		api.GET("/lyrics/:folder/:filename", lyricsH.GetLyrics)
+		api.GET("/lyrics/versions/:filename", apiStatsMW, lyricsH.ListVersions)
+		api.GET("/lyrics/:folder/:filename", apiStatsMW, optionalAuth, lyricsH.GetLyrics)
+		// 旧歌词站用 HEAD 探测歌词是否存在，需与 GET 同样注册
+		api.HEAD("/lyrics/:folder/:filename", apiStatsMW, optionalAuth, lyricsH.GetLyrics)
 		// 歌词查看
-		api.GET("/lyrics/view/:filename", lyricsH.ViewLyric)
+		api.GET("/lyrics/view/:filename", apiStatsMW, optionalAuth, lyricsH.ViewLyric)
 		// 歌词解析
-		api.POST("/lyrics/parse", lyricsH.ParseLyric)
+		api.POST("/lyrics/parse", apiStatsMW, lyricsH.ParseLyric)
 
 		// 公开用户主页（匿名可访问；带合法 token 时按本人视角返回更多数据）
 		// 这组路由必须在上面 /users/me/* 之后注册，理由见那里的注释

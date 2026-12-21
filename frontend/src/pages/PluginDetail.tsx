@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
+import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -25,6 +26,14 @@ import { api } from '@/lib/api';
 import { triggerDownloadUrl } from '@/lib/blob-download';
 import { queryKeys } from '@/lib/query';
 import { formatBytes, formatCount, formatDateTime } from '@/lib/format';
+import {
+  absoluteUrl,
+  breadcrumbJsonLd,
+  clampDescription,
+  plainExcerpt,
+  useSeo,
+  type SeoMeta,
+} from '@/lib/seo';
 import { cn } from '@/lib/utils';
 import type { PluginDetailResult } from '@/lib/types';
 import { PageContainer } from '@/components/PageContainer';
@@ -88,6 +97,63 @@ export function PluginDetail() {
     queryFn: () => api.pluginStore.list({ page: 1, pageSize: 6, sort: 'downloads' }),
     staleTime: 60_000,
   });
+
+  const detail = detailQuery.data;
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!detail) return null;
+    const { plugin, version, rating, totalDownloads } = detail;
+    const name = plugin.name || plugin.pluginKey;
+    const description = clampDescription(
+      plugin.summary ||
+        plainExcerpt(version.readmeMd || plugin.descriptionMd) ||
+        `${name} - AMLL TTML Tool 插件`
+    );
+    const canonicalPath = `/plugins/${encodeURIComponent(plugin.pluginKey)}`;
+    return {
+      title: `${name} · 插件 · AMLL Hub`,
+      description,
+      canonicalPath,
+      image: detail.iconUrl || undefined,
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'SoftwareApplication',
+          name,
+          description,
+          url: absoluteUrl(canonicalPath),
+          applicationCategory: 'DeveloperApplication',
+          operatingSystem: 'Web',
+          softwareVersion: version.version,
+          ...(plugin.license ? { license: plugin.license } : {}),
+          ...(plugin.author ? { author: { '@type': 'Person', name: plugin.author } } : {}),
+          ...(rating.count > 0
+            ? {
+                aggregateRating: {
+                  '@type': 'AggregateRating',
+                  ratingValue: rating.score,
+                  ratingCount: rating.count,
+                },
+              }
+            : {}),
+          ...(totalDownloads > 0
+            ? {
+                interactionStatistic: {
+                  '@type': 'InteractionCounter',
+                  interactionType: 'https://schema.org/DownloadAction',
+                  userInteractionCount: totalDownloads,
+                },
+              }
+            : {}),
+        },
+        breadcrumbJsonLd([
+          { name: 'AMLL Hub', path: '/' },
+          { name: '插件广场', path: '/plugins' },
+          { name },
+        ]),
+      ],
+    };
+  }, [detail]);
+  useSeo(seoMeta);
 
   if (detailQuery.isLoading) {
     return (

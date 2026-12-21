@@ -1,18 +1,26 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, FileText } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { groupLabel } from '@/lib/docs';
+import { injectApiTesterTriggers } from '@/lib/apiDocs';
 import { formatDate } from '@/lib/format';
 import { renderDocsMarkdown, scrollToHash } from '@/lib/markdown';
 import { queryKeys } from '@/lib/query';
+import { absoluteUrl, breadcrumbJsonLd, plainExcerpt, useSeo, type SeoMeta } from '@/lib/seo';
 import { preloadRoute } from '@/routes';
+import { ApiTesterSkeleton } from '@/components/docs/ApiTesterSkeleton';
 import { DocToc } from '@/components/docs/DocToc';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import '@/components/docs/api-tester.css';
+
+const LazyApiTester = lazy(() =>
+  import('@/components/docs/ApiTester').then((m) => ({ default: m.ApiTester }))
+);
 
 /** 文档详情 */
 export function DocDetailPage() {
@@ -20,6 +28,20 @@ export function DocDetailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const contentRef = useRef<HTMLDivElement>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
+  const [drawerEndpointId, setDrawerEndpointId] = useState('');
+  const [drawerSession, setDrawerSession] = useState(0);
+
+  // 调试器打开时给 body 加类名，用于侧栏让位动画
+  useEffect(() => {
+    if (drawerOpen) {
+      document.body.classList.add('amll-api-drawer-open');
+    } else {
+      document.body.classList.remove('amll-api-drawer-open');
+    }
+    return () => document.body.classList.remove('amll-api-drawer-open');
+  }, [drawerOpen]);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: queryKeys.docDetail(slug),
@@ -28,7 +50,41 @@ export function DocDetailPage() {
   });
 
   const doc = data?.document;
-  const html = useMemo(() => renderDocsMarkdown(doc?.content ?? ''), [doc?.content]);
+  const html = useMemo(
+    () => renderDocsMarkdown(injectApiTesterTriggers(doc?.content ?? '')),
+    [doc?.content]
+  );
+
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!doc) return null;
+    const description = plainExcerpt(doc.content) || `${doc.title} - AMLL TTML 歌词库文档`;
+    const canonicalPath = `/docs/${encodeURIComponent(doc.slug)}`;
+    return {
+      title: `${doc.title} · 文档 · AMLL Hub`,
+      description,
+      canonicalPath,
+      type: 'article',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'TechArticle',
+          headline: doc.title,
+          description,
+          url: absoluteUrl(canonicalPath),
+          datePublished: doc.publishedAt ?? doc.createdAt,
+          dateModified: doc.updatedAt,
+          inLanguage: 'zh-CN',
+          author: { '@type': 'Organization', name: 'AMLL Hub', url: absoluteUrl('/') },
+        },
+        breadcrumbJsonLd([
+          { name: 'AMLL Hub', path: '/' },
+          { name: '文档', path: '/docs' },
+          { name: doc.title },
+        ]),
+      ],
+    };
+  }, [doc]);
+  useSeo(seoMeta);
 
   // 跨页带 hash 进来时，AnimatedOutlet 会先滚到顶部，这里补一次定位
   useEffect(() => {
@@ -113,7 +169,7 @@ export function DocDetailPage() {
   }
 
   return (
-    <div className="flex gap-8">
+    <div className="docs-detail-root flex gap-8">
       <article className="min-w-0 flex-1">
         <header className="mb-6 border-b border-line pb-5">
           <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -135,6 +191,18 @@ export function DocDetailPage() {
           className="prose legal-prose docs-prose"
           dangerouslySetInnerHTML={{ __html: html }}
           onClick={(e) => {
+            const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-api-trigger]');
+            if (trigger) {
+              const actionId = trigger.getAttribute('data-api-trigger');
+              if (actionId) {
+                e.preventDefault();
+                setDrawerEndpointId(actionId);
+                setDrawerSession((s) => s + 1);
+                setDrawerOpen(true);
+                setHasOpened(true);
+              }
+              return;
+            }
             const anchor = (e.target as HTMLElement).closest('a');
             const href = anchor?.getAttribute('href');
             if (!href) return;
@@ -190,6 +258,16 @@ export function DocDetailPage() {
       </article>
 
       <DocToc containerRef={contentRef} html={html} />
+      {hasOpened && drawerEndpointId && (
+        <Suspense fallback={<ApiTesterSkeleton />}>
+          <LazyApiTester
+            open={drawerOpen}
+            endpointId={drawerEndpointId}
+            session={drawerSession}
+            onClose={() => setDrawerOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

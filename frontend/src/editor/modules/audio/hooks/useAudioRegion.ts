@@ -25,10 +25,11 @@ export const useAudioRegion = (
     startTimeMs: number;
     endTimeMs: number;
     timePerPixelOnSlider: number;
+    zoom: number;
   } | null>(null);
 
   const handleDragMove = useCallback(
-    (event: MouseEvent) => {
+    (event: PointerEvent) => {
       if (!dragStateRef.current || currentDuration <= 0 || !containerRef.current) return;
 
       const {
@@ -38,6 +39,7 @@ export const useAudioRegion = (
         startTimeMs,
         endTimeMs,
         timePerPixelOnSlider,
+        zoom,
       } = dragStateRef.current;
 
       const sliderLeftPx = containerRef.current.getBoundingClientRect().left;
@@ -85,18 +87,20 @@ export const useAudioRegion = (
         setScrollLeft(newScrollLeft);
       }
     },
-    [containerWidth, currentDuration, setScrollLeft, setZoom, zoom, containerRef]
+    [containerWidth, currentDuration, setScrollLeft, setZoom, containerRef]
   );
 
   const handleDragEnd = useCallback(() => {
     dragStateRef.current = null;
     if (isDraggingRef) isDraggingRef.current = false;
-    window.removeEventListener('mousemove', handleDragMove);
-    window.removeEventListener('mouseup', handleDragEnd);
+    window.removeEventListener('pointermove', handleDragMove);
+    window.removeEventListener('pointerup', handleDragEnd);
+    window.removeEventListener('pointercancel', handleDragEnd);
   }, [handleDragMove, isDraggingRef]);
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       if (currentDuration <= 0 || sliderWidthPx <= 0 || !containerRef.current) return;
@@ -116,12 +120,14 @@ export const useAudioRegion = (
         startTimeMs,
         endTimeMs,
         timePerPixelOnSlider,
+        zoom,
       };
 
       if (isDraggingRef) isDraggingRef.current = true;
 
-      window.addEventListener('mousemove', handleDragMove);
-      window.addEventListener('mouseup', handleDragEnd, { once: true });
+      window.addEventListener('pointermove', handleDragMove);
+      window.addEventListener('pointerup', handleDragEnd, { once: true });
+      window.addEventListener('pointercancel', handleDragEnd, { once: true });
     },
     [
       currentDuration,
@@ -141,8 +147,9 @@ export const useAudioRegion = (
     () => () => {
       dragStateRef.current = null;
       if (isDraggingRef) isDraggingRef.current = false;
-      window.removeEventListener('mousemove', handleDragMove);
-      window.removeEventListener('mouseup', handleDragEnd);
+      window.removeEventListener('pointermove', handleDragMove);
+      window.removeEventListener('pointerup', handleDragEnd);
+      window.removeEventListener('pointercancel', handleDragEnd);
     },
     [handleDragMove, handleDragEnd, isDraggingRef]
   );
@@ -161,7 +168,7 @@ export const useAudioRegion = (
   }
 
   return {
-    handleMouseDown,
+    handlePointerDown,
     rectLeftPx,
     rectWidthPx,
     audioLoaded,

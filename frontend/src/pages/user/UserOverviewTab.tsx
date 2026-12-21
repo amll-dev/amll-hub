@@ -1,24 +1,22 @@
 import { useMemo, type ComponentType } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import {
-  CalendarDays,
-  FileText,
-  Github,
-  ListMusic,
-  Package,
-  ScrollText,
-  Search,
-} from 'lucide-react';
+import { CalendarDays, FileText, ListMusic, Package, ScrollText, Search } from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { formatDate } from '@/lib/format';
 import { useSearchIpMatch } from '@/hooks/useSearchIpMatch';
+import { useLyricPlayCounts } from '@/hooks/useLyricPlayCounts';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { LyricResultCard } from '@/components/search/LyricResultCard';
 import { cn } from '@/lib/utils';
-import type { PublicHighlightGroup, PublicHighlightItem, PublicHighlightType } from '@/lib/types';
+import type {
+  PublicHighlightGroup,
+  PublicHighlightItem,
+  PublicHighlightType,
+  SearchHit,
+} from '@/lib/types';
 
 /** 各投稿类型的标题与图标（后端只返回有内容的类型） */
 const TYPE_META: Record<
@@ -33,9 +31,44 @@ const TYPE_META: Record<
   plugin: { label: '插件投稿', icon: Package },
 };
 
-const GITHUB_PREVIEW_LIMIT = 5;
+/** 每类投稿在主页最多展示的条数 */
+const PREVIEW_LIMIT = 5;
 
-/** 主页 Tab：各类投稿按类型分行展示（仅已通过内容）+ 绑定的 GitHub 账号投稿歌词 */
+function parseTime(input?: string | null): number {
+  if (!input) return 0;
+  const t = Date.parse(input);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/** 站点歌词投稿 → 搜索富卡片数据结构 */
+function highlightItemToHit(item: PublicHighlightItem): SearchHit {
+  const fallbackParts = item.subtitle ? item.subtitle.split(' · ') : [];
+  const artists =
+    item.artists && item.artists.length > 0
+      ? item.artists
+      : fallbackParts[0]
+        ? [fallbackParts[0]]
+        : [];
+  const albums =
+    item.albums && item.albums.length > 0 ? item.albums : fallbackParts.slice(1).filter(Boolean);
+
+  return {
+    id: `submission_${item.id}`,
+    musicNames: item.musicNames?.length ? item.musicNames : [item.title || '未知歌曲'],
+    artists,
+    albums,
+    platformIds: item.platformIds ?? {},
+    rawLyricFile: item.rawLyricFile ?? '',
+    wordCount: item.wordCount ?? 0,
+    lineCount: item.lineCount ?? 0,
+    commitTimestamp: item.commitTimestamp ?? null,
+    ttmlAuthorGithub: item.ttmlAuthorGithub,
+    ttmlAuthorGithubLogin: item.ttmlAuthorGithubLogin,
+    ttmlAuthorUsername: item.ttmlAuthorUsername,
+  };
+}
+
+/** 主页 Tab：各类投稿按类型分行展示（仅已通过内容） */
 export function UserOverviewTab({
   name,
   isSelf,
@@ -52,8 +85,8 @@ export function UserOverviewTab({
   });
 
   const githubQuery = useQuery({
-    queryKey: queryKeys.userGithubLyrics(name, { limit: GITHUB_PREVIEW_LIMIT }),
-    queryFn: () => api.getUserGithubLyrics(name, { limit: GITHUB_PREVIEW_LIMIT }),
+    queryKey: queryKeys.userGithubLyrics(name, { limit: PREVIEW_LIMIT }),
+    queryFn: () => api.getUserGithubLyrics(name, { limit: PREVIEW_LIMIT }),
     enabled: !!githubLogin,
     staleTime: 60_000,
     retry: false,
@@ -61,8 +94,37 @@ export function UserOverviewTab({
 
   const githubItems = useMemo(() => githubQuery.data?.items ?? [], [githubQuery.data]);
   const githubTotal = githubQuery.data?.total ?? 0;
-  const githubArtists = useMemo(() => githubItems.flatMap((hit) => hit.artists), [githubItems]);
-  const ipMatch = useSearchIpMatch(githubArtists);
+
+  const groups = highlightsQuery.data?.groups ?? [];
+  const lyricGroup = groups.find((g) => g.type === 'lyric');
+  const otherGroups = groups.filter((g) => g.type !== 'lyric');
+
+  // 网站歌词投稿与 GitHub 歌词合并到同一列表，按时间倒序，最多展示 PREVIEW_LIMIT 条
+  const mergedLyricEntries = useMemo(() => {
+    const siteEntries = (lyricGroup?.items ?? []).map((item) => ({
+      key: `lyric-${item.id}`,
+      hit: highlightItemToHit(item),
+      timestamp: parseTime(item.createdAt),
+    }));
+    const githubEntries = githubItems.map((hit) => ({
+      key: `github-${hit.id}`,
+      hit,
+      timestamp: typeof hit.commitTimestamp === 'number' ? hit.commitTimestamp : 0,
+    }));
+    return [...siteEntries, ...githubEntries].sort((a, b) => b.timestamp - a.timestamp);
+  }, [lyricGroup, githubItems]);
+
+  const lyricPreview = useMemo(
+    () => mergedLyricEntries.slice(0, PREVIEW_LIMIT),
+    [mergedLyricEntries]
+  );
+  const lyricTotal = (lyricGroup?.total ?? 0) + githubTotal;
+  const lyricArtists = useMemo(
+    () => lyricPreview.flatMap((entry) => entry.hit.artists),
+    [lyricPreview]
+  );
+  const ipMatch = useSearchIpMatch(lyricArtists);
+  const playCounts = useLyricPlayCounts(lyricPreview.map((entry) => entry.hit.rawLyricFile));
 
   if (highlightsQuery.isPending) {
     return <ListSkeleton rows={6} />;
@@ -78,9 +140,17 @@ export function UserOverviewTab({
     );
   }
 
-  const groups = highlightsQuery.data?.groups ?? [];
-  const hasGithub = githubLogin !== undefined && githubLogin !== '' && githubItems.length > 0;
-  if (groups.length === 0 && !hasGithub) {
+  // GitHub 歌词加载中且暂时没有任何内容时先保持骨架，避免先闪一下空态
+  if (
+    !!githubLogin &&
+    githubQuery.isPending &&
+    otherGroups.length === 0 &&
+    mergedLyricEntries.length === 0
+  ) {
+    return <ListSkeleton rows={4} />;
+  }
+
+  if (otherGroups.length === 0 && mergedLyricEntries.length === 0) {
     return (
       <div>
         <EmptyState
@@ -98,55 +168,46 @@ export function UserOverviewTab({
   // 会把分组停留在 opacity: 0，表现为主页 Tab 偶发空白、切换 Tab 后才恢复。
   return (
     <div className="space-y-7">
-      {groups.map((group) => (
-        <HighlightSection
-          key={group.type}
-          group={group}
-          isSelf={isSelf}
-          seeAllHref={
-            group.type === 'lyric' ? `/user/${encodeURIComponent(name)}?tab=submissions` : undefined
-          }
-        />
-      ))}
-
-      {hasGithub && (
+      {lyricPreview.length > 0 && (
         <section>
           <div className="mb-2 flex items-center justify-between gap-3">
             <h2 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
-              <Github className="h-4 w-4 shrink-0 text-ink-3" />
-              <span className="truncate">GitHub 投稿</span>
-              <span className="shrink-0 text-xs font-normal text-ink-3">· {githubTotal}</span>
+              <FileText className="h-4 w-4 shrink-0 text-ink-3" />
+              <span className="truncate">歌词投稿</span>
+              <span className="shrink-0 text-xs font-normal text-ink-3">· {lyricTotal}</span>
             </h2>
             <Link
-              to={`/user/${encodeURIComponent(name)}?tab=submissions&type=github`}
+              to={`/user/${encodeURIComponent(name)}?tab=submissions`}
               className="shrink-0 text-xs text-ink-3 transition-colors hover:text-primary"
             >
               查看更多 ›
             </Link>
           </div>
           <ul className="space-y-2">
-            {githubItems.map((hit) => (
-              <li key={hit.id}>
-                <LyricResultCard hit={hit} ipMatch={ipMatch} />
+            {lyricPreview.map((entry) => (
+              <li key={entry.key}>
+                <LyricResultCard
+                  hit={entry.hit}
+                  ipMatch={ipMatch}
+                  playCount={
+                    entry.hit.rawLyricFile ? playCounts[entry.hit.rawLyricFile] : undefined
+                  }
+                />
               </li>
             ))}
           </ul>
         </section>
       )}
+
+      {otherGroups.map((group) => (
+        <HighlightSection key={group.type} group={group} isSelf={isSelf} />
+      ))}
     </div>
   );
 }
 
 /** 单一类型的投稿分组：标题 + 该类型的条目 */
-function HighlightSection({
-  group,
-  isSelf,
-  seeAllHref,
-}: {
-  group: PublicHighlightGroup;
-  isSelf: boolean;
-  seeAllHref?: string;
-}) {
+function HighlightSection({ group, isSelf }: { group: PublicHighlightGroup; isSelf: boolean }) {
   const meta = TYPE_META[group.type];
   const Icon = meta.icon;
 
@@ -158,15 +219,6 @@ function HighlightSection({
           <span className="truncate">{meta.label}</span>
           <span className="shrink-0 text-xs font-normal text-ink-3">· {group.total}</span>
         </h2>
-
-        {seeAllHref && (
-          <Link
-            to={seeAllHref}
-            className="shrink-0 text-xs text-ink-3 transition-colors hover:text-primary"
-          >
-            查看更多 ›
-          </Link>
-        )}
       </div>
 
       <ul className="space-y-2">

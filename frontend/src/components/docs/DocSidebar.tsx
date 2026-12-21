@@ -45,9 +45,7 @@ export function DocSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       {buckets.map((bucket) => (
         <div key={bucket.group}>
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-3">
-            {bucket.label}
-          </p>
+          <p className="mb-2 text-xs font-medium tracking-wide text-ink-3">{bucket.label}</p>
           <ul className="space-y-1 border-l border-line">
             {bucket.items.map((item) => (
               <li key={item.slug}>

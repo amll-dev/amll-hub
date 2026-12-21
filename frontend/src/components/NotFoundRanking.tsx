@@ -21,7 +21,7 @@ export function NotFoundRanking() {
       <div className="mb-6 flex items-center justify-between">
         <h2 className="text-2xl font-bold">请求数最高的待补歌词</h2>
         <Link
-          to="/ranking"
+          to="/ranking?tab=not-found"
           className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
         >
           查看完整排行 <ArrowRight className="h-4 w-4" />

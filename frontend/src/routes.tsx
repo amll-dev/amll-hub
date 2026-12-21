@@ -4,6 +4,7 @@ import { lazy } from 'react';
 // 命名导出的页面在此映射为 lazy 组件；本文件只导出组件，保证 react-refresh 边界干净
 const loadHome = () => import('@/pages/Home').then((m) => ({ default: m.Home }));
 const loadNcmParse = () => import('@/pages/NcmParse').then((m) => ({ default: m.NcmParse }));
+const loadTtmlReady = () => import('@/pages/TtmlReady').then((m) => ({ default: m.TtmlReady }));
 const loadOnlineLyricSearch = () =>
   import('@/pages/OnlineLyricSearch').then((m) => ({ default: m.OnlineLyricSearch }));
 const loadRanking = () => import('@/pages/Ranking').then((m) => ({ default: m.Ranking }));
@@ -73,6 +74,7 @@ const loadDocDetailPage = () =>
 
 export const Home = lazy(loadHome);
 export const NcmParse = lazy(loadNcmParse);
+export const TtmlReady = lazy(loadTtmlReady);
 export const OnlineLyricSearch = lazy(loadOnlineLyricSearch);
 export const Ranking = lazy(loadRanking);
 export const DailyRecommend = lazy(loadDailyRecommend);
@@ -113,6 +115,7 @@ export const DocDetailPage = lazy(loadDocDetailPage);
 export const pagePreloads: Record<string, () => Promise<unknown>> = {
   '/': loadHome,
   '/ncm': loadNcmParse,
+  '/ttml-ready': loadTtmlReady,
   '/lyrics-search': loadOnlineLyricSearch,
   '/ranking': loadRanking,
   '/daily': loadDailyRecommend,

@@ -59,11 +59,15 @@ export const LyricLineSegment: FC<LyricLineSegmentProps> = ({
 
   const displayLine = previewLine?.id === line.id ? previewLine : line;
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent) => {
       if (editingTimeField) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!displayLine) return;
-      e.stopPropagation();
+      // 鼠标保留原有隔离行为；触控不阻止冒泡，让频谱容器能接管单指平移手势
+      if (e.pointerType === 'mouse') {
+        e.stopPropagation();
+      }
 
       setSelectedLines(new Set([displayLine.id]));
       setSelectedWordId(null);
@@ -105,7 +109,7 @@ export const LyricLineSegment: FC<LyricLineSegmentProps> = ({
     <div
       className={styles.lineSegment}
       style={{ left: `${left}px`, width: `${width}px`, cursor: 'auto' }}
-      onMouseDown={handleMouseDown}
+      onPointerDown={handlePointerDown}
       tabIndex={0}
       role="button"
       aria-label="Lyric Line"

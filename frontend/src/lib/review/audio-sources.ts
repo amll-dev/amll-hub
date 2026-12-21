@@ -1,6 +1,6 @@
 import type { SubmissionAudio } from '@/lib/types';
 
-/** 编辑器可选的音源：上传音频、网易云或 QQ 音乐解析出的直链 */
+/** 编辑器可选的音源：上传音频、网易云或 QQ 音乐获取出的直链 */
 export interface EditorAudioSource {
   /** 稳定标识：上传音频用 fileName，网易云用 `ncm:<id>`，QQ 音乐用 `qq:<id>` */
   key: string;

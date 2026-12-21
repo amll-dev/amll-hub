@@ -124,6 +124,8 @@ func Run() {
 	syncRepo := repository.NewSyncRepo(db)
 	progressRepo := repository.NewSyncProgressRepo(db)
 	notFoundRepo := repository.NewNotFoundRepo(db)
+	apiStatsRepo := repository.NewAPIStatsRepo(db)
+	lyricPlayRepo := repository.NewLyricPlayRepo(db)
 
 	// 投稿模块 repository
 	subRepo := repository.NewSubmissionRepo(db)
@@ -179,6 +181,8 @@ func Run() {
 	amllAPISvc := service.NewAMLLAPIService(cfg, meiliClient, songRepo, lyricsSvc, redisClient)
 	communitySearchSvc := service.NewCommunitySearchService(communitySearchRepo)
 	statsSvc := service.NewStatsService(songRepo, artistRepo, syncRepo, redisClient)
+	apiStatsSvc := service.NewAPIStatsService(apiStatsRepo)
+	lyricPlaySvc := service.NewLyricPlayService(lyricPlayRepo, songRepo, redisClient, githubBindingRepo)
 	indexSvc := service.NewIndexService(cfg, minioClient)
 	cloudMusicSvc := service.NewCloudMusicService(cfg, redisClient)
 	qmMusicSvc := service.NewQMMusicService(cfg, redisClient)
@@ -363,6 +367,10 @@ func Run() {
 	// 4.1 启动无歌词服务
 	appCtx, appCancel := context.WithCancel(context.Background())
 	defer appCancel()
+	// 词库接口调用采集：异步刷盘 + 定时清理 7 天前明细
+	apiStatsSvc.Start()
+	// 歌词播放量采集：异步批量写入
+	lyricPlaySvc.Start()
 	// 搜索IP临时文件清理定时任务
 	searchIpSvc.StartTempCleaner(appCtx)
 	// 每日推荐临时文件清理定时任务
@@ -467,14 +475,16 @@ func Run() {
 		logrus.Warn("SYNC_TRIGGER_TOKEN / SERVICE_TOKEN 均未配置：POST /api/v1/sync 入口已禁用")
 	}
 	syncH := handler.NewSyncHandler(syncSvc, syncTriggerToken)
-	lyricsH := handler.NewLyricsHandler(lyricsSvc, notFoundSvc)
+	lyricsH := handler.NewLyricsHandler(lyricsSvc, notFoundSvc, lyricPlaySvc)
 	searchH := handler.NewSearchHandler(searchSvc, userSearchSvc, communitySearchSvc)
 	batchH := handler.NewBatchHandler(batchSvc)
 	statsH := handler.NewStatsHandler(statsSvc)
+	apiStatsH := handler.NewAPIStatsHandler(apiStatsSvc)
 	indexH := handler.NewIndexHandler(indexSvc)
 	nfH := handler.NewNotFoundHandler(notFoundSvc)
 	onlineSearchH := handler.NewOnlineSearchHandler(onlineSearchSvc)
-	amllAPIH := handler.NewAMLLAPIHandler(amllAPISvc)
+	amllAPIH := handler.NewAMLLAPIHandler(amllAPISvc, lyricPlaySvc)
+	lyricPlayH := handler.NewLyricPlayHandler(lyricPlaySvc)
 	cloudMusicH := handler.NewCloudMusicHandler(cloudMusicSvc)
 	qmMusicH := handler.NewQMMusicHandler(qmMusicSvc)
 	authH := handler.NewAuthHandler(authSvc, oneClickSvc, reviewerCache, adminCache)
@@ -534,6 +544,18 @@ func Run() {
 	pluginAdminH := handler.NewPluginAdminHandler(pluginStoreSvc)
 	wsH := handler.NewWSHandler(hub, viewerSvc, reviewerCache, cfg.Casdoor.JWTSecret)
 
+	// SEO：服务端 meta 注入 / sitemap / robots
+	seoRepo := repository.NewSeoRepo(db)
+	seoSvc := service.NewSeoService(
+		cfg, seoRepo, lyricsSvc, documentSvc, pluginStoreSvc, userProfileSvc,
+		onlineSearchSvc, submissionSvc, lyricRequestSvc, lyricPlaceholderSvc,
+		dailyRecSvc, latestSongSvc,
+	)
+	seoH := handler.NewSEOHandler(cfg, seoSvc)
+	if cfg.SEO.Enabled {
+		logrus.Infof("seo: page injection enabled, site=%s static_dir=%s", seoSvc.SiteURL(), cfg.SEO.StaticDir)
+	}
+
 	// 6. 启动 HTTP
 	r := router.New(router.RouterDeps{
 		Sync:            syncH,
@@ -578,6 +600,10 @@ func Run() {
 		PluginAdmin:     pluginAdminH,
 		Document:        documentH,
 		Recruitment:     recruitmentH,
+		SEO:             seoH,
+		APIStats:        apiStatsH,
+		APIStatsSvc:     apiStatsSvc,
+		LyricPlay:       lyricPlayH,
 
 		ReviewerCache: reviewerCache,
 		AdminCache:    adminCache,
@@ -615,6 +641,9 @@ func Run() {
 	if err := srv.Shutdown(ctx); err != nil {
 		logrus.Errorf("server shutdown: %v", err)
 	}
+	// HTTP 请求已排空，刷完调用统计与播放量缓冲区后再关数据库
+	apiStatsSvc.Close()
+	lyricPlaySvc.Close()
 	if db != nil {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()

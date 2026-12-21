@@ -27,7 +27,8 @@
     opacity 0.2s,
     transform 0.2s;
   gap: var(--space-3);
-  touch-action: none;
+  /* 触控下允许大纲列表滚动，长按拖动激活后由 touchmove 监听阻止滚动 */
+  touch-action: manipulation;
 }
 
 .outlineItem[data-is-dragged='true'] {

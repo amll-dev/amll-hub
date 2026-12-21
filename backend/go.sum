@@ -28,6 +28,8 @@ github.com/cloudwego/base64x v0.1.6/go.mod h1:OFcloc187FXDaYHvrNIjxSe8ncn0OOM8gE
 github.com/creack/pty v1.1.9/go.mod h1:oKZEueFk5CKHvIhNR5MUki03XCEU+Q6VDXinZuGJ33E=
 github.com/cybaka520/AMLLHub-Music-API v0.0.0-20261101074547-e28507b69fc7 h1:I1dxRqehiKVS++w9EHEdPJRk6n6ApwIzjVIDxc8WBrw=
 github.com/cybaka520/AMLLHub-Music-API v0.0.0-20261101074547-e28507b69fc7/go.mod h1:ZjsbxoxibtDycatkQwQ4Bc73Vt6g943XRfrM1EKYDHQ=
+github.com/cybaka520/AMLLHub-Music-API v0.0.0-20261219043804-82c40c9a7d15 h1:I7NMLg13rjirbdwFbGPqVe64uG/1KlR2XdtJF/xUAHk=
+github.com/cybaka520/AMLLHub-Music-API v0.0.0-20261219043804-82c40c9a7d15/go.mod h1:ZjsbxoxibtDycatkQwQ4Bc73Vt6g943XRfrM1EKYDHQ=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=

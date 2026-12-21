@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { useSearchContext } from '@/hooks/useSearchContext';
+import { useLyricPlayCounts } from '@/hooks/useLyricPlayCounts';
 import { api } from '@/lib/api';
 import { listItem, staggerContainer } from '@/lib/motion';
 import { SearchTabs } from '@/components/search/SearchTabs';
@@ -115,6 +116,7 @@ export function SearchResults() {
   const isUserTab = tab === 'user';
   const isCommunityTab = tab === 'community';
   const [ipMatch, setIpMatch] = useState<SearchIpMatchResult | null>(null);
+  const playCounts = useLyricPlayCounts(hits.map((hit) => hit.rawLyricFile));
 
   // 当 hits 变化时，收集所有 artists 去重并请求 IP 匹配
   useEffect(() => {
@@ -192,7 +194,11 @@ export function SearchResults() {
         <ul className="space-y-2">
           {hits.map((hit) => (
             <motion.li key={hit.id} variants={listItem}>
-              <LyricResultCard hit={hit} ipMatch={ipMatch} />
+              <LyricResultCard
+                hit={hit}
+                ipMatch={ipMatch}
+                playCount={hit.rawLyricFile ? playCounts[hit.rawLyricFile] : undefined}
+              />
             </motion.li>
           ))}
         </ul>

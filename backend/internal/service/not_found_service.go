@@ -78,7 +78,7 @@ type NotFoundService struct {
 	redis *redis.Client
 	mq    *infrastructure.RabbitMQ
 
-	// 补齐任务依赖：NCM 代理地址与 QQ 音乐解析服务
+	// 补齐任务依赖：NCM 代理地址与 QQ 音乐获取服务
 	ncmAPIBase string
 	qmSvc      *QMMusicService
 	httpClient *http.Client

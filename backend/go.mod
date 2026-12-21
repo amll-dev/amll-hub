@@ -17,7 +17,7 @@ require (
 	gorm.io/gorm v1.25.11
 )
 
-require github.com/cybaka520/AMLLHub-Music-API v0.0.0-20261101074547-e28507b69fc7
+require github.com/cybaka520/AMLLHub-Music-API v0.0.0-20261219043804-82c40c9a7d15
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0

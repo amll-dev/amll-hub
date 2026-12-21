@@ -1,9 +1,14 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ListMusic, Music, Play, Trash2, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { playerActions } from '@/boot/PlayerBoot';
 import { playlistAtom, currentIndexAtom, showPlaylistPanelAtom, loadingAtom } from '@/atoms/player';
+
+/** 单行固定高度（与行内 h-14 对应），虚拟滚动按它计算偏移 */
+const ROW_HEIGHT = 56;
+/** 视口上下各多渲染的行数，快速滚动时不露白 */
+const OVERSCAN = 6;
 
 /** 播放列表浮窗*/
 export function PlaylistPanel() {
@@ -14,21 +19,40 @@ export function PlaylistPanel() {
   const { closePlaylistPanel, playAtIndex, removeFromPlaylist, clearPlaylist } = playerActions;
 
   const listContainerRef = useRef<HTMLDivElement>(null);
-  const currentItemRef = useRef<HTMLLIElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(400);
 
-  // 面板打开时自动定位到当前歌曲
+  // 只在视口附近渲染少数几行：播放整个 4000+ 首歌单时队列也不再卡顿
+  const total = playlist.length;
+  const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const end = Math.min(total, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN);
+  const visibleItems = playlist.slice(start, end);
+
+  // 面板打开/尺寸变化时同步视口高度
   useEffect(() => {
     if (!showPlaylistPanel) return;
-    const raf = requestAnimationFrame(() => {
-      const container = listContainerRef.current;
-      const item = currentItemRef.current;
-      if (!container || !item) return;
-      const cRect = container.getBoundingClientRect();
-      const iRect = item.getBoundingClientRect();
-      container.scrollTop += iRect.top - cRect.top - (cRect.height - iRect.height) / 2;
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [showPlaylistPanel, currentIndex]);
+    const container = listContainerRef.current;
+    if (!container) return;
+    const update = () => setViewportHeight(container.clientHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [showPlaylistPanel]);
+
+  // 面板打开或切歌时把当前歌曲滚到视口中间（虚拟列表按索引直接算 scrollTop）
+  useEffect(() => {
+    if (!showPlaylistPanel) return;
+    const container = listContainerRef.current;
+    if (!container) return;
+    const maxScroll = Math.max(0, total * ROW_HEIGHT - container.clientHeight);
+    const target = Math.min(
+      maxScroll,
+      Math.max(0, currentIndex * ROW_HEIGHT - (container.clientHeight - ROW_HEIGHT) / 2)
+    );
+    container.scrollTop = target;
+    setScrollTop(target);
+  }, [showPlaylistPanel, currentIndex, total]);
 
   return (
     <AnimatePresence>
@@ -71,22 +95,31 @@ export function PlaylistPanel() {
             </div>
           </div>
 
-          {/* 列表 */}
-          <div ref={listContainerRef} className="flex-1 overflow-y-auto">
-            {playlist.length === 0 ? (
+          {/* 列表（虚拟滚动：只渲染视口附近的条目） */}
+          <div
+            ref={listContainerRef}
+            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+            className="flex-1 overflow-y-auto"
+          >
+            {total === 0 ? (
               <div className="flex h-32 flex-col items-center justify-center gap-2 px-6 text-center">
                 <ListMusic className="h-6 w-6 text-ink-3" />
                 <p className="text-xs text-ink-2">播放列表为空</p>
                 <p className="text-[11px] text-ink-3">从歌单解析页点击「播放全部」添加歌曲</p>
               </div>
             ) : (
-              <ul>
-                {playlist.map((item, idx) => {
+              <ul className="relative" style={{ height: total * ROW_HEIGHT }}>
+                {visibleItems.map((item, offset) => {
+                  const idx = start + offset;
                   const isCurrent = idx === currentIndex;
                   return (
-                    <li key={item.uid ?? item.songId} ref={isCurrent ? currentItemRef : undefined}>
+                    <li
+                      key={item.uid ?? item.songId}
+                      className="absolute left-0 right-0"
+                      style={{ top: idx * ROW_HEIGHT, height: ROW_HEIGHT }}
+                    >
                       <div
-                        className={`group flex items-center gap-2 px-3 py-2 transition-colors ${
+                        className={`group flex h-14 items-center gap-2 px-3 transition-colors ${
                           isCurrent ? 'bg-primary-tint' : 'hover:bg-surface-2/60'
                         }`}
                       >

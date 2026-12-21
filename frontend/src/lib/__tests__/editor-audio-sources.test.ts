@@ -107,7 +107,7 @@ describe('buildEditorAudioSources', () => {
     expect(list.map((s) => s.key)).toEqual(['ncm:123', 'qq:m0024abc']);
   });
 
-  it('QQ 音乐解析失败（无 url）时不加入列表', () => {
+  it('QQ 音乐获取失败（无 url）时不加入列表', () => {
     const list = buildEditorAudioSources(
       [audio({})],
       [],

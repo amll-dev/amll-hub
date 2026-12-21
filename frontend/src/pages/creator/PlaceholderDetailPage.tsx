@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -9,6 +9,14 @@ import { queryKeys } from '@/lib/query';
 import { useAuth } from '@/hooks/useAuth';
 import { fadeUp, staggerContainer } from '@/lib/motion';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
+import {
+  absoluteUrl,
+  breadcrumbJsonLd,
+  clampDescription,
+  plainExcerpt,
+  useSeo,
+  type SeoMeta,
+} from '@/lib/seo';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
@@ -62,6 +70,41 @@ export function PlaceholderDetailPage() {
     queryFn: () => api.getLyricPlaceholder(placeholderId),
     enabled: Number.isFinite(placeholderId) && placeholderId > 0,
   });
+
+  const placeholder = detailQuery.data;
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!placeholder) return null;
+    const title = placeholder.title || '歌词制作占位';
+    const description = clampDescription(
+      placeholder.note?.trim()
+        ? `${title}：${plainExcerpt(placeholder.note, 100)}`
+        : `${title} 歌词制作占位清单，共 ${placeholder.itemCount} 首歌曲，已完成 ${placeholder.doneCount} 首，欢迎一起补充逐词歌词。`
+    );
+    const canonicalPath = `/creator/placeholders/${placeholder.id}`;
+    return {
+      title: `${title} · 歌词制作占位 · AMLL Hub`,
+      description,
+      canonicalPath,
+      type: 'article',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: title,
+          description,
+          url: absoluteUrl(canonicalPath),
+          numberOfItems: placeholder.itemCount,
+          itemListElement: placeholder.items.slice(0, 50).map((item, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: `${item.songName} - ${item.artist}`,
+          })),
+        },
+        breadcrumbJsonLd([{ name: 'AMLL Hub', path: '/' }, { name: title }]),
+      ],
+    };
+  }, [placeholder]);
+  useSeo(seoMeta);
 
   const updateMutation = useMutation({
     mutationFn: (payload: LyricPlaceholderPayload) =>

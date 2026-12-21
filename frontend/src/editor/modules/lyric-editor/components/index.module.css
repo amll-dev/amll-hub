@@ -28,6 +28,9 @@
     border-right: solid 1px var(--gray-a5);
   }
 
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+
   &.dropLeft {
     border-left: solid 3px var(--accent-a11);
   }
@@ -168,10 +171,12 @@
   background-color: var(--gray-a2);
   box-shadow: var(--base-card-surface-box-shadow);
   user-select: none;
+  -webkit-touch-callout: none;
   display: flex;
   position: relative;
   isolation: isolate;
-  touch-action: none;
+  /* 触控下允许列表正常纵向滚动；长按拖动激活后由 touchmove 监听阻止滚动 */
+  touch-action: pan-y;
 
   transition:
     opacity 0.1s ease-in-out,
@@ -198,6 +203,18 @@
       opacity: 1;
     }
   }
+}
+
+/* 触屏没有 hover，编辑模式下让「插入单词」输入框保持可见 */
+@media (hover: none), (pointer: coarse) {
+  .insertWordField {
+    opacity: 1;
+  }
+}
+
+/* 打轴模式下歌词行可横向滚动单词，同时保留列表纵向滚动 */
+.lyricLine.sync {
+  touch-action: pan-x pan-y;
 }
 
 .lyricLine > :not(.playbackActiveOverlay) {

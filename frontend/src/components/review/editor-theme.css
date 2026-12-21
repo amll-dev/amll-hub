@@ -67,3 +67,16 @@ body.editor-body .dark {
   --accent-indicator: #e0303f;
   --accent-track: #4a2127;
 }
+
+/* 触屏适配：避免 iOS 聚焦小字号输入框时自动放大页面，并去掉点击高亮 */
+@media (pointer: coarse) {
+  body.editor-body {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body.editor-body input:not([type='range']):not([type='checkbox']):not([type='radio']),
+  body.editor-body textarea,
+  body.editor-body select {
+    font-size: 16px;
+  }
+}

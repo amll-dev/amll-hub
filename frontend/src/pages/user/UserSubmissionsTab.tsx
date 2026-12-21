@@ -2,12 +2,13 @@ import { useMemo, useState, type RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { motion, type Variants } from 'framer-motion';
-import { Eye, FileText, Github } from 'lucide-react';
+import { Eye, FileText } from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { formatDateTime } from '@/lib/format';
 import { useSentinel } from '@/hooks/useSentinel';
 import { useSearchIpMatch } from '@/hooks/useSearchIpMatch';
+import { useLyricPlayCounts } from '@/hooks/useLyricPlayCounts';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListSkeleton } from '@/components/ui/Skeleton';
@@ -39,7 +40,7 @@ const feedItemVariants = (index: number): Variants => ({
   },
 });
 
-/** 投稿类型筛选（空值 = 全部类型；github 为绑定的 GitHub 账号投稿歌词） */
+/** 投稿类型筛选（空值 = 全部类型；GitHub 歌词已并入全部与歌词投稿，不再单列） */
 const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: '全部' },
   { value: 'lyric', label: '歌词投稿' },
@@ -154,25 +155,19 @@ export function UserSubmissionsTab({
   const [searchParams] = useSearchParams();
   const [type, setType] = useState(() => {
     const initial = searchParams.get('type') ?? '';
-    if (initial === 'github') return 'github';
+    // 旧的 GitHub 专属筛选已移除，链接里的 type=github 回退到全部
     return TYPE_OPTIONS.some((o) => o.value === initial) ? initial : '';
   });
   const [language, setLanguage] = useState('');
   const [sort, setSort] = useState<UserSubmissionSort>('newest');
 
-  const effectiveType = type === 'github' && !githubLogin ? '' : type;
-  const isGithubMode = effectiveType === 'github';
-  // 「全部」包含绑定的 GitHub 账号投稿歌词
-  const includesGithub = !!githubLogin && (isGithubMode || effectiveType === '');
+  const effectiveType = type;
   // 语言筛选只对歌词投稿有意义，其它类型后端也不认这个参数
-  const lyricOnly = effectiveType === 'lyric' && !isGithubMode;
+  const lyricOnly = effectiveType === 'lyric';
   const effectiveLanguage = lyricOnly ? language : '';
-
-  const typeOptions = useMemo(
-    () =>
-      githubLogin ? [...TYPE_OPTIONS, { value: 'github', label: 'GitHub 歌词' }] : TYPE_OPTIONS,
-    [githubLogin]
-  );
+  // GitHub 歌词并入「全部」与「歌词投稿」；选择语言筛选时无语言信息的 GitHub 歌词不参与
+  const includesGithub =
+    !!githubLogin && (effectiveType === '' || (effectiveType === 'lyric' && !effectiveLanguage));
 
   const feedQuery = useInfiniteQuery({
     queryKey: queryKeys.userFeed(name, {
@@ -199,7 +194,6 @@ export function UserSubmissionsTab({
     },
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    enabled: !isGithubMode,
   });
 
   const githubQuery = useInfiniteQuery({
@@ -225,14 +219,6 @@ export function UserSubmissionsTab({
   );
 
   const entries = useMemo<FeedDisplayEntry[]>(() => {
-    if (isGithubMode) {
-      return githubItems.map((hit) => ({
-        kind: 'github',
-        key: `github-${hit.id}`,
-        hit,
-        timestamp: githubEntryTimestamp(hit),
-      }));
-    }
     const feedEntries: FeedDisplayEntry[] = feedItems.map((item) => ({
       kind: 'feed',
       key: `feed-${item.type}-${item.id}`,
@@ -249,53 +235,49 @@ export function UserSubmissionsTab({
     return [...feedEntries, ...githubEntries].sort((a, b) =>
       sort === 'oldest' ? a.timestamp - b.timestamp : b.timestamp - a.timestamp
     );
-  }, [isGithubMode, includesGithub, githubItems, feedItems, sort]);
+  }, [includesGithub, githubItems, feedItems, sort]);
 
   const feedTotal = feedQuery.data?.pages[0]?.total ?? 0;
   const githubTotal = githubQuery.data?.pages[0]?.total ?? 0;
-  const total = isGithubMode ? githubTotal : includesGithub ? feedTotal + githubTotal : feedTotal;
+  const total = includesGithub ? feedTotal + githubTotal : feedTotal;
 
-  const feedActive = !isGithubMode;
-  const githubActive = includesGithub;
-  const isPending = (feedActive && feedQuery.isPending) || (githubActive && githubQuery.isPending);
-  const errorMsg = isGithubMode
-    ? errorText(githubQuery.error)
-    : errorText(feedQuery.error) || (githubActive ? errorText(githubQuery.error) : '');
+  const isPending = feedQuery.isPending || (includesGithub && githubQuery.isPending);
+  const errorMsg =
+    errorText(feedQuery.error) || (includesGithub ? errorText(githubQuery.error) : '');
 
   const artists = useMemo(() => {
-    const names: string[] = [];
-    if (githubActive) {
+    const names = feedItems
+      .filter((item) => item.type === 'lyric' && item.rawLyricFile)
+      .flatMap((item) => item.artists ?? []);
+    if (includesGithub) {
       names.push(...githubItems.flatMap((hit) => hit.artists));
     }
-    if (feedActive) {
-      names.push(
-        ...feedItems
-          .filter((item) => item.type === 'lyric' && item.rawLyricFile)
-          .flatMap((item) => item.artists ?? [])
-      );
-    }
     return names;
-  }, [githubActive, feedActive, githubItems, feedItems]);
+  }, [includesGithub, githubItems, feedItems]);
   const ipMatch = useSearchIpMatch(artists);
 
-  const hasNextPage = isGithubMode
-    ? githubQuery.hasNextPage === true
-    : feedQuery.hasNextPage === true || (githubActive && githubQuery.hasNextPage === true);
-  const fetchingMore = isGithubMode
-    ? githubQuery.isFetchingNextPage
-    : feedQuery.isFetchingNextPage || (githubActive && githubQuery.isFetchingNextPage);
+  const playCountFiles = useMemo(
+    () =>
+      entries.flatMap((entry) => {
+        if (entry.kind === 'github') return [entry.hit.rawLyricFile];
+        return entry.item.type === 'lyric' && entry.item.rawLyricFile
+          ? [entry.item.rawLyricFile]
+          : [];
+      }),
+    [entries]
+  );
+  const playCounts = useLyricPlayCounts(playCountFiles);
+
+  const hasNextPage =
+    feedQuery.hasNextPage === true || (includesGithub && githubQuery.hasNextPage === true);
+  const fetchingMore =
+    feedQuery.isFetchingNextPage || (includesGithub && githubQuery.isFetchingNextPage);
 
   const loadMore = () => {
-    if (isGithubMode) {
-      if (githubQuery.hasNextPage && !githubQuery.isFetchingNextPage) {
-        void githubQuery.fetchNextPage();
-      }
-      return;
-    }
     if (feedQuery.hasNextPage && !feedQuery.isFetchingNextPage) {
       void feedQuery.fetchNextPage();
     }
-    if (githubActive && githubQuery.hasNextPage && !githubQuery.isFetchingNextPage) {
+    if (includesGithub && githubQuery.hasNextPage && !githubQuery.isFetchingNextPage) {
       void githubQuery.fetchNextPage();
     }
   };
@@ -309,7 +291,7 @@ export function UserSubmissionsTab({
 
       {/* 投稿类型：歌词 / 每日推荐 / 搜索IP / 请愿 / 占位 / 插件 */}
       <ChipRow
-        options={typeOptions}
+        options={TYPE_OPTIONS}
         value={effectiveType}
         onChange={(v) => {
           setType(v);
@@ -340,18 +322,14 @@ export function UserSubmissionsTab({
           transition={{ duration: 0.2, ease: 'easeOut' }}
         >
           <EmptyState
-            icon={isGithubMode ? Github : FileText}
-            title={isGithubMode ? '暂无 GitHub 投稿歌词' : isSelf ? '还没有投稿' : '暂无公开投稿'}
+            icon={FileText}
+            title={isSelf ? '还没有投稿' : '暂无公开投稿'}
             description={
-              isGithubMode
-                ? isSelf
-                  ? '绑定 GitHub 账号后，该账号投稿到歌词库的歌词会显示在这里'
-                  : '该用户绑定的 GitHub 账号暂无可展示的歌词'
-                : isSelf
-                  ? '换个筛选条件试试，或去创作中心新建投稿'
-                  : effectiveType
-                    ? '该用户还没有此类公开投稿'
-                    : '该用户还没有已通过审核的投稿'
+              isSelf
+                ? '换个筛选条件试试，或去创作中心新建投稿'
+                : effectiveType
+                  ? '该用户还没有此类公开投稿'
+                  : '该用户还没有已通过审核的投稿'
             }
           />
         </motion.div>
@@ -370,7 +348,10 @@ export function UserSubmissionsTab({
                   <LyricResultCard
                     hit={entry.hit}
                     ipMatch={ipMatch}
-                    leading={isGithubMode ? undefined : <GithubFeedLeading />}
+                    leading={<GithubFeedLeading />}
+                    playCount={
+                      entry.hit.rawLyricFile ? playCounts[entry.hit.rawLyricFile] : undefined
+                    }
                   />
                 </motion.li>
               ) : entry.item.type === 'lyric' && entry.item.rawLyricFile ? (
@@ -385,6 +366,9 @@ export function UserSubmissionsTab({
                     hit={feedItemToHit(entry.item)}
                     ipMatch={ipMatch}
                     leading={<FeedLeading item={entry.item} showStatus={isSelf} />}
+                    playCount={
+                      entry.item.rawLyricFile ? playCounts[entry.item.rawLyricFile] : undefined
+                    }
                   />
                 </motion.li>
               ) : (

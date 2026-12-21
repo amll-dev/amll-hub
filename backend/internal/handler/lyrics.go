@@ -18,12 +18,17 @@ import (
 
 // LyricsHandler 歌词获取 handler
 type LyricsHandler struct {
-	svc   *service.LyricsService
-	nfSvc *service.NotFoundService
+	svc     *service.LyricsService
+	nfSvc   *service.NotFoundService
+	playSvc *service.LyricPlayService
 }
 
-func NewLyricsHandler(svc *service.LyricsService, nfSvc *service.NotFoundService) *LyricsHandler {
-	return &LyricsHandler{svc: svc, nfSvc: nfSvc}
+func NewLyricsHandler(
+	svc *service.LyricsService,
+	nfSvc *service.NotFoundService,
+	playSvc *service.LyricPlayService,
+) *LyricsHandler {
+	return &LyricsHandler{svc: svc, nfSvc: nfSvc, playSvc: playSvc}
 }
 
 // GetLyrics GET /api/v1/lyrics/:folder/:filename
@@ -84,8 +89,11 @@ func (h *LyricsHandler) GetLyrics(c *gin.Context) {
 	}
 	c.Header("Content-Length", strconv.FormatInt(resolved.Size, 10))
 
-	// 3. 返回 TTML
+	// 3. 返回 TTML（HEAD 探测只需状态码与响应头，不读取对象内容）
 	c.Status(http.StatusOK)
+	if c.Request.Method == http.MethodHead {
+		return
+	}
 	if err := h.svc.StreamLyric(ctx, resolved.MinioPath, func(reader io.Reader) error {
 		_, err := io.Copy(c.Writer, reader)
 		return err
@@ -93,6 +101,9 @@ func (h *LyricsHandler) GetLyrics(c *gin.Context) {
 		logrus.WithError(err).Error("stream lyric failed")
 		return
 	}
+
+	// 歌词流式返回成功后：记录播放量
+	recordLyricPlay(c, h.playSvc, resolved.RawLyricFile)
 
 	// 歌词流式返回成功后：异步检查是否在排行榜中，如果在则删除
 	if folder != "raw-lyrics" && h.nfSvc != nil {
@@ -135,6 +146,13 @@ func (h *LyricsHandler) ViewLyric(c *gin.Context) {
 		logrus.WithError(err).Error("view lyric failed")
 		pkg.InternalError(c, "解析歌词失败")
 		return
+	}
+	// 查看歌词同样视为一次获取：记录播放量并回填最新总播放量
+	if h.playSvc != nil {
+		recordLyricPlay(c, h.playSvc, filename)
+		if count, cerr := h.playSvc.CountForFile(ctx, filename); cerr == nil {
+			resp.PlayCount = count
+		}
 	}
 	pkg.OK(c, resp)
 }

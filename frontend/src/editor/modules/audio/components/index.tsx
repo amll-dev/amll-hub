@@ -14,6 +14,7 @@ import { ChevronDown, ChevronUp, Loader2, LocateFixed, Pause, Play, Volume2 } fr
 import { type FC, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
 import { SimpleTooltip } from '@/components/ui/tooltip';
 import { audioEngine } from '$/modules/audio/audio-engine';
@@ -41,6 +42,7 @@ import {
 import { locateActionAtom, lyricLineCountAtom } from '$/states/main.ts';
 import { openTabAtom } from '$/states/sidebar.ts';
 import { useKeyBindingAtom } from '$/utils/keybindings.ts';
+import { isCoarsePointer } from '$/utils/touch.ts';
 import { msToTimestamp } from '@/lib/format';
 
 const AudioPlaybackKeyBinding = memo(() => {
@@ -188,6 +190,53 @@ export const AudioControls: FC = memo(() => {
     audioEngine.musicPlayBackRate = playbackRate;
   }, [playbackRate]);
 
+  const settingsPanel = (
+    <div className="grid grid-cols-[auto_7em_2em] items-baseline gap-2">
+      <span className="whitespace-nowrap">音量</span>
+      <Slider min={0} max={1} step={0.01} value={volume} onValueChange={(v) => setVolume(v)} />
+      <span className="whitespace-nowrap text-xs text-ink-3">{(volume * 100).toFixed()}%</span>
+      <span className="whitespace-nowrap">播放速度</span>
+      <Slider
+        min={0.1}
+        max={2}
+        step={0.05}
+        value={playbackRate}
+        onValueChange={(v) => setPlaybackRate(v)}
+      />
+      <span className="whitespace-nowrap text-xs text-ink-3">{playbackRate.toFixed(2)}x</span>
+      <span className="whitespace-nowrap">BPM</span>
+      <div className="flex items-center">
+        {bpmState.status === 'analyzing' && (
+          <Button variant="secondary" className="h-6 px-2" onClick={() => openTab('bpm')}>
+            <Loader2 className="size-3.5 animate-spin" />
+          </Button>
+        )}
+        {bpmState.status === 'completed' && (
+          <Button variant="secondary" className="h-6 px-2 text-xs" onClick={() => openTab('bpm')}>
+            {currentBpm ?? Math.round(bpmState.result.bpm)}
+          </Button>
+        )}
+        {bpmState.status === 'error' && (
+          <Button variant="destructive" className="h-6 px-2 text-xs" onClick={() => openTab('bpm')}>
+            错误
+          </Button>
+        )}
+        {bpmState.status === 'idle' && (
+          <Button variant="secondary" className="h-6 px-2 text-xs" onClick={() => openTab('bpm')}>
+            -
+          </Button>
+        )}
+      </div>
+      <span />
+    </div>
+  );
+
+  const volumeButton = (
+    <Button variant="secondary" size="icon" className="my-2 size-7 shrink-0" title="音量">
+      <Volume2 className="size-4" />
+    </Button>
+  );
+
   return (
     <div className="mx-2 mb-2 overflow-hidden rounded-lg border border-line bg-card/70 shadow-lg backdrop-blur-md">
       <AudioPlaybackKeyBinding />
@@ -197,75 +246,18 @@ export const AudioControls: FC = memo(() => {
           <AudioSpectrogram />
         </div>
         <div className="flex items-center gap-x-2 px-2">
-          <HoverCard openDelay={200} closeDelay={100}>
-            <HoverCardTrigger asChild>
-              <Button variant="secondary" size="icon" className="my-2 size-7 shrink-0" title="音量">
-                <Volume2 className="size-4" />
-              </Button>
-            </HoverCardTrigger>
-            <HoverCardContent className="w-auto">
-              <div className="grid grid-cols-[auto_7em_2em] items-baseline gap-2">
-                <span className="whitespace-nowrap">音量</span>
-                <Slider
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={volume}
-                  onValueChange={(v) => setVolume(v)}
-                />
-                <span className="whitespace-nowrap text-xs text-ink-3">
-                  {(volume * 100).toFixed()}%
-                </span>
-                <span className="whitespace-nowrap">播放速度</span>
-                <Slider
-                  min={0.1}
-                  max={2}
-                  step={0.05}
-                  value={playbackRate}
-                  onValueChange={(v) => setPlaybackRate(v)}
-                />
-                <span className="whitespace-nowrap text-xs text-ink-3">
-                  {playbackRate.toFixed(2)}x
-                </span>
-                <span className="whitespace-nowrap">BPM</span>
-                <div className="flex items-center">
-                  {bpmState.status === 'analyzing' && (
-                    <Button variant="secondary" className="h-6 px-2" onClick={() => openTab('bpm')}>
-                      <Loader2 className="size-3.5 animate-spin" />
-                    </Button>
-                  )}
-                  {bpmState.status === 'completed' && (
-                    <Button
-                      variant="secondary"
-                      className="h-6 px-2 text-xs"
-                      onClick={() => openTab('bpm')}
-                    >
-                      {currentBpm ?? Math.round(bpmState.result.bpm)}
-                    </Button>
-                  )}
-                  {bpmState.status === 'error' && (
-                    <Button
-                      variant="destructive"
-                      className="h-6 px-2 text-xs"
-                      onClick={() => openTab('bpm')}
-                    >
-                      错误
-                    </Button>
-                  )}
-                  {bpmState.status === 'idle' && (
-                    <Button
-                      variant="secondary"
-                      className="h-6 px-2 text-xs"
-                      onClick={() => openTab('bpm')}
-                    >
-                      -
-                    </Button>
-                  )}
-                </div>
-                <span />
-              </div>
-            </HoverCardContent>
-          </HoverCard>
+          {isCoarsePointer() ? (
+            // 触屏没有 hover，改用点击展开的 Popover
+            <Popover>
+              <PopoverTrigger asChild>{volumeButton}</PopoverTrigger>
+              <PopoverContent className="w-auto">{settingsPanel}</PopoverContent>
+            </Popover>
+          ) : (
+            <HoverCard openDelay={200} closeDelay={100}>
+              <HoverCardTrigger asChild>{volumeButton}</HoverCardTrigger>
+              <HoverCardContent className="w-auto">{settingsPanel}</HoverCardContent>
+            </HoverCard>
+          )}
           <SimpleTooltip label="暂停 / 播放音乐">
             <Button
               variant="secondary"

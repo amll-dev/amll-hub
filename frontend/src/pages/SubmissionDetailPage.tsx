@@ -31,6 +31,7 @@ import { LyricViewer } from '@/components/LyricViewer';
 import { LyricDetailSkeleton } from '@/components/ui/Skeleton';
 import { PageContainer } from '@/components/PageContainer';
 import { useViewers } from '@/hooks/useViewers';
+import { useLyricPlayCounts } from '@/hooks/useLyricPlayCounts';
 import { DetailTopBar } from '@/components/detail/DetailTopBar';
 import {
   buildActivityEntries,
@@ -39,7 +40,15 @@ import {
   mergePlatformIds,
   statusMeta,
 } from '@/components/submission/shared';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatNumber } from '@/lib/format';
+import {
+  absoluteUrl,
+  breadcrumbJsonLd,
+  clampDescription,
+  plainExcerpt,
+  useSeo,
+  type SeoMeta,
+} from '@/lib/seo';
 import { usernameOf } from '@/lib/username';
 import { MetaItem } from '@/components/submission/MetaItem';
 import {
@@ -168,6 +177,53 @@ function SubmissionDetailContent({
   const placeholderLinks = placeholdersQuery.data?.items ?? [];
 
   const detail = detailQuery.data ?? null;
+  const playCounts = useLyricPlayCounts(detail?.fileName ? [detail.fileName] : []);
+  const playCount = detail?.fileName ? playCounts[detail.fileName] : undefined;
+
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    // 审核视角是内部页面，不覆写 SEO
+    if (!detail || isReviewer) return null;
+    const songTitle = detail.title || '未命名投稿';
+    const artist = detail.artist || '未知歌手';
+    const heading = `${songTitle} - ${artist}`;
+    const statusLabel = statusMeta[detail.status]?.label ?? detail.status;
+    const description = clampDescription(
+      detail.notes?.trim()
+        ? `${heading} 歌词投稿：${plainExcerpt(detail.notes, 100)}`
+        : `${heading} 的歌词投稿，包含逐词歌词预览与审核进度（当前状态：${statusLabel}）。`
+    );
+    const canonicalPath = `/creator/gallery/detail?id=${detail.id}`;
+    return {
+      title: `${heading} 歌词投稿 · AMLL Hub`,
+      description,
+      canonicalPath,
+      type: 'article',
+      robots: detail.status === 'rejected' ? 'noindex,follow' : undefined,
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'CreativeWork',
+          name: heading,
+          description,
+          url: absoluteUrl(canonicalPath),
+          dateCreated: detail.createdAt,
+          dateModified: detail.updatedAt,
+          inLanguage: 'zh-CN',
+          author: {
+            '@type': 'Person',
+            name: detail.submitterInfo?.displayName || detail.submitter,
+          },
+        },
+        breadcrumbJsonLd([
+          { name: 'AMLL Hub', path: '/' },
+          { name: '投稿广场', path: '/creator/gallery' },
+          { name: heading },
+        ]),
+      ],
+    };
+  }, [detail, isReviewer]);
+  useSeo(seoMeta);
+
   const isRecruitment = hasRecruitmentTag(detail?.tags);
   const visibleTags = detail?.tags?.filter((tag) => !isRecruitmentTag(tag)) ?? [];
   const submitterName = usernameOf(detail?.submitter);
@@ -667,6 +723,9 @@ function SubmissionDetailContent({
                     value={<UserLink username={detail.submitter}>{detail.submitter}</UserLink>}
                   />
                   <MetaItem label="语言" value={langListText(detail.languages, detail.language)} />
+                  {playCount !== undefined && (
+                    <MetaItem label="歌词播放量" value={`${formatNumber(playCount)} 次`} />
+                  )}
                   <MetaItem label="创建时间" value={formatDateTime(detail.createdAt)} />
                   {detail.fileUpdatedAt && (
                     <MetaItem label="文件更新" value={formatDateTime(detail.fileUpdatedAt)} />

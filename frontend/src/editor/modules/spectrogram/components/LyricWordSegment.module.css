@@ -71,3 +71,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.wordSegment {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}

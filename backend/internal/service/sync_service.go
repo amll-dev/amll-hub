@@ -12,6 +12,7 @@ import (
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
 	"github.com/amll-dev/amll-hub/backend/internal/infrastructure"
+	"github.com/amll-dev/amll-hub/backend/internal/model"
 	"github.com/amll-dev/amll-hub/backend/internal/repository"
 	"github.com/google/uuid"
 	logrus "github.com/sirupsen/logrus"
@@ -73,8 +74,20 @@ type TriggerSyncResult struct {
 
 // TriggerSync 触发同步
 func (s *SyncService) TriggerSync(ctx context.Context, triggeredBy string) (*TriggerSyncResult, error) {
+	return s.triggerSync(ctx, triggeredBy, false)
+}
+
+// TriggerFullSync 触发全量同步：忽略 commit 与本地差异，Worker 全量重建
+func (s *SyncService) TriggerFullSync(ctx context.Context, triggeredBy string) (*TriggerSyncResult, error) {
+	return s.triggerSync(ctx, triggeredBy, true)
+}
+
+func (s *SyncService) triggerSync(ctx context.Context, triggeredBy string, forceFull bool) (*TriggerSyncResult, error) {
 	requestID := uuid.NewString()
 	log := logrus.WithField("request_id", requestID)
+	if forceFull {
+		log = log.WithField("force_full", true)
+	}
 
 	remoteCommit, err := s.fetchRemoteCommit(ctx)
 	if err != nil {
@@ -94,7 +107,7 @@ func (s *SyncService) TriggerSync(ctx context.Context, triggeredBy string) (*Tri
 	rebuildState, _ := s.syncRepo.GetStateValue(ctx, platformMappingsRebuildKey)
 	needsMappingsRebuild := rebuildState != platformMappingsRebuildVersion
 
-	if localCommit != "" && localCommit == remoteCommit && !needsMappingsRebuild {
+	if !forceFull && localCommit != "" && localCommit == remoteCommit && !needsMappingsRebuild {
 		return &TriggerSyncResult{
 			Status:           "up_to_date",
 			Message:          "当前已为最新版本",
@@ -111,12 +124,16 @@ func (s *SyncService) TriggerSync(ctx context.Context, triggeredBy string) (*Tri
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	if running != nil {
-		if err := s.enqueue(ctx, requestID, triggeredBy); err != nil {
+		if err := s.enqueue(ctx, requestID, triggeredBy, forceFull); err != nil {
 			return nil, err
+		}
+		message := "当前有同步任务进行中，已加入队列等待"
+		if forceFull {
+			message = "当前有同步任务进行中，全量同步已加入队列等待"
 		}
 		return &TriggerSyncResult{
 			Status:           "queued",
-			Message:          "当前有同步任务进行中，已加入队列等待",
+			Message:          message,
 			RequestID:        requestID,
 			QueuePosition:    1,
 			CurrentSyncReqID: "",
@@ -124,13 +141,17 @@ func (s *SyncService) TriggerSync(ctx context.Context, triggeredBy string) (*Tri
 		}, nil
 	}
 
-	if err := s.enqueue(ctx, requestID, triggeredBy); err != nil {
+	if err := s.enqueue(ctx, requestID, triggeredBy, forceFull); err != nil {
 		return nil, err
 	}
 
+	message := "同步任务已开始"
+	if forceFull {
+		message = "全量同步任务已开始"
+	}
 	return &TriggerSyncResult{
 		Status:         "syncing",
-		Message:        "同步任务已开始",
+		Message:        message,
 		RequestID:      requestID,
 		PreviousCommit: localCommit,
 		TargetCommit:   remoteCommit,
@@ -138,11 +159,12 @@ func (s *SyncService) TriggerSync(ctx context.Context, triggeredBy string) (*Tri
 	}, nil
 }
 
-func (s *SyncService) enqueue(ctx context.Context, requestID, triggeredBy string) error {
+func (s *SyncService) enqueue(ctx context.Context, requestID, triggeredBy string, forceFull bool) error {
 	body, _ := json.Marshal(map[string]any{
 		"request_id":   requestID,
 		"triggered_by": triggeredBy,
 		"triggered_at": time.Now().UTC().Format(time.RFC3339),
+		"force_full":   forceFull,
 	})
 	if err := s.rabbitMQ.PublishSyncRequest(body, requestID, triggeredBy); err != nil {
 		logrus.WithError(err).Error("publish sync request failed")
@@ -243,4 +265,143 @@ func (s *SyncService) GetStatus(ctx context.Context) (*SyncStatusResult, error) 
 		LastSyncedAt:     lastAt,
 		LastSyncedCommit: lastCommit,
 	}, nil
+}
+
+// SyncProgressResult 同步进度
+type SyncProgressResult struct {
+	Total       int    `json:"total"`
+	Downloaded  int    `json:"downloaded"`
+	Failed      int    `json:"failed"`
+	CurrentFile string `json:"currentFile"`
+	UpdatedAt   string `json:"updatedAt,omitempty"`
+}
+
+// SyncHistoryItem 同步历史条目
+type SyncHistoryItem struct {
+	ID             int64               `json:"id"`
+	Status         string              `json:"status"`
+	PreviousCommit string              `json:"previousCommit"`
+	TargetCommit   string              `json:"targetCommit"`
+	StartedAt      string              `json:"startedAt"`
+	CompletedAt    string              `json:"completedAt,omitempty"`
+	AddedCount     int                 `json:"addedCount"`
+	UpdatedCount   int                 `json:"updatedCount"`
+	DeletedCount   int                 `json:"deletedCount"`
+	ErrorMessage   string              `json:"errorMessage"`
+	TriggeredBy    string              `json:"triggeredBy"`
+	Progress       *SyncProgressResult `json:"progress,omitempty"`
+}
+
+// LexiconStatusResult 审核中心词库状态查询结果
+type LexiconStatusResult struct {
+	Syncing          bool                `json:"syncing"`
+	StartedAt        string              `json:"startedAt,omitempty"`
+	Progress         *SyncProgressResult `json:"progress,omitempty"`
+	LastSyncedAt     string              `json:"lastSyncedAt,omitempty"`
+	LastSyncedCommit string              `json:"lastSyncedCommit,omitempty"`
+	RemoteCommit     string              `json:"remoteCommit,omitempty"`
+	RemoteError      string              `json:"remoteError,omitempty"`
+	UpToDate         bool                `json:"upToDate"`
+	LatestHistory    *SyncHistoryItem    `json:"latestHistory,omitempty"`
+	Histories        []SyncHistoryItem   `json:"histories"`
+}
+
+// reviewHistoryLimit 审核中心展示的最近同步历史条数
+const reviewHistoryLimit = 20
+
+func progressResult(p *model.SyncProgress) *SyncProgressResult {
+	if p == nil {
+		return nil
+	}
+	return &SyncProgressResult{
+		Total:       p.Total,
+		Downloaded:  p.Downloaded,
+		Failed:      p.Failed,
+		CurrentFile: p.CurrentFile,
+		UpdatedAt:   p.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func historyItem(h model.SyncHistory, p *model.SyncProgress) SyncHistoryItem {
+	item := SyncHistoryItem{
+		ID:             h.ID,
+		Status:         h.Status,
+		PreviousCommit: h.PreviousCommit,
+		TargetCommit:   h.TargetCommit,
+		StartedAt:      h.StartedAt.UTC().Format(time.RFC3339),
+		AddedCount:     h.AddedCount,
+		UpdatedCount:   h.UpdatedCount,
+		DeletedCount:   h.DeletedCount,
+		ErrorMessage:   h.ErrorMessage,
+		TriggeredBy:    h.TriggeredBy,
+		Progress:       progressResult(p),
+	}
+	if h.CompletedAt != nil {
+		item.CompletedAt = h.CompletedAt.UTC().Format(time.RFC3339)
+	}
+	return item
+}
+
+// GetReviewStatus 查询词库同步详细状态（含上游最新 commit 与最近同步历史）
+func (s *SyncService) GetReviewStatus(ctx context.Context) (*LexiconStatusResult, error) {
+	running, err := s.syncRepo.GetLatestRunningHistory(ctx)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+
+	lastAt, _ := s.syncRepo.GetLastSyncedAt(ctx)
+	lastCommit, _ := s.syncRepo.GetLastSyncedCommit(ctx)
+
+	result := &LexiconStatusResult{
+		LastSyncedAt:     lastAt,
+		LastSyncedCommit: lastCommit,
+		Histories:        []SyncHistoryItem{},
+	}
+
+	if running != nil {
+		result.Syncing = true
+		result.StartedAt = running.StartedAt.UTC().Format(time.RFC3339)
+		if progress, _ := s.progressRepo.GetProgressByHistoryID(ctx, running.ID); progress != nil {
+			result.Progress = progressResult(progress)
+		}
+	}
+
+	remoteCommit, err := s.fetchRemoteCommit(ctx)
+	if err != nil {
+		result.RemoteError = err.Error()
+	} else {
+		result.RemoteCommit = remoteCommit
+		result.UpToDate = lastCommit != "" && lastCommit == remoteCommit
+	}
+
+	histories, err := s.syncRepo.ListRecentHistory(ctx, reviewHistoryLimit)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(histories))
+	for i := range histories {
+		ids[i] = histories[i].ID
+	}
+	progressByHistory := make(map[int64]*model.SyncProgress, len(histories))
+	if len(ids) > 0 {
+		progresses, err := s.progressRepo.ListByHistoryIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for i := range progresses {
+			p := &progresses[i]
+			if prev, ok := progressByHistory[p.SyncHistoryID]; !ok || p.ID > prev.ID {
+				progressByHistory[p.SyncHistoryID] = p
+			}
+		}
+	}
+
+	for _, h := range histories {
+		result.Histories = append(result.Histories, historyItem(h, progressByHistory[h.ID]))
+	}
+	if len(result.Histories) > 0 {
+		latest := result.Histories[0]
+		result.LatestHistory = &latest
+	}
+	return result, nil
 }

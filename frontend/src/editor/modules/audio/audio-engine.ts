@@ -1,5 +1,6 @@
 import {
   audioEngineStateAtom,
+  audioLoadProgressAtom,
   audioErrorAtom,
   audioPlayingAtom,
   currentDurationAtom,
@@ -334,6 +335,10 @@ class AudioEngineWrapper extends EventTarget {
     }
     this.clearAuditionState();
     globalStore.set(audioEngineStateAtom, 'loading');
+    // 走到这里下载已完成（URL 源）或本来就是本地文件，进入解码阶段：
+    // 百分比不再适用，置 -1 让进度条退回「正在加载音频…」文字态，
+    // 避免停在 100% 让人误以为卡住，也不沿用上一次切源的残留值。
+    globalStore.set(audioLoadProgressAtom, -1);
 
     globalStore.set(loadedAudioAtom, src);
     // forceStop() 会挂起 AudioContext；重新加载音频时恢复，否则 worklet / 频谱起不来
@@ -356,10 +361,17 @@ class AudioEngineWrapper extends EventTarget {
     this._abortCurrent = controller;
     this._inflightUrl = url;
 
+    globalStore.set(audioEngineStateAtom, 'loading');
+    globalStore.set(audioLoadProgressAtom, 0);
+
+    const reportProgress = (percent: number) => {
+      if (token === this._loadToken) globalStore.set(audioLoadProgressAtom, percent);
+    };
+
     const task = (async (): Promise<TTMLMetadata[]> => {
       let blob: Blob;
       try {
-        blob = await this.downloadAudioBlob(url, controller.signal);
+        blob = await this.downloadAudioBlob(url, controller.signal, reportProgress);
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') {
           throw new Error('音频加载已被更新的请求取代', { cause: e });
@@ -393,9 +405,18 @@ class AudioEngineWrapper extends EventTarget {
     })();
 
     this._inflightLoads.set(url, task);
+    let succeeded = false;
     try {
-      return await task;
+      const result = await task;
+      succeeded = true;
+      return result;
     } finally {
+      if (!succeeded && token === this._loadToken) {
+        if (globalStore.get(audioEngineStateAtom) === 'loading') {
+          globalStore.set(audioEngineStateAtom, 'idle');
+        }
+        globalStore.set(audioLoadProgressAtom, 0);
+      }
       // 无论成功失败都摘掉在途登记，允许之后重试同一 URL。
       if (this._inflightLoads.get(url) === task) {
         this._inflightLoads.delete(url);
@@ -408,7 +429,11 @@ class AudioEngineWrapper extends EventTarget {
     }
   }
 
-  private async downloadAudioBlob(url: string, signal: AbortSignal): Promise<Blob> {
+  private async downloadAudioBlob(
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (percent: number) => void
+  ): Promise<Blob> {
     /** 最多尝试轮次（首轮 + 续传）。按实测每次约 4~8MB 被掐断，足够拉完 20MB。 */
     const MAX_ROUNDS = 8;
     /** 每轮中断后的退避 */
@@ -465,6 +490,11 @@ class AudioEngineWrapper extends EventTarget {
           if (value && value.length > 0) {
             chunks.push(value);
             received += value.length;
+            if (total !== null && total > 0) {
+              onProgress?.(Math.min(100, Math.max(0, Math.round((received / total) * 100))));
+            } else {
+              onProgress?.(-1);
+            }
           }
         }
 

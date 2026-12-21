@@ -137,3 +137,10 @@
   opacity: 1;
   background-color: var(--accent-9);
 }
+
+@media (pointer: coarse) {
+  .closeButton {
+    width: 28px;
+    height: 28px;
+  }
+}

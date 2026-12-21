@@ -40,6 +40,7 @@ import {
   SubmissionDetailPage,
   Terms,
   Privacy,
+  TtmlReady,
   UserProfilePage,
   ViewLyricPage,
 } from '@/routes';
@@ -75,6 +76,7 @@ export const router = createBrowserRouter([
     children: [
       { path: '/', element: <Home /> },
       { path: '/ncm', element: <NcmParse /> },
+      { path: '/ttml-ready', element: <TtmlReady /> },
       { path: '/lyrics-search', element: <OnlineLyricSearch /> },
       { path: '/ranking', element: <Ranking /> },
       { path: '/daily', element: <DailyRecommend /> },

@@ -1,4 +1,6 @@
+import { useAtomValue } from 'jotai';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { resolvedThemeAtom } from '@/atoms/theme';
 
 export const DEFAULT_RULER_HEIGHT = 30;
 
@@ -67,6 +69,9 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
   ({ zoom, duration, containerWidth, height = DEFAULT_RULER_HEIGHT, onSeek }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const lastScrollLeft = useRef(0);
+    // 主题切换时 canvas 位图不会自动重画，把主题作为依赖触发重绘，
+    // 让刻度文字 / 线条取到对应主题的 --gray-11 / --gray-9。
+    const resolvedTheme = useAtomValue(resolvedThemeAtom);
 
     const drawRuler = useCallback(
       (scrollLeft: number) => {
@@ -141,22 +146,53 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
 
     useEffect(() => {
       drawRuler(lastScrollLeft.current);
-    }, [drawRuler]);
+      // resolvedTheme 变化会重新执行本 effect，让 canvas 位图按新主题的
+      // --gray-11 / --gray-9 重绘（canvas 不会随 CSS 变量变化自动重画）
+    }, [drawRuler, resolvedTheme]);
 
-    const handleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
+    const getTimeAtClientX = useCallback(
+      (clientX: number) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return null;
 
-      const rect = canvas.getBoundingClientRect();
-      const clickX = event.clientX - rect.left;
-      const scrollLeft = lastScrollLeft.current;
+        const rect = canvas.getBoundingClientRect();
+        const clickX = clientX - rect.left;
+        const scrollLeft = lastScrollLeft.current;
 
-      const timeInSeconds = (scrollLeft + clickX) / zoom;
+        const timeInSeconds = (scrollLeft + clickX) / zoom;
 
-      if (timeInSeconds >= 0 && timeInSeconds <= duration) {
-        onSeek(timeInSeconds);
-      }
+        if (timeInSeconds < 0 || timeInSeconds > duration) return null;
+        return timeInSeconds;
+      },
+      [duration, zoom]
+    );
+
+    const handleScrubMove = useCallback(
+      (event: PointerEvent) => {
+        const time = getTimeAtClientX(event.clientX);
+        if (time !== null) onSeek(time);
+      },
+      [getTimeAtClientX, onSeek]
+    );
+
+    const stopScrub = useCallback(() => {
+      window.removeEventListener('pointermove', handleScrubMove);
+      window.removeEventListener('pointerup', stopScrub);
+      window.removeEventListener('pointercancel', stopScrub);
+    }, [handleScrubMove]);
+
+    const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      const time = getTimeAtClientX(event.clientX);
+      if (time === null) return;
+      onSeek(time);
+      window.addEventListener('pointermove', handleScrubMove);
+      window.addEventListener('pointerup', stopScrub, { once: true });
+      window.addEventListener('pointercancel', stopScrub, { once: true });
     };
+
+    useEffect(() => stopScrub, [stopScrub]);
 
     return (
       <canvas
@@ -164,9 +200,11 @@ export const TimelineRuler = forwardRef<TimelineRulerHandle, TimelineRulerProps>
         style={{
           width: '100%',
           height: `${height}px`,
-          backgroundColor: 'var(--white-3)',
+          // --gray-2 深色下为近黑、浅色下为浅灰，跟随主题；与频谱容器底色一致
+          backgroundColor: 'var(--gray-2)',
+          touchAction: 'none',
         }}
-        onClick={handleClick}
+        onPointerDown={handlePointerDown}
         onContextMenu={(e) => e.preventDefault()}
       />
     );

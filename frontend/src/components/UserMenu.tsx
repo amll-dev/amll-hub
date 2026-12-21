@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
+  BadgeCheck,
   Bell,
   BookOpen,
   LogOut,
@@ -165,6 +166,18 @@ export function UserMenu() {
             >
               <Bell className="h-4 w-4" />
               消息中心
+            </Link>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem asChild>
+            <Link
+              to="/ttml-ready"
+              onClick={nav}
+              onMouseEnter={() => preloadRoute('/ttml-ready')}
+              className="cursor-pointer"
+            >
+              <BadgeCheck className="h-4 w-4" />
+              AMLL TTML Ready
             </Link>
           </DropdownMenuItem>
 

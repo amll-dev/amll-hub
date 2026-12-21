@@ -13,7 +13,7 @@ import { preloadRoute } from '@/routes';
 import { headerLightTextAtom, headerTransparentAtom } from '@/atoms/header';
 
 const baseNavItems = [
-  { to: '/ncm', label: '音乐解析', requireLogin: true },
+  { to: '/ncm', label: '音乐获取', requireLogin: true },
   { to: '/lyrics-search', label: '歌词搜索', requireLogin: false },
   { to: '/ranking', label: '排行榜', requireLogin: false },
   { to: '/daily', label: '每日推荐', requireLogin: false },

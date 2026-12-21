@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -9,6 +9,14 @@ import { queryKeys } from '@/lib/query';
 import { useAuth } from '@/hooks/useAuth';
 import { buttonTap, fadeUp, staggerContainer } from '@/lib/motion';
 import { formatDateTime } from '@/lib/format';
+import {
+  absoluteUrl,
+  breadcrumbJsonLd,
+  clampDescription,
+  plainExcerpt,
+  useSeo,
+  type SeoMeta,
+} from '@/lib/seo';
 import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
@@ -61,6 +69,44 @@ export function RequestDetailPage() {
     queryFn: () => api.getLyricRequest(requestId),
     enabled: Number.isFinite(requestId) && requestId > 0,
   });
+
+  const requestData = detailQuery.data;
+  const seoMeta = useMemo<SeoMeta | null>(() => {
+    if (!requestData) return null;
+    const songTitle = requestData.songName || '未知歌曲';
+    const artist = requestData.artist || '未知歌手';
+    const heading = `${songTitle} - ${artist}`;
+    const description = clampDescription(
+      requestData.note?.trim()
+        ? `${heading} 歌词请愿：${plainExcerpt(requestData.note, 100)}`
+        : `${heading} 的逐词歌词请愿，已有 ${requestData.supportCount} 人支持，查看请愿进度与评论。`
+    );
+    const canonicalPath = `/creator/requests/${requestData.id}`;
+    return {
+      title: `${heading} 歌词请愿 · AMLL Hub`,
+      description,
+      canonicalPath,
+      type: 'article',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'CreativeWork',
+          name: `${heading} 歌词请愿`,
+          description,
+          url: absoluteUrl(canonicalPath),
+          dateCreated: requestData.createdAt,
+          dateModified: requestData.updatedAt,
+          inLanguage: 'zh-CN',
+        },
+        breadcrumbJsonLd([
+          { name: 'AMLL Hub', path: '/' },
+          { name: '歌词请愿', path: '/creator/requests' },
+          { name: heading },
+        ]),
+      ],
+    };
+  }, [requestData]);
+  useSeo(seoMeta);
 
   const supportMutation = useMutation({
     mutationFn: () => api.toggleLyricRequestSupport(requestId),

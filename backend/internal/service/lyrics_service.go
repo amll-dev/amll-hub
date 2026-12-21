@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/amll-dev/amll-hub/backend/internal/config"
@@ -46,6 +47,8 @@ type LyricResult struct {
 	Size int64
 	// ETag 对象 ETag
 	ETag string
+	// RawLyricFile 原始歌词文件名（raw-lyrics 下；缓存命中时由 MinioPath 推导）
+	RawLyricFile string
 }
 
 // ResolveLyric 解析 folder+filename -> MinioPath
@@ -58,10 +61,15 @@ func (s *LyricsService) ResolveLyric(ctx context.Context, folder, filename strin
 			// 同时获取对象 stat 信息
 			objInfo, err := s.minio.StatObject(ctx, s.cfg.MinIO.Bucket, cached, minio.StatObjectOptions{})
 			if err == nil {
+				rawLyricFile := ""
+				if strings.HasPrefix(cached, "raw-lyrics/") {
+					rawLyricFile = strings.TrimPrefix(cached, "raw-lyrics/")
+				}
 				return &LyricResult{
-					MinioPath: cached,
-					Size:      objInfo.Size,
-					ETag:      objInfo.ETag,
+					MinioPath:    cached,
+					Size:         objInfo.Size,
+					ETag:         objInfo.ETag,
+					RawLyricFile: rawLyricFile,
 				}, nil
 			}
 			// 对象可能已被删除，清缓存继续查 PG
@@ -90,9 +98,10 @@ func (s *LyricsService) ResolveLyric(ctx context.Context, folder, filename strin
 	}
 
 	return &LyricResult{
-		MinioPath: song.MinioPath,
-		Size:      objInfo.Size,
-		ETag:      objInfo.ETag,
+		MinioPath:    song.MinioPath,
+		Size:         objInfo.Size,
+		ETag:         objInfo.ETag,
+		RawLyricFile: song.RawLyricFile,
 	}, nil
 }
 

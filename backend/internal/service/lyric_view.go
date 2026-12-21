@@ -38,6 +38,8 @@ type LyricViewLine struct {
 type LyricViewResponse struct {
 	Metadata map[string][]string `json:"metadata"`
 	Lines    []LyricViewLine     `json:"lines"`
+	// PlayCount 歌曲总播放量（仅查看曲库歌词接口回填，解析接口为 0）
+	PlayCount int64 `json:"playCount"`
 }
 
 // toViewResponse 将 amll-ttml 解析结果转为前端友好的响应结构

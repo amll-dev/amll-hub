@@ -1,14 +1,31 @@
 import { useAtom, useAtomValue } from 'jotai';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { currentDurationAtom, loadedAudioAtom } from '$/modules/audio/states';
 import { spectrogramScrollLeftAtom, spectrogramZoomAtom } from '$/modules/spectrogram/states';
 
 const clampZoom = (z: number) => Math.max(50, Math.min(z, 10000));
 
+/** 单指平移判定阈值：水平移动超过该像素才开始平移，否则视为轻点 */
+const PAN_MOVE_THRESHOLD_PX = 6;
+
+type TouchPanGesture = {
+  pointerId: number;
+  startX: number;
+  startScrollLeft: number;
+  moved: boolean;
+};
+
+export interface SpectrogramInteractionOptions {
+  /** 单指轻点（未移动）时触发，用于设置时间字段 / BPM 打拍 */
+  onTap?: (clientX: number, clientY: number) => void;
+}
+
 export function useSpectrogramInteraction(
   scrollContainerRef: React.RefObject<HTMLDivElement | null>,
   containerWidth: number,
-  isReady: boolean
+  isReady: boolean,
+  options?: SpectrogramInteractionOptions
 ) {
   const currentDurationMs = useAtomValue(currentDurationAtom);
   const loadedAudio = useAtomValue(loadedAudioAtom);
@@ -21,6 +38,11 @@ export function useSpectrogramInteraction(
   const animationFrameRef = useRef<number | null>(null);
   const currentScrollLeftRef = useRef(scrollLeft);
   const currentZoomRef = useRef(zoom);
+
+  const onTapRef = useRef(options?.onTap);
+  useLayoutEffect(() => {
+    onTapRef.current = options?.onTap;
+  }, [options?.onTap]);
 
   const cancelAnimation = useCallback(() => {
     if (animationFrameRef.current !== null) {
@@ -62,6 +84,15 @@ export function useSpectrogramInteraction(
       animationFrameRef.current = requestAnimationFrame(animationLoop);
     }
   }, [animationLoop]);
+
+  const clampScrollLeft = useCallback(
+    (value: number, targetZoom: number) => {
+      const durationSec = currentDurationMs / 1000;
+      const maxScrollLeft = Math.max(0, durationSec * targetZoom - containerWidth);
+      return Math.max(0, Math.min(value, maxScrollLeft));
+    },
+    [currentDurationMs, containerWidth]
+  );
 
   const handleWheelScroll = useCallback(
     (event: WheelEvent) => {
@@ -145,10 +176,100 @@ export function useSpectrogramInteraction(
     }
   }, [loadedAudio, setScrollLeft, cancelAnimation]);
 
+  // ---- 触控手势：仅单指拖动平移 + 轻点，不提供触控缩放（桌面端仍可 Ctrl+滚轮缩放） ----
+
+  const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const touchGestureRef = useRef<TouchPanGesture | null>(null);
+
+  const handleTouchPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'mouse') return;
+      if (!currentDurationMs) return;
+
+      const pointers = touchPointersRef.current;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      // 第二指及以后不参与手势，避免干扰第一指的平移
+      if (pointers.size > 1) return;
+
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // 个别环境不支持指针捕获，忽略即可
+      }
+
+      touchGestureRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startScrollLeft: targetScrollLeftRef.current,
+        moved: false,
+      };
+    },
+    [currentDurationMs]
+  );
+
+  const handleTouchPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'mouse') return;
+      const pointers = touchPointersRef.current;
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      const gesture = touchGestureRef.current;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
+
+      const dx = event.clientX - gesture.startX;
+      if (!gesture.moved && Math.abs(dx) <= PAN_MOVE_THRESHOLD_PX) return;
+      gesture.moved = true;
+
+      targetScrollLeftRef.current = clampScrollLeft(
+        gesture.startScrollLeft - dx,
+        targetZoomRef.current
+      );
+      startAnimation();
+    },
+    [clampScrollLeft, startAnimation]
+  );
+
+  const handleTouchPointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+      if (event.pointerType === 'mouse') return;
+      const pointers = touchPointersRef.current;
+      if (!pointers.has(event.pointerId)) return;
+      pointers.delete(event.pointerId);
+
+      const gesture = touchGestureRef.current;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
+
+      const isTap = !cancelled && !gesture.moved && pointers.size === 0;
+      touchGestureRef.current = null;
+      if (isTap) {
+        onTapRef.current?.(event.clientX, event.clientY);
+      }
+    },
+    []
+  );
+
+  const pointerHandlers = {
+    onPointerDown: handleTouchPointerDown,
+    onPointerMove: handleTouchPointerMove,
+    onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => handleTouchPointerEnd(event, false),
+    onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) =>
+      handleTouchPointerEnd(event, true),
+  };
+
+  useEffect(
+    () => () => {
+      touchPointersRef.current.clear();
+      touchGestureRef.current = null;
+    },
+    []
+  );
+
   return {
     zoom,
     scrollLeft,
     isZooming: Math.abs(zoom - targetZoomRef.current) > 0.01,
     targetZoomRef,
+    pointerHandlers,
   };
 }
