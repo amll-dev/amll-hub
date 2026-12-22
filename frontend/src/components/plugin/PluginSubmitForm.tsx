@@ -405,9 +405,7 @@ export function PluginSubmitForm({
             >
               <CloudUpload className="h-8 w-8 text-ink-3" />
               <p className="text-sm text-ink-2">
-                {isPlayerMode
-                  ? '拖拽 .js 到此处，或点击选择'
-                  : '拖拽 ZIP 插件包到此处，或点击选择'}
+                {isPlayerMode ? '拖拽 .js 到此处，或点击选择' : '拖拽 ZIP 插件包到此处，或点击选择'}
               </p>
               <p className="text-xs text-ink-3">
                 {isPlayerMode

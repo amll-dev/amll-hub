@@ -21,6 +21,10 @@ export const DEFAULT_TITLE = 'AMLL Hub — AMLL TTML DB 歌词库';
 
 export const DEFAULT_DESCRIPTION = 'Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词';
 
+/** 品牌别名关键词：旧站 amlldb / AMLL DB 歌词站的搜索流量承接 */
+export const SITE_KEYWORDS =
+  'amlldb,AMLL DB,AMLL TTML DB,AMLL Hub,AMLL TTML 歌词站,Apple Music Like Lyrics,TTML 歌词,逐词歌词,歌词库';
+
 export const DEFAULT_OG_IMAGE = '/logo.png';
 
 export type SeoJsonLd = Record<string, unknown>;
@@ -96,6 +100,7 @@ export function organizationJsonLd(): SeoJsonLd {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: SITE_NAME,
+    alternateName: ['amlldb', 'AMLL DB', 'AMLL TTML 歌词站'],
     url: `${SITE_URL}/`,
     logo: absoluteUrl(DEFAULT_OG_IMAGE),
     sameAs: ['https://github.com/amll-dev/amll-hub'],
@@ -107,7 +112,7 @@ export function websiteJsonLd(): SeoJsonLd {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: SITE_NAME,
-    alternateName: 'AMLL TTML 歌词库',
+    alternateName: ['AMLL TTML 歌词库', 'amlldb', 'AMLL DB', 'AMLL TTML 歌词站'],
     url: `${SITE_URL}/`,
     description: DEFAULT_DESCRIPTION,
     inLanguage: 'zh-CN',
@@ -387,6 +392,7 @@ export function applySeo(meta: SeoMeta, currentPath: string): void {
 
   document.title = title;
   setMetaTag('name', 'description', description);
+  setMetaTag('name', 'keywords', SITE_KEYWORDS);
   setMetaTag('name', 'robots', robots);
   setCanonical(canonical);
 

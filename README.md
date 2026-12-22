@@ -117,7 +117,7 @@ curl -fsS -X POST https://<你的后端域名>/api/v1/sync \
 
 1. 构建前端：`cd frontend && pnpm install && pnpm build`（会自动读取 `.env.production` 里的主域与 API 地址），把 `frontend/dist/` 内容放到 `/opt/1panel/www/sites/beta.amllhub/index`。
 2. 后端 `.env` 增加/修改 `SITE_URL=https://amllhub.bikonoo.com`、`SEO_STATIC_DIR=/opt/1panel/www/sites/beta.amllhub/index`、`CORS_ALLOWED_ORIGINS=https://amllhub.bikonoo.com,https://hub.amll.dev`，重启 Go 进程；启动日志会打印 `seo: page injection enabled, site=..., static_dir=...`，若读不到 `index.html` 会告警。
-3. 1Panel 前端站点配置（两个域名如分属两个站点，则两个站点配置都加这套 location，root 都指向 `beta.amllhub/index`）：按 [`deploy/nginx-seo.conf.example`](deploy/nginx-seo.conf.example) 替换原来的 `location /` 为反代 `http://127.0.0.1:8080`，保留 `/assets/`、`/wasm/`、图片字体等静态资源由 Nginx 本地返回；`/sitemap.xml`、`/robots.txt` 也反代给 Go。API 站点配置不动，仍反代到同一个 Go 进程。
+3. 1Panel 前端站点配置（两个域名如分属两个站点，则两个站点配置都加这套 location，root 都指向 `beta.amllhub/index`）：按 [`deploy/nginx-seo.conf.example`](deploy/nginx-seo.conf.example) 替换原来的 `location /` 为反代 `http://127.0.0.1:8325`，保留 `/assets/`、`/wasm/`、图片字体等静态资源由 Nginx 本地返回；`/sitemap.xml`、`/robots.txt` 也反代给 Go。API 站点配置不动，仍反代到同一个 Go 进程。
 4. 验证：
 
 ```bash
