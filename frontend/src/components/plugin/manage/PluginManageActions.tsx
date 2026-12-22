@@ -60,7 +60,7 @@ export function PluginManageActions({
           <AlertDialogHeader>
             <AlertDialogTitle>确认下架该插件？</AlertDialogTitle>
             <AlertDialogDescription>
-              下架后所有已上架版本会从插件广场移除，之后仍可重新投稿新版本。
+              下架后所有已上架版本会从插件商店移除，之后仍可重新投稿新版本。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

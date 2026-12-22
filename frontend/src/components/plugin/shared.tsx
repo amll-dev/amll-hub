@@ -15,10 +15,16 @@ import { Badge } from '@/components/ui/badge';
 const channelLabels: Record<PluginChannel, string> = {
   'trusted-js': '功能插件',
   theme: '主题包',
+  'amll-player': 'Player 插件',
 };
 
 export function channelLabel(channel: PluginChannel): string {
   return channelLabels[channel] ?? channel;
+}
+
+/** 插件包下载文件后缀 */
+export function pluginArtifactExtension(channel: PluginChannel): 'zip' | 'js' {
+  return channel === 'amll-player' ? 'js' : 'zip';
 }
 
 export function PluginChannelBadge({ channel }: { channel: PluginChannel }) {

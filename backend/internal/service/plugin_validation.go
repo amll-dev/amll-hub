@@ -21,6 +21,8 @@ type PluginIssue struct {
 const (
 	PluginKindTrustedJS = "trusted-js"
 	PluginKindTheme     = "theme"
+	// PluginKindAMLLPlayer AMLL Player 单文件 .js 扩展
+	PluginKindAMLLPlayer = "amll-player"
 )
 
 // PluginValidationResult 插件包校验结果
@@ -33,8 +35,10 @@ type PluginValidationResult struct {
 	Entry string `json:"entry"`
 	// ResourceEntries 包内声明的资源文件（resources/<entry>）
 	ResourceEntries []string `json:"resourceEntries"`
-	// Icon 从 manifest.icon 解码出的 PNG 字节，不参与接口序列化
+	// Icon 从 manifest.icon / AMLL Player 元数据 icon 解码出的图片字节，不参与接口序列化
 	Icon []byte `json:"-"`
+	// IconMime 解码出的图标 MIME 类型（PNG / JPEG / WebP）
+	IconMime string `json:"-"`
 	// IconDetected 是否在包内检测到合法图标
 	IconDetected bool `json:"iconDetected"`
 }
@@ -94,9 +98,9 @@ func (v *PluginValidator) Validate(data []byte) *PluginValidationResult {
 	case "zip":
 		return v.validateZipReader(bytes.NewReader(data), int64(len(data)))
 	case "json":
-		return pluginFailMsg("只接受 ZIP 插件包，不支持 JSON 容器")
+		return pluginFailMsg("只接受 ZIP 插件包或 AMLL Player 单文件 .js 扩展，不支持 JSON 容器")
 	default:
-		return pluginFailMsg("无法识别的插件包格式（需要 ZIP）")
+		return v.validateAMLLPlayerScript(data)
 	}
 }
 
@@ -124,9 +128,20 @@ func (v *PluginValidator) ValidateFile(path string) (*PluginValidationResult, in
 	case "zip":
 		return v.validateZipReader(f, info.Size()), info.Size(), nil
 	case "json":
-		return pluginFailMsg("只接受 ZIP 插件包，不支持 JSON 容器"), info.Size(), nil
+		return pluginFailMsg("只接受 ZIP 插件包或 AMLL Player 单文件 .js 扩展，不支持 JSON 容器"), info.Size(), nil
 	default:
-		return pluginFailMsg("无法识别的插件包格式"), info.Size(), nil
+		// 非 ZIP / JSON 的文本按 AMLL Player 单文件扩展校验；回卷后按容器上限读取
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, 0, err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, v.limits.MaxContainerBytes+1))
+		if err != nil {
+			return nil, 0, err
+		}
+		if int64(len(data)) > v.limits.MaxContainerBytes {
+			return pluginFailMsg("插件包超过大小限制"), info.Size(), nil
+		}
+		return v.validateAMLLPlayerScript(data), info.Size(), nil
 	}
 }
 

@@ -93,12 +93,10 @@ export function CreatorHome({
   onOpenSubmission,
   onGoSubmitTab,
   onGoView,
-  onGoPlugins,
 }: {
   onOpenSubmission: (id: number) => void;
   onGoSubmitTab: (tab: SubmitTab) => void;
   onGoView: (view: 'lyrics' | 'my-requests' | 'search-ip') => void;
-  onGoPlugins: () => void;
 }) {
   const [days, setDays] = useState<number>(30);
 
@@ -332,7 +330,7 @@ export function CreatorHome({
               {[
                 { label: '歌词请愿', icon: ScrollText, open: () => onGoView('my-requests') },
                 { label: '搜索 IP 显示', icon: Search, open: () => onGoView('search-ip') },
-                { label: '插件投稿', icon: Package, open: onGoPlugins },
+                { label: '插件投稿', icon: Package, open: () => onGoSubmitTab('plugins') },
               ].map((entry) => (
                 <li key={entry.label}>
                   <button

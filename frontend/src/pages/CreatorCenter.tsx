@@ -19,6 +19,7 @@ import {
   Home,
   ListMusic,
   Package,
+  Puzzle,
   ScrollText,
   Search,
   Upload,
@@ -95,7 +96,7 @@ const submitMenuOptions: { key: SubmitTab; label: string; icon: typeof FileText 
   { key: 'search-ip', label: '搜索IP显示投稿', icon: Search },
   { key: 'requests', label: '歌词请愿', icon: ScrollText },
   { key: 'placeholders', label: '歌词占位', icon: ListMusic },
-  { key: 'plugins', label: '插件投稿', icon: Package },
+  { key: 'plugins', label: '插件投稿', icon: Puzzle },
 ];
 
 // 歌词管理下的状态筛选
@@ -473,17 +474,13 @@ export function CreatorCenter() {
   // 支持 ?tab=lyrics|daily|search-ip|requests|placeholders|plugins 直达对应投稿表单
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab === 'plugins') {
-      setSubmitTab('plugins');
-      setView('submit');
-      return;
-    }
     if (
       tab === 'lyrics' ||
       tab === 'daily' ||
       tab === 'search-ip' ||
       tab === 'requests' ||
-      tab === 'placeholders'
+      tab === 'placeholders' ||
+      tab === 'plugins'
     ) {
       setSubmitTab(tab);
       setView('submit');
@@ -860,7 +857,6 @@ export function CreatorCenter() {
                     setView('submit');
                   }}
                   onGoView={(next) => goView(next)}
-                  onGoPlugins={goPlugins}
                 />
               </motion.div>
             )}
@@ -1067,13 +1063,13 @@ export function CreatorCenter() {
                 className="col-start-1 row-start-1 min-w-0 self-start rounded-lg border border-line bg-card p-6 pb-[100px]"
               >
                 {/* Tab 栏 */}
-                <div className="flex border-b border-line">
+                <div className="flex overflow-x-auto border-b border-line">
                   {submitTabs.map((t) => (
                     <button
                       key={t.key}
                       type="button"
                       onClick={() => setSubmitTab(t.key)}
-                      className={`relative px-4 py-3 text-sm font-medium transition-colors ${
+                      className={`relative shrink-0 px-4 py-3 text-sm font-medium transition-colors ${
                         submitTab === t.key ? 'text-primary' : 'text-ink-2 hover:text-foreground'
                       }`}
                     >
@@ -1114,14 +1110,6 @@ export function CreatorCenter() {
                         />
                       )}
                       {submitTab === 'search-ip' && <SearchIpForm />}
-                      {submitTab === 'plugins' && (
-                        <PluginSubmitForm
-                          onSuccess={() => {
-                            navigate('/creator/plugins');
-                            setView('plugins');
-                          }}
-                        />
-                      )}
                       {submitTab === 'requests' && (
                         <RequestSubmitPanel
                           onSuccess={({ id, merged }) => {
@@ -1138,6 +1126,12 @@ export function CreatorCenter() {
                           onSuccess={({ id }) => {
                             navigate(`/creator/placeholders/${id}`);
                           }}
+                        />
+                      )}
+                      {submitTab === 'plugins' && (
+                        <PluginSubmitForm
+                          showTypeSelector
+                          onSuccess={() => navigate('/creator/plugins')}
                         />
                       )}
                     </motion.div>

@@ -140,9 +140,9 @@ const STATIC_ROUTES: Record<string, RouteSeo> = {
       'AMLL Hub 每日推荐：由社区投稿分享歌曲与推荐语，支持播放、点赞，并可按日期回看往期推荐',
   },
   '/plugins': {
-    title: 'AMLL TTML Tool 插件广场 - 功能插件与主题包 · AMLL Hub',
+    title: '插件商店 - Tool 插件、主题包与 Player 扩展 · AMLL Hub',
     description:
-      'AMLL TTML Tool 插件广场：浏览、下载适用于 AMLL TTML Tool 的功能插件与编辑器主题包，查看版本记录、评分、下载量与使用说明',
+      'AMLL Hub 插件商店：切换浏览、下载适用于 AMLL TTML Tool 的功能插件与主题包，以及适用于 AMLL Player 的 .js 扩展程序；查看版本记录、评分、下载量与使用说明',
   },
   '/docs': {
     title: '文档 - 歌词库格式规范、投稿审核与 API 接入 · AMLL Hub',
@@ -300,7 +300,7 @@ export function resolveRouteMeta(pathname: string): SeoMeta {
   if (/^\/plugins\/[^/]+$/.test(normalized)) {
     return {
       title: '插件详情 · AMLL Hub',
-      description: '查看 AMLL TTML Tool 插件的版本记录、功能介绍、评分与下载量。',
+      description: '查看 AMLL 插件（Tool 插件与 Player 插件）的版本记录、功能介绍、评分与下载量。',
       robots: INDEX,
     };
   }

@@ -74,6 +74,16 @@ func TestPickCatalogEntries_DefaultsPlatforms(t *testing.T) {
 	}
 }
 
+func TestPickCatalogEntries_AMLLPlayerArtifactExtension(t *testing.T) {
+	rows := []repository.PluginCatalogRow{
+		{PluginKey: "net.stevexmh.demo", Version: "1.0.0", Channel: "amll-player", SHA256: "ee"},
+	}
+	entries := pickCatalogEntries(rows)
+	if len(entries) != 1 || entries[0].Entry != "artifacts/ee.js" || entries[0].Channel != "amll-player" {
+		t.Fatalf("entries = %+v", entries)
+	}
+}
+
 func TestCatalogDocumentShape(t *testing.T) {
 	doc := PluginCatalogDocument{CatalogVersion: 0, Plugins: []PluginCatalogEntry{{
 		ID:            "com.example.a",

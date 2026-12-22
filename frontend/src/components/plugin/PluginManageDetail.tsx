@@ -188,6 +188,7 @@ export function PluginManageDetail({
           <PluginManageUpdatePanel
             open={showSubmit}
             plugin={plugin}
+            channel={latest?.channel}
             onClose={() => setShowSubmit(false)}
             onChanged={invalidateAll}
           />

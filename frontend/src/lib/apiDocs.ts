@@ -730,8 +730,9 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
       {
         name: 'channel',
         in: 'query',
-        placeholder: 'trusted-js',
-        description: '渠道：trusted-js / theme',
+        placeholder: 'trusted-js,theme',
+        description:
+          '渠道（单个或英文逗号分隔多个，留空返回全部）：trusted-js 功能插件 / theme 主题包 / amll-player AMLL Player 插件。Tool 商店传 trusted-js,theme，Player 商店传 amll-player',
       },
       {
         name: 'sort',

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -7,6 +7,8 @@ import {
   CloudUpload,
   FileArchive,
   Loader2,
+  Package,
+  Puzzle,
   Upload,
   X,
 } from 'lucide-react';
@@ -14,11 +16,13 @@ import { api, ApiError } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
 import { buttonTap, fadeUp, staggerContainer } from '@/lib/motion';
 import { useFormDraft } from '@/hooks/useFormDraft';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TagInput } from '@/components/ui/tag-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { channelLabel } from '@/components/plugin/shared';
 import type { PluginChannel, PluginIssue } from '@/lib/types';
 
 const MAX_ARTIFACT_BYTES = 48 * 1024 * 1024;
@@ -57,16 +61,54 @@ export interface ExistingPluginInfo {
   tags: string[];
 }
 
-/** 创作中心内的插件投稿表单 */
+/** 投稿页类型 */
+export type PluginSubmitMode = 'tool' | 'player';
+
+const submitTypeOptions: {
+  value: PluginSubmitMode;
+  label: string;
+  icon: typeof Package;
+}[] = [
+  {
+    value: 'tool',
+    label: 'Tool 插件',
+    icon: Package,
+  },
+  {
+    value: 'player',
+    label: 'AMLL Player 插件',
+    icon: Puzzle,
+  },
+];
+
+/** 插件投稿表单 */
 export function PluginSubmitForm({
   onSuccess,
   existingPlugin,
+  mode = 'tool',
+  showTypeSelector = false,
 }: {
   onSuccess: () => void;
   /** 传入后为「更新插件」模式：展示信息回填原有资料，可修改后随新版本一起提交 */
   existingPlugin?: ExistingPluginInfo;
+  mode?: PluginSubmitMode;
+  /** 独立投稿时展示插件类型选择（Tool / AMLL Player）；更新已有插件时按原通道固定 */
+  showTypeSelector?: boolean;
 }) {
   const versionOnly = Boolean(existingPlugin);
+  const requiresTypeSelection = showTypeSelector && !versionOnly;
+  const [selectedMode, setSelectedMode] = useState<PluginSubmitMode | null>(
+    requiresTypeSelection ? null : mode
+  );
+  useEffect(() => {
+    if (versionOnly) setSelectedMode(mode);
+  }, [versionOnly, mode]);
+  const activeMode = versionOnly ? mode : selectedMode;
+  const isPlayerMode = activeMode === 'player';
+  const isKindAllowed = (channel: PluginChannel | '') => {
+    if (!channel || !activeMode) return false;
+    return isPlayerMode ? channel === 'amll-player' : channel !== 'amll-player';
+  };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { restored: draft, set: setDraft, clearDraft } = useFormDraft<DraftState>('plugin-submit');
 
@@ -145,6 +187,16 @@ export function PluginSubmitForm({
       setKind(result.kind);
       setIconDetected(Boolean(result.iconDetected));
       setIconPreview(result.iconPreview ?? '');
+      if (result.ok && !isKindAllowed(result.kind)) {
+        setValidatedSha('');
+        const detectedLabel = result.kind ? channelLabel(result.kind) : '未知类型';
+        const requiredLabel = isPlayerMode ? 'AMLL Player 插件' : 'Tool 插件';
+        setSubmitMsg({
+          type: 'error',
+          text: `这是 ${detectedLabel}，请将投稿类型切换为「${requiredLabel}」后重新选择文件`,
+        });
+        return;
+      }
       setValidatedSha(result.ok && result.sha256 ? result.sha256 : '');
       if (result.ok) {
         setSubmitMsg({
@@ -239,10 +291,31 @@ export function PluginSubmitForm({
     validateMutation.reset();
   };
 
+  // 切换投稿类型后清空已选包与校验结果，避免沿用另一类型的文件
+  const switchMode = (next: PluginSubmitMode) => {
+    if (next === selectedMode) return;
+    setSelectedMode(next);
+    setFile(null);
+    setIssues([]);
+    setManifest(null);
+    setKind('');
+    setIconDetected(false);
+    setIconPreview('');
+    setValidatedSha('');
+    setSubmitMsg(null);
+    validateMutation.reset();
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   const busy = validateMutation.isPending || submitMutation.isPending;
-  const formReady = Boolean(file && validateMutation.data?.ok) && !validateMutation.isPending;
+  const formReady =
+    Boolean(file && validateMutation.data?.ok && isKindAllowed(validateMutation.data.kind ?? '')) &&
+    !validateMutation.isPending;
   const canSubmit = formReady && !busy;
   const canValidate = Boolean(file) && !busy;
+  const fileAccept = isPlayerMode
+    ? '.js,text/javascript,application/javascript'
+    : '.zip,application/zip';
 
   const manifestText = (key: string) => {
     const value = manifest?.[key];
@@ -256,138 +329,198 @@ export function PluginSubmitForm({
       animate="show"
       className="min-w-0 space-y-5"
     >
-      {/* 插件包 */}
-      <motion.div variants={fadeUp}>
-        <label className="mb-1.5 block text-sm font-medium text-ink-2">插件包 (ZIP)</label>
-
-        {!file && (
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              pickFile(e.dataTransfer.files?.[0]);
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed py-12 transition-colors ${
-              dragging
-                ? 'border-primary bg-primary-soft'
-                : 'border-line bg-surface-2 hover:border-primary/50'
-            }`}
-          >
-            <CloudUpload className="h-8 w-8 text-ink-3" />
-            <p className="text-sm text-ink-2">拖拽 ZIP 文件到此处，或点击选择</p>
-            <p className="text-xs text-ink-3">
-              id / name / version / channel 从包内 manifest 读取，上限{' '}
-              {formatBytes(MAX_ARTIFACT_BYTES)}
-            </p>
-          </div>
-        )}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".zip,application/zip"
-          className="hidden"
-          onChange={(e) => pickFile(e.target.files?.[0])}
-        />
-
-        {file && (
-          <div className="rounded-md border border-line bg-surface-2 p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex min-w-0 items-center gap-2">
-                <FileArchive className="h-4 w-4 shrink-0 text-primary" />
-                <span className="truncate text-sm text-foreground">{file.name}</span>
-                <span className="shrink-0 text-xs text-ink-3">{formatBytes(file.size)}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setFile(null);
-                  setIssues([]);
-                  setManifest(null);
-                  setKind('');
-                  setIconDetected(false);
-                  setSubmitMsg(null);
-                }}
-                className="shrink-0 rounded p-1 text-ink-3 hover:bg-surface-2 hover:text-foreground"
-                aria-label="移除文件"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {manifest && kind && (
-              <>
-                <p className="mt-3 flex items-center gap-1.5 text-sm text-primary">
-                  <CheckCircle2 className="h-4 w-4" />
-                  已识别为 {kind === 'theme' ? '主题包' : '功能插件'}
-                </p>
-                <div className="mt-2 grid gap-x-6 gap-y-1.5 border-t border-line pt-3 text-sm sm:grid-cols-2">
-                  <p>
-                    <span className="text-ink-3">插件 ID：</span>
-                    <span className="break-all font-mono">{manifestText('id') || '—'}</span>
-                  </p>
-                  <p>
-                    <span className="text-ink-3">名称：</span>
-                    <span className="text-foreground">{manifestText('name') || '—'}</span>
-                  </p>
-                  <p>
-                    <span className="text-ink-3">版本：</span>
-                    <span className="font-mono">
-                      {manifestText('version') ? `v${manifestText('version')}` : '—'}
-                    </span>
-                  </p>
-                  <p>
-                    <span className="text-ink-3">Channel：</span>
-                    <span className="font-mono">{manifestText('channel') || kind || '—'}</span>
-                  </p>
-                </div>
-                {iconDetected && (
-                  <div className="mt-2 flex items-center gap-3 border-t border-line pt-3">
-                    {iconPreview && (
-                      <img
-                        src={iconPreview}
-                        alt="插件图标"
-                        width={48}
-                        height={48}
-                        className="h-12 w-12 shrink-0 rounded-md border border-line object-cover"
-                      />
+      {/* 插件类型 */}
+      {showTypeSelector && !existingPlugin && (
+        <motion.div variants={fadeUp}>
+          <label className="mb-1.5 block text-sm font-medium text-ink-2">插件类型</label>
+          <div role="radiogroup" aria-label="插件类型" className="grid gap-3 sm:grid-cols-2">
+            {submitTypeOptions.map((option) => {
+              const active = selectedMode === option.value;
+              const Icon = option.icon;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => switchMode(option.value)}
+                  className={cn(
+                    'flex items-center gap-3 rounded-md border p-3 text-left transition-colors',
+                    active
+                      ? 'border-primary bg-primary-soft'
+                      : 'border-line bg-surface-2 hover:border-primary/50'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border',
+                      active
+                        ? 'border-primary/40 bg-card text-primary'
+                        : 'border-line bg-card text-ink-3'
                     )}
-                    <p className="text-sm text-ink-2">已检测到包内图标，将作为插件图标。</p>
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+                      {option.label}
+                      {active && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {!activeMode && (
+            <p className="mt-2 text-xs text-ink-3">请先选择插件类型，再上传对应的插件包。</p>
+          )}
+        </motion.div>
+      )}
+
+      {/* 插件包：显式选择类型后才展示上传区域 */}
+      {activeMode && (
+        <motion.div variants={fadeUp}>
+          <label className="mb-1.5 block text-sm font-medium text-ink-2">
+            {isPlayerMode ? '插件包 (js)' : '插件包 (ZIP)'}
+          </label>
+
+          {!file && (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                pickFile(e.dataTransfer.files?.[0]);
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed py-12 transition-colors ${
+                dragging
+                  ? 'border-primary bg-primary-soft'
+                  : 'border-line bg-surface-2 hover:border-primary/50'
+              }`}
+            >
+              <CloudUpload className="h-8 w-8 text-ink-3" />
+              <p className="text-sm text-ink-2">
+                {isPlayerMode
+                  ? '拖拽 .js 到此处，或点击选择'
+                  : '拖拽 ZIP 插件包到此处，或点击选择'}
+              </p>
+              <p className="text-xs text-ink-3">
+                {isPlayerMode
+                  ? '读取文件头 // @id / @version / @icon 元数据，上限'
+                  : 'id / name / version / channel 从包内 manifest 读取，上限'}{' '}
+                {formatBytes(MAX_ARTIFACT_BYTES)}
+              </p>
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={fileAccept}
+            className="hidden"
+            onChange={(e) => pickFile(e.target.files?.[0])}
+          />
+
+          {file && (
+            <div className="rounded-md border border-line bg-surface-2 p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileArchive className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="truncate text-sm text-foreground">{file.name}</span>
+                  <span className="shrink-0 text-xs text-ink-3">{formatBytes(file.size)}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFile(null);
+                    setIssues([]);
+                    setManifest(null);
+                    setKind('');
+                    setIconDetected(false);
+                    setSubmitMsg(null);
+                  }}
+                  className="shrink-0 rounded p-1 text-ink-3 hover:bg-surface-2 hover:text-foreground"
+                  aria-label="移除文件"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {manifest && kind && (
+                <>
+                  <p className="mt-3 flex items-center gap-1.5 text-sm text-primary">
+                    <CheckCircle2 className="h-4 w-4" />
+                    已识别为 {channelLabel(kind)}
+                  </p>
+                  <div className="mt-2 grid gap-x-6 gap-y-1.5 border-t border-line pt-3 text-sm sm:grid-cols-2">
+                    <p>
+                      <span className="text-ink-3">插件 ID：</span>
+                      <span className="break-all font-mono">{manifestText('id') || '—'}</span>
+                    </p>
+                    <p>
+                      <span className="text-ink-3">名称：</span>
+                      <span className="text-foreground">{manifestText('name') || '—'}</span>
+                    </p>
+                    <p>
+                      <span className="text-ink-3">版本：</span>
+                      <span className="font-mono">
+                        {manifestText('version') ? `v${manifestText('version')}` : '—'}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-ink-3">Channel：</span>
+                      <span className="font-mono">{manifestText('channel') || kind || '—'}</span>
+                    </p>
+                  </div>
+                  {iconDetected && (
+                    <div className="mt-2 flex items-center gap-3 border-t border-line pt-3">
+                      {iconPreview && (
+                        <img
+                          src={iconPreview}
+                          alt="插件图标"
+                          width={48}
+                          height={48}
+                          className="h-12 w-12 shrink-0 rounded-md border border-line object-cover"
+                        />
+                      )}
+                      <p className="text-sm text-ink-2">已检测到包内图标，将作为插件图标。</p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {validateMutation.isPending && (
+                <p className="mt-3 flex items-center gap-1.5 text-sm text-ink-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  正在校验插件包…
+                </p>
+              )}
+
+              {!validateMutation.isPending &&
+                validateMutation.data &&
+                !validateMutation.data.ok && (
+                  <div className="mt-3 flex items-center gap-2">
+                    <span className="text-sm text-error">校验未通过，请参考下方问题</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!canValidate}
+                      onClick={() => validateMutation.mutate(file)}
+                    >
+                      重新校验
+                    </Button>
                   </div>
                 )}
-              </>
-            )}
-
-            {validateMutation.isPending && (
-              <p className="mt-3 flex items-center gap-1.5 text-sm text-ink-2">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                正在校验插件包…
-              </p>
-            )}
-
-            {!validateMutation.isPending && validateMutation.data && !validateMutation.data.ok && (
-              <div className="mt-3 flex items-center gap-2">
-                <span className="text-sm text-error">校验未通过，请参考下方问题</span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!canValidate}
-                  onClick={() => validateMutation.mutate(file)}
-                >
-                  重新校验
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-      </motion.div>
+            </div>
+          )}
+        </motion.div>
+      )}
 
       {(formReady || versionOnly) && (
         <>

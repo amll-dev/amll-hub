@@ -2607,19 +2607,31 @@ $api_doc_5$,
 
 ## 插件商店
 
+插件商店按通道分为两类插件：
+
+- **Tool 插件**（`trusted-js` 功能插件、`theme` 主题包）：ZIP 插件包，根目录包含 `manifest.json`，适用于 AMLL TTML Tool。
+- **AMLL Player 插件**（`amll-player`）：单文件 `.js` 扩展，文件头用 `// @key value` 注释声明元数据，适用于 AMLL Player。
+
+`version.channel` 为上述通道值；`amll-player` 版本的 `apiVersion` 固定为 `2`，artifact 后缀为 `.js`。
+
 ### 插件公开接口
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/v1/store/catalog.json` | 插件目录 JSON；支持 `If-None-Match`（ETag）返回 `304`，`Cache-Control: no-cache` |
-| `GET /api/v1/store/plugins` | 插件列表：`page`、`page_size`（默认 20，仓库层钳制）、`q`、`channel`（`trusted-js` / `theme`）、`sort`（`recent` 默认 / `downloads` / `name`） |
+| `GET /api/v1/store/catalog.json` | 插件目录 JSON（active 插件中已通过审核且已上架的 semver 最高版本）；支持 `If-None-Match`（ETag）返回 `304`，`Cache-Control: no-cache`；`entry` 按通道为 `artifacts/<sha256>.zip` 或 `artifacts/<sha256>.js` |
+| `GET /api/v1/store/plugins` | 插件列表：`page`、`page_size`（默认 20，仓库层钳制）、`q`、`channel`（`trusted-js` / `theme` / `amll-player`，多个可用英文逗号分隔，如 `trusted-js,theme`；留空返回全部）、`sort`（`recent` 默认 / `downloads` / `name`） |
 | `GET /api/v1/store/plugins/:key` | 插件详情（`OptionalAuth`，登录后返回 `myScore`） |
 | `GET /api/v1/store/plugins/:key/icon` | 插件图标 |
 | `GET /api/v1/store/plugins/:key/comments` | 评论列表（`page` / `page_size`），返回 `{ items, total, page, pageSize }` |
 | `POST /api/v1/store/plugins/:key/comments` | 发表评论（登录）；body `{ content }` |
 | `POST /api/v1/store/plugins/:key/ratings` | 评分（登录）；body `{ score }`（1–5 整数），返回 `{ rating, myScore }` |
 | `GET /api/v1/store/stats` | 商店统计 |
-| `GET /api/v1/store/artifacts/:file` | 下载插件包（zip，带 ETag，不限流） |
+| `GET /api/v1/store/artifacts/:file` | 下载插件包：`<sha256>.zip`（Tool）或 `<sha256>.js`（AMLL Player），`Content-Type` 分别为 `application/zip` / `application/javascript; charset=utf-8`；带 ETag，不限流，下载计数异步累加 |
+
+按商店类型筛选示例：
+
+- Tool 插件：`GET /api/v1/store/plugins?channel=trusted-js,theme`
+- AMLL Player 插件：`GET /api/v1/store/plugins?channel=amll-player`
 
 [[api:hubStorePlugins]]
 
@@ -2629,9 +2641,23 @@ $api_doc_5$,
 
 [[api:hubStoreCatalog]]
 
+### 插件包格式
+
+- **Tool 插件（ZIP）**：根目录 `manifest.json` 为描述对象，包含 `packageVersion: 0` 与 `manifest` 对象；`manifest.kind` 为 `function`（`runtime: trusted-js`，入口与资源按固定目录布局放在 `assets/`、`resources/`）或 `theme`（`themeApiVersion: 0`、`runtime: none`，声明 `tokens`、可选样式与资源）。`id`、`name`、`version` 为必填，`version` 需为 semver；`manifest.icon` 需为 PNG data URL，会被提取为商店图标并从存储的 manifest 中移除。
+- **AMLL Player 插件（单文件 `.js`）**：UTF-8 文本，文件头逐行 `// @key value`（遇到第一条非元数据行停止解析），必需 `id`、`version`、`icon`：
+  - `id`：字母或数字开头，只含字母、数字、`.`、`_`、`-`，最长 100 字符；
+  - `version`：semver，最长 64 字符；
+  - `icon`：非空字符串（PNG/JPEG/WebP data URL 会提取为商店图标；远程 URL 或 SVG 等可保留为扩展元数据用于校验，但不会生成商店图标）；
+  - 可选 `name` / `name:<locale>`（如 `name:zh-CN`、`name:en-US`，展示名按 `name` → `name:zh-CN` → `name:en-US` → 其他 `name:<locale>` → `id` 推导，`// @name undefined` 视为未填写）、`description[:<locale>]`、`dependency`（可重复，多值折叠为数组）等；
+  - 文件头之后需有非空脚本主体；仅做 UTF-8、元数据、semver 与结构校验，不做完整 JS 语法解析。
+
 ### 插件发布者接口（登录）
 
-`POST /api/v1/store/submissions`、`POST /api/v1/store/submissions/validate`、`GET /api/v1/store/submissions`、`GET /api/v1/store/submissions/:id`、`PUT /api/v1/store/submissions/:id`、`GET /api/v1/store/submissions/:id/artifact`、`GET /api/v1/store/my/plugins`、`GET /api/v1/store/my/plugins/:key`、`PUT /api/v1/store/my/plugins/:key`、`POST /api/v1/store/my/plugins/:key/unlist`、`POST /api/v1/store/my/plugins/:key/versions/:id/rollback`。
+Web 端入口为创作中心的「插件投稿」（`/creator?tab=plugins`）：先选择「Tool 插件」或「AMLL Player 插件」类型，再上传对应文件。
+
+`POST /api/v1/store/submissions/validate`、`POST /api/v1/store/submissions`、`GET /api/v1/store/submissions`、`GET /api/v1/store/submissions/:id`、`PUT /api/v1/store/submissions/:id`、`GET /api/v1/store/submissions/:id/artifact`、`GET /api/v1/store/my/plugins`、`GET /api/v1/store/my/plugins/:key`、`PUT /api/v1/store/my/plugins/:key`、`POST /api/v1/store/my/plugins/:key/unlist`、`POST /api/v1/store/my/plugins/:key/versions/:id/rollback`。
+
+`validate` 会自动识别上传文件类型并在响应 `kind` 返回 `trusted-js` / `theme` / `amll-player`；`submissions` 支持 ZIP 与 AMLL Player 单文件 `.js`（可携带 `target_plugin_key` 为已有插件追加版本），提交后进入审核队列。
 
 ### 插件审核与管理接口
 

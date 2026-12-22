@@ -26,7 +26,7 @@ import (
 	logrus "github.com/sirupsen/logrus"
 )
 
-var pluginArtifactFilePattern = regexp.MustCompile(`^([a-f0-9]{64})\.zip$`)
+var pluginArtifactFilePattern = regexp.MustCompile(`^([a-f0-9]{64})\.(zip|js)$`)
 
 var (
 	errPluginUploadTooLarge = errors.New("插件包超过大小限制")
@@ -99,6 +99,7 @@ func (h *PluginStoreHandler) Artifact(c *gin.Context) {
 		return
 	}
 	sha := match[1]
+	ext := "." + match[2]
 	ctx, cancel := context.WithTimeout(c.Request.Context(), longTimeout)
 	defer cancel()
 
@@ -112,8 +113,12 @@ func (h *PluginStoreHandler) Artifact(c *gin.Context) {
 		pkg.InternalError(c, "查询插件包失败")
 		return
 	}
+	if service.PluginArtifactExtension(version.Channel) != ext {
+		pkg.NotFound(c, "插件包不存在")
+		return
+	}
 
-	rc, info, err := h.files.GetArtifact(ctx, sha)
+	rc, info, err := h.files.GetArtifact(ctx, version.Channel, sha)
 	if err != nil {
 		logrus.WithError(err).Error("open plugin artifact failed")
 		pkg.NotFound(c, "插件包不存在")
@@ -128,11 +133,11 @@ func (h *PluginStoreHandler) Artifact(c *gin.Context) {
 		return
 	}
 
-	c.Header("Content-Type", "application/zip")
+	c.Header("Content-Type", service.PluginArtifactContentType(version.Channel))
 	c.Header("Content-Length", strconv.FormatInt(info.Size, 10))
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, service.PluginArtifactDownloadFilename(plugin.PluginKey, version.Version)))
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, service.PluginArtifactDownloadFilename(plugin.PluginKey, version.Version, version.Channel)))
 	// 下载请求开始即计数，让前端在点击后短时间内刷新就能看到最新次数
 	pkg.GoSafe("plugin-download-count", func() {
 		countCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -157,11 +162,11 @@ func (h *PluginStoreHandler) ListPublic(c *gin.Context) {
 		Page:     page,
 		PageSize: pageSize,
 		Q:        strings.TrimSpace(c.Query("q")),
-		Channel:  c.Query("channel"),
+		Channels: parsePluginListChannels(c.Query("channel")),
 		Sort:     c.DefaultQuery("sort", "recent"),
 	}
-	if q.Channel != "" && q.Channel != "trusted-js" && q.Channel != "theme" {
-		pkg.BadRequest(c, "channel 只能是 trusted-js 或 theme")
+	if q.Channels == nil && strings.TrimSpace(c.Query("channel")) != "" {
+		pkg.BadRequest(c, "channel 只能是 trusted-js、theme 或 amll-player，多个可用英文逗号分隔")
 		return
 	}
 	switch q.Sort {
@@ -329,7 +334,11 @@ func (h *PluginStoreHandler) ValidateSubmission(c *gin.Context) {
 	}
 	if result.IconDetected {
 		// 仅供投稿页预览，最长约 65 KB；不落库、不打日志
-		resp["iconPreview"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(result.Icon)
+		mime := result.IconMime
+		if mime == "" {
+			mime = "image/png"
+		}
+		resp["iconPreview"] = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(result.Icon)
 	}
 	pkg.OK(c, resp)
 }
@@ -628,15 +637,15 @@ func (h *PluginStoreHandler) DownloadMineArtifact(c *gin.Context) {
 		writePluginErr(c, err)
 		return
 	}
-	rc, info, err := h.files.GetArtifact(ctx, version.SHA256)
+	rc, info, err := h.files.GetArtifact(ctx, version.Channel, version.SHA256)
 	if err != nil {
 		pkg.NotFound(c, "插件包不存在")
 		return
 	}
 	defer rc.Close()
-	c.Header("Content-Type", "application/zip")
+	c.Header("Content-Type", service.PluginArtifactContentType(version.Channel))
 	c.Header("Content-Length", strconv.FormatInt(info.Size, 10))
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, service.PluginArtifactDownloadFilename(plugin.PluginKey, version.Version)))
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, service.PluginArtifactDownloadFilename(plugin.PluginKey, version.Version, version.Channel)))
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, rc)
 }
@@ -905,4 +914,35 @@ func parsePositiveID(raw string) (int64, error) {
 		return 0, errors.New("invalid id")
 	}
 	return id, nil
+}
+
+// parsePluginListChannels 解析 channel 查询参数，支持单个或英文逗号分隔的多个通道。
+// 非法值返回 nil，由调用方按参数错误处理。
+func parsePluginListChannels(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	seen := make(map[string]struct{}, 3)
+	out := make([]string, 0, 3)
+	for _, part := range strings.Split(raw, ",") {
+		channel := strings.TrimSpace(part)
+		if channel == "" {
+			continue
+		}
+		switch channel {
+		case model.PluginChannelTrustedJS, model.PluginChannelTheme, model.PluginChannelAMLLPlayer:
+		default:
+			return nil
+		}
+		if _, dup := seen[channel]; dup {
+			continue
+		}
+		seen[channel] = struct{}{}
+		out = append(out, channel)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

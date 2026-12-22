@@ -105,7 +105,6 @@ import type {
   PluginStoreListResult,
   PluginSubmissionResult,
   PluginValidateResult,
-  PluginChannel,
   PluginStatus,
   DocDetailResult,
   DocListResult,
@@ -2223,7 +2222,8 @@ export const api = {
       page?: number;
       pageSize?: number;
       q?: string;
-      channel?: PluginChannel | '';
+      /** 单个通道或英文逗号分隔的多个通道（如 trusted-js,theme） */
+      channel?: string;
       sort?: 'recent' | 'downloads' | 'name';
     }): Promise<PluginStoreListResult> {
       return request<PluginStoreListResult>(
