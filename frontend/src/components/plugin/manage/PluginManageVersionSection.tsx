@@ -18,8 +18,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { PluginChannelBadge, PluginReviewBadge } from '@/components/plugin/shared';
-import type { PluginManagementVersion } from '@/lib/types';
+import {
+  PluginChannelBadge,
+  PluginReviewBadge,
+  pluginArtifactExtension,
+} from '@/components/plugin/shared';
+import type { PluginChannel, PluginManagementVersion } from '@/lib/types';
 
 /** 插件版本记录 */
 export function PluginManageVersionSection({
@@ -36,8 +40,19 @@ export function PluginManageVersionSection({
   onChanged: () => void;
 }) {
   const downloadMutation = useMutation({
-    mutationFn: ({ id, version }: { id: number; version: string }) =>
-      api.pluginStore.downloadSubmissionArtifact(id, `${pluginKey}-v${version}.zip`),
+    mutationFn: ({
+      id,
+      version,
+      channel,
+    }: {
+      id: number;
+      version: string;
+      channel: PluginChannel;
+    }) =>
+      api.pluginStore.downloadSubmissionArtifact(
+        id,
+        `${pluginKey}-v${version}.${pluginArtifactExtension(channel)}`
+      ),
     onError: (err) => toast.error(err instanceof Error ? err.message : '下载失败'),
   });
 
@@ -111,7 +126,13 @@ export function PluginManageVersionSection({
                       disabled={
                         downloadMutation.isPending && downloadMutation.variables?.id === v.id
                       }
-                      onClick={() => downloadMutation.mutate({ id: v.id, version: v.version })}
+                      onClick={() =>
+                        downloadMutation.mutate({
+                          id: v.id,
+                          version: v.version,
+                          channel: v.channel,
+                        })
+                      }
                     >
                       {downloadMutation.isPending && downloadMutation.variables?.id === v.id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />

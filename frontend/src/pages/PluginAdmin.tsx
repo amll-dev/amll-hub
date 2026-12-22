@@ -190,7 +190,7 @@ export function PluginAdmin() {
             <Button asChild variant="outline">
               <Link to="/plugins">
                 <ArrowLeft className="h-4 w-4" />
-                返回插件广场
+                返回插件商店
               </Link>
             </Button>
           }
@@ -213,7 +213,7 @@ export function PluginAdmin() {
           <Button asChild variant="ghost" size="sm">
             <Link to="/plugins">
               <ArrowLeft className="h-4 w-4" />
-              返回插件广场
+              返回插件商店
             </Link>
           </Button>
           <h1 className="mt-2 flex items-center gap-2 text-2xl font-bold tracking-tight">
@@ -339,7 +339,7 @@ export function PluginAdmin() {
                               id: detail.plugin.id,
                               status,
                               title: `将插件切换为「${status === 'active' ? '正常' : status === 'hidden' ? '隐藏' : '封禁'}」`,
-                              description: '变更会立即对插件广场生效，并写入操作审计。',
+                              description: '变更会立即对插件商店生效，并写入操作审计。',
                             })
                           }
                         >
@@ -402,7 +402,7 @@ export function PluginAdmin() {
                                     id: v.id,
                                     action: 'list',
                                     title: `上架 v${v.version}`,
-                                    description: '上架后所有用户都可以在插件广场下载。',
+                                    description: '上架后所有用户都可以在插件商店下载。',
                                   })
                                 }
                               >

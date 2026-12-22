@@ -21,6 +21,8 @@ type PluginListQuery struct {
 	PageSize int
 	Q        string
 	Channel  string
+	// Channels 多通道筛选（channel 查询参数用英文逗号分隔时传入）
+	Channels []string
 	Sort     string
 }
 
@@ -128,7 +130,13 @@ func (r *PluginRepo) publicBase(ctx context.Context, q PluginListQuery) *gorm.DB
 			WHERE v.plugin_id = plugins.id
 			  AND v.review_status = ? AND v.listing_status = ?
 		)`, model.PluginReviewApproved, model.PluginListingListed)
-	if q.Channel != "" {
+	if len(q.Channels) > 0 {
+		db = db.Where(`EXISTS (
+			SELECT 1 FROM plugin_versions v
+			WHERE v.plugin_id = plugins.id
+			  AND v.review_status = ? AND v.listing_status = ? AND v.channel IN ?
+		)`, model.PluginReviewApproved, model.PluginListingListed, q.Channels)
+	} else if q.Channel != "" {
 		db = db.Where(`EXISTS (
 			SELECT 1 FROM plugin_versions v
 			WHERE v.plugin_id = plugins.id

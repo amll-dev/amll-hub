@@ -403,3 +403,169 @@ func TestPluginValidator_SHAAndFormHelpers(t *testing.T) {
 		t.Fatal("1.2 must be invalid semver")
 	}
 }
+
+func amllPlayerScript(extraLines ...string) []byte {
+	lines := []string{
+		"// @id net.stevexmh.demo",
+		"// @name:zh-CN 演示扩展",
+		"// @name:en-US Demo Extension",
+		"// @version 1.2.3",
+		"// @icon data:image/png;base64," + testPNGBase64,
+		"// @license MIT",
+	}
+	lines = append(lines, extraLines...)
+	lines = append(lines, "", "extensionContext.addEventListener('extension-load', () => {});")
+	return []byte(strings.Join(lines, "\n"))
+}
+
+func TestPluginValidator_ValidAMLLPlayerScript(t *testing.T) {
+	decoded, err := base64.StdEncoding.DecodeString(testPNGBase64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := NewPluginValidator(testLimits())
+	result := v.Validate(amllPlayerScript(
+		"// @dependency net.stevexmh.base",
+		"// @dependency net.stevexmh.other",
+	))
+	if !result.OK {
+		t.Fatalf("expected ok, got issues: %+v", result.Issues)
+	}
+	if result.Kind != PluginKindAMLLPlayer {
+		t.Fatalf("kind = %q, want amll-player", result.Kind)
+	}
+	if result.Manifest["id"] != "net.stevexmh.demo" {
+		t.Fatalf("manifest id = %v", result.Manifest["id"])
+	}
+	if result.Manifest["name"] != "演示扩展" {
+		t.Fatalf("manifest name = %v", result.Manifest["name"])
+	}
+	if result.Manifest["version"] != "1.2.3" {
+		t.Fatalf("manifest version = %v", result.Manifest["version"])
+	}
+	if result.Manifest["kind"] != PluginKindAMLLPlayer {
+		t.Fatalf("manifest kind = %v", result.Manifest["kind"])
+	}
+	if result.Manifest["apiVersion"] != amllPlayerAPIVersion {
+		t.Fatalf("manifest apiVersion = %v", result.Manifest["apiVersion"])
+	}
+	deps, ok := result.Manifest["dependency"].([]string)
+	if !ok || len(deps) != 2 || deps[0] != "net.stevexmh.base" || deps[1] != "net.stevexmh.other" {
+		t.Fatalf("manifest dependency = %#v", result.Manifest["dependency"])
+	}
+	if _, exists := result.Manifest["icon"]; exists {
+		t.Fatal("icon must be stripped from manifest before storage")
+	}
+	if !result.IconDetected || result.IconMime != "image/png" || !bytes.Equal(result.Icon, decoded) {
+		t.Fatalf("icon not extracted correctly: detected=%v mime=%q", result.IconDetected, result.IconMime)
+	}
+}
+
+func TestPluginValidator_AMLLPlayerValidateFile(t *testing.T) {
+	v := NewPluginValidator(testLimits())
+	path := filepath.Join(t.TempDir(), "demo.js")
+	if err := os.WriteFile(path, amllPlayerScript(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, size, err := v.ValidateFile(path)
+	if err != nil {
+		t.Fatalf("ValidateFile error: %v", err)
+	}
+	if !result.OK || result.Kind != PluginKindAMLLPlayer || size <= 0 {
+		t.Fatalf("ValidateFile result = %+v, size = %d", result, size)
+	}
+}
+
+func TestPluginValidator_AMLLPlayerMetadataRules(t *testing.T) {
+	v := NewPluginValidator(testLimits())
+	hasIssue := func(result *PluginValidationResult, path string) bool {
+		for _, issue := range result.Issues {
+			if issue.Path == path {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("missing required metadata", func(t *testing.T) {
+		result := v.Validate([]byte("// @id net.stevexmh.demo\nconsole.log(1)"))
+		if result.OK {
+			t.Fatal("missing version and icon must be rejected")
+		}
+		if !hasIssue(result, "/meta/version") || !hasIssue(result, "/meta/icon") {
+			t.Fatalf("issues = %+v", result.Issues)
+		}
+	})
+
+	t.Run("invalid id and version", func(t *testing.T) {
+		script := "// @id bad id!\n// @version 1.0\n// @icon https://example.com/a.png\nconsole.log(1)"
+		result := v.Validate([]byte(script))
+		if result.OK {
+			t.Fatal("invalid id/version must be rejected")
+		}
+		if !hasIssue(result, "/meta/id") || !hasIssue(result, "/meta/version") {
+			t.Fatalf("issues = %+v", result.Issues)
+		}
+	})
+
+	t.Run("duplicate required field", func(t *testing.T) {
+		script := "// @id net.stevexmh.demo\n// @id net.stevexmh.other\n// @version 1.0.0\n// @icon https://example.com/a.png\nconsole.log(1)"
+		result := v.Validate([]byte(script))
+		if result.OK {
+			t.Fatal("duplicate id must be rejected")
+		}
+		if !hasIssue(result, "/meta/id") {
+			t.Fatalf("issues = %+v", result.Issues)
+		}
+	})
+
+	t.Run("empty script body", func(t *testing.T) {
+		script := "// @id net.stevexmh.demo\n// @version 1.0.0\n// @icon https://example.com/a.png"
+		result := v.Validate([]byte(script))
+		if result.OK {
+			t.Fatal("metadata-only script must be rejected")
+		}
+		if !hasIssue(result, "/") {
+			t.Fatalf("issues = %+v", result.Issues)
+		}
+	})
+
+	t.Run("remote and svg icons accepted without store icon", func(t *testing.T) {
+		for _, icon := range []string{
+			"https://example.com/icon.png",
+			"data:image/svg+xml,%3Csvg%3E%3C/svg%3E",
+		} {
+			script := "// @id net.stevexmh.demo\n// @version 1.0.0\n// @icon " + icon + "\nconsole.log(1)"
+			result := v.Validate([]byte(script))
+			if !result.OK {
+				t.Fatalf("icon %q should be accepted, issues: %+v", icon, result.Issues)
+			}
+			if result.IconDetected {
+				t.Fatalf("icon %q should not produce store icon", icon)
+			}
+		}
+	})
+
+	t.Run("name fallback", func(t *testing.T) {
+		script := "// @id net.stevexmh.demo\n// @version 1.0.0\n// @icon https://example.com/a.png\n// @name undefined\nconsole.log(1)"
+		result := v.Validate([]byte(script))
+		if !result.OK {
+			t.Fatalf("expected ok, got issues: %+v", result.Issues)
+		}
+		if result.Manifest["name"] != "net.stevexmh.demo" {
+			t.Fatalf("manifest name = %v, want id fallback", result.Manifest["name"])
+		}
+	})
+
+	t.Run("non-extension text and binary rejected", func(t *testing.T) {
+		if result := v.Validate([]byte("console.log(1)")); result.OK {
+			t.Fatal("script without metadata header must be rejected")
+		}
+		if result := v.Validate([]byte{0xff, 0xfe, 0x00}); result.OK {
+			t.Fatal("binary payload must be rejected")
+		}
+		if result := v.Validate([]byte(`{"id":"net.stevexmh.demo"}`)); result.OK {
+			t.Fatal("JSON container must still be rejected")
+		}
+	})
+}

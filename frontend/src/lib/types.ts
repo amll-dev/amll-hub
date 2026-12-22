@@ -1692,7 +1692,7 @@ export interface SubmissionPlaceholderLink {
 
 // ===== 插件广场 =====
 
-export type PluginChannel = 'trusted-js' | 'theme';
+export type PluginChannel = 'trusted-js' | 'theme' | 'amll-player';
 export type PluginReviewStatus = 'pending' | 'approved' | 'rejected';
 export type PluginListingStatus = 'unlisted' | 'listed' | 'yanked';
 export type PluginStatus = 'active' | 'hidden' | 'blocked';

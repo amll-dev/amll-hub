@@ -55,4 +55,22 @@ func TestManifestAPIVersion(t *testing.T) {
 	if got := manifestAPIVersion(map[string]any{"themeApiVersion": float64(0)}, PluginKindTheme); got != 0 {
 		t.Fatalf("themeApiVersion = %d", got)
 	}
+	if got := manifestAPIVersion(map[string]any{}, PluginKindAMLLPlayer); got != amllPlayerAPIVersion {
+		t.Fatalf("amll-player apiVersion = %d", got)
+	}
+}
+
+func TestPluginArtifactNamingByChannel(t *testing.T) {
+	if got := PluginArtifactExtension(PluginKindAMLLPlayer); got != ".js" {
+		t.Fatalf("amll-player artifact extension = %q", got)
+	}
+	if got := PluginArtifactExtension(PluginKindTrustedJS); got != ".zip" {
+		t.Fatalf("trusted-js artifact extension = %q", got)
+	}
+	if got := PluginArtifactContentType(PluginKindAMLLPlayer); got != "application/javascript; charset=utf-8" {
+		t.Fatalf("amll-player content type = %q", got)
+	}
+	if got := PluginArtifactDownloadFilename("net.stevexmh.demo", "1.0.0", PluginKindAMLLPlayer); got != "net.stevexmh.demo-1.0.0.js" {
+		t.Fatalf("amll-player filename = %q", got)
+	}
 }

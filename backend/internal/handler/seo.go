@@ -23,7 +23,7 @@ import (
 
 var (
 	seoTitleTagRe  = regexp.MustCompile(`(?is)<title>.*?</title>\s*`)
-	seoMetaTagRe   = regexp.MustCompile(`(?is)<meta\s+[^>]*(?:name|property)\s*=\s*["'](?:description|robots|og:[a-z:_-]+|twitter:[a-z:_-]+)["'][^>]*>\s*`)
+	seoMetaTagRe   = regexp.MustCompile(`(?is)<meta\s+[^>]*(?:name|property)\s*=\s*["'](?:description|robots|keywords|og:[a-z:_-]+|twitter:[a-z:_-]+)["'][^>]*>\s*`)
 	seoCanonicalRe = regexp.MustCompile(`(?is)<link\s+[^>]*rel\s*=\s*["']canonical["'][^>]*>\s*`)
 	seoRootOpenRe  = regexp.MustCompile(`(?is)<div\s+id="root"\s*>`)
 
@@ -278,6 +278,7 @@ func (h *SEOHandler) buildHeadTags(page *service.PageSEO) string {
 	b.WriteString(`<meta name="description" content="`)
 	b.WriteString(html.EscapeString(description))
 	b.WriteString("\" />\n    ")
+	b.WriteString(`<meta name="keywords" content="amlldb,AMLL DB,AMLL TTML DB,AMLL Hub,AMLL TTML 歌词站,Apple Music Like Lyrics,TTML 歌词,逐词歌词,歌词库" />` + "\n    ")
 	b.WriteString(`<meta name="robots" content="`)
 	b.WriteString(html.EscapeString(robots))
 	b.WriteString("\" />\n    ")

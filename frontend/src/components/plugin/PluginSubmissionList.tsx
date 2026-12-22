@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronRight, Package } from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import { formatCount } from '@/lib/format';
 import { fadeUp, staggerContainer } from '@/lib/motion';
+import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ListPagination } from '@/components/ui/list-pagination';
 import { PluginChannelBadge, PluginIcon, PluginReviewBadge } from '@/components/plugin/shared';
@@ -40,8 +42,13 @@ export function PluginSubmissionList({ onManage }: { onManage: (pluginKey: strin
 
   return (
     <motion.div variants={staggerContainer} initial="hidden" animate="show" className="space-y-4">
-      <motion.div variants={fadeUp}>
+      <motion.div variants={fadeUp} className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold tracking-tight text-foreground">我的插件</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/creator?tab=plugins">投稿插件</Link>
+          </Button>
+        </div>
       </motion.div>
 
       {errorMsg ? (
@@ -59,6 +66,11 @@ export function PluginSubmissionList({ onManage }: { onManage: (pluginKey: strin
           icon={Package}
           title="还没有发布插件"
           description="投稿插件后，这里会出现你的插件，可维护资料和版本"
+          action={
+            <Button asChild size="sm">
+              <Link to="/creator?tab=plugins">投稿插件</Link>
+            </Button>
+          }
         />
       ) : (
         <>

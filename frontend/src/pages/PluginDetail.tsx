@@ -39,7 +39,12 @@ import type { PluginDetailResult } from '@/lib/types';
 import { PageContainer } from '@/components/PageContainer';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { PluginChannelBadge, PluginIcon, channelLabel } from '@/components/plugin/shared';
+import {
+  PluginChannelBadge,
+  PluginIcon,
+  channelLabel,
+  pluginArtifactExtension,
+} from '@/components/plugin/shared';
 import { renderMarkdown } from '@/components/submission/shared';
 import { PluginRatingPanel, RatingStars } from '@/components/plugin/PluginRating';
 import { PluginRowCard } from '@/components/plugin/PluginCard';
@@ -102,15 +107,18 @@ export function PluginDetail() {
   const seoMeta = useMemo<SeoMeta | null>(() => {
     if (!detail) return null;
     const { plugin, version, rating, totalDownloads } = detail;
+    const isPlayerPlugin = version.channel === 'amll-player';
+    const storePath = '/plugins';
+    const storeLabel = '插件商店';
     const name = plugin.name || plugin.pluginKey;
     const description = clampDescription(
       plugin.summary ||
         plainExcerpt(version.readmeMd || plugin.descriptionMd) ||
-        `${name} - AMLL TTML Tool 插件`
+        `${name} - ${isPlayerPlugin ? 'AMLL Player 插件' : 'AMLL TTML Tool 插件'}`
     );
     const canonicalPath = `/plugins/${encodeURIComponent(plugin.pluginKey)}`;
     return {
-      title: `${name} · 插件 · AMLL Hub`,
+      title: `${name} · ${isPlayerPlugin ? 'Player 插件' : '插件'} · AMLL Hub`,
       description,
       canonicalPath,
       image: detail.iconUrl || undefined,
@@ -147,7 +155,7 @@ export function PluginDetail() {
         },
         breadcrumbJsonLd([
           { name: 'AMLL Hub', path: '/' },
-          { name: '插件广场', path: '/plugins' },
+          { name: storeLabel, path: storePath },
           { name },
         ]),
       ],
@@ -178,7 +186,7 @@ export function PluginDetail() {
             <Button asChild variant="outline">
               <Link to="/plugins">
                 <ArrowLeft className="h-4 w-4" />
-                返回插件广场
+                返回插件商店
               </Link>
             </Button>
           }
@@ -188,6 +196,8 @@ export function PluginDetail() {
   }
 
   const { plugin, version, versions, iconUrl, rating, myScore, totalDownloads } = detailQuery.data;
+  const storePath = version.channel === 'amll-player' ? '/plugins?store=player' : '/plugins';
+  const storeLabel = '插件商店';
   const readmeHtml = renderMarkdown(version.readmeMd || plugin.descriptionMd);
   const changelogHtml = renderMarkdown(version.changelogMd);
   const categoryText =
@@ -207,12 +217,12 @@ export function PluginDetail() {
   };
 
   // 点击下载后先本地 +1；带时间戳发起请求避免命中旧缓存，稍后再与服务端对齐
+  const artifactExt = pluginArtifactExtension(version.channel);
+  const artifactUrl = `/api/v1/store/artifacts/${version.sha256}.${artifactExt}`;
+  const artifactFilename = `${plugin.pluginKey}-${version.version}.${artifactExt}`;
   const handleDownload = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    triggerDownloadUrl(
-      `/api/v1/store/artifacts/${version.sha256}.zip?t=${Date.now()}`,
-      `${plugin.pluginKey}-${version.version}.zip`
-    );
+    triggerDownloadUrl(`${artifactUrl}?t=${Date.now()}`, artifactFilename);
 
     queryClient.setQueryData<PluginDetailResult>(queryKeys.pluginDetail(key), (old) =>
       old
@@ -250,11 +260,11 @@ export function PluginDetail() {
     <PageContainer width="md" className="py-8 sm:py-10">
       <div className="mb-4">
         <Link
-          to="/plugins"
+          to={storePath}
           className="inline-flex items-center gap-1 text-xs text-ink-3 transition-colors hover:text-primary"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          返回插件广场
+          返回{storeLabel}
         </Link>
       </div>
 
@@ -301,11 +311,7 @@ export function PluginDetail() {
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button asChild size="sm" className="rounded-full px-4">
-              <a
-                href={`/api/v1/store/artifacts/${version.sha256}.zip`}
-                download={`${plugin.pluginKey}-${version.version}.zip`}
-                onClick={handleDownload}
-              >
+              <a href={artifactUrl} download={artifactFilename} onClick={handleDownload}>
                 <Download className="h-4 w-4" />
                 下载 v{version.version}
               </a>
@@ -433,7 +439,7 @@ export function PluginDetail() {
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-foreground">发现更多</h2>
                 <Link
-                  to="/plugins"
+                  to={storePath}
                   aria-label="浏览全部插件"
                   className="rounded-full p-0.5 text-ink-3 transition-colors hover:text-primary"
                 >

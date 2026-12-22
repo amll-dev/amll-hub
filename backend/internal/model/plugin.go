@@ -27,6 +27,8 @@ const (
 const (
 	PluginChannelTrustedJS = "trusted-js"
 	PluginChannelTheme     = "theme"
+	// PluginChannelAMLLPlayer AMLL Player 单文件扩展
+	PluginChannelAMLLPlayer = "amll-player"
 )
 
 // Plugin 插件主表

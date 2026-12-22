@@ -1,20 +1,24 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { PluginSubmitForm } from '@/components/plugin/PluginSubmitForm';
-import type { Plugin } from '@/lib/types';
+import type { Plugin, PluginChannel } from '@/lib/types';
 
 /** 更新插件面板 */
 export function PluginManageUpdatePanel({
   open,
   plugin,
+  channel,
   onClose,
   onChanged,
 }: {
   open: boolean;
   plugin: Plugin;
+  /** 已有版本的通道，用于按 Tool / Player 限制上传包格式 */
+  channel?: PluginChannel;
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const mode = channel === 'amll-player' ? 'player' : 'tool';
   return (
     <AnimatePresence initial={false}>
       {open && (
@@ -39,6 +43,7 @@ export function PluginManageUpdatePanel({
               </button>
             </div>
             <PluginSubmitForm
+              mode={mode}
               existingPlugin={{
                 pluginKey: plugin.pluginKey,
                 summary: plugin.summary,

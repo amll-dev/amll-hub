@@ -476,25 +476,27 @@ func (s *SeoService) homePage(ctx context.Context) *PageSEO {
 			"@context":      "https://schema.org",
 			"@type":         "WebSite",
 			"name":          "AMLL Hub",
-			"alternateName": "AMLL TTML 歌词库",
+			"alternateName": []string{"AMLL TTML 歌词库", "amlldb", "AMLL DB", "AMLL TTML 歌词站"},
 			"url":           s.abs("/"),
 			"description":   seoHomeDesc,
 			"inLanguage":    "zh-CN",
 			"publisher":     map[string]any{"@type": "Organization", "name": "AMLL Hub", "url": s.abs("/")},
 		},
 		{
-			"@context": "https://schema.org",
-			"@type":    "Organization",
-			"name":     "AMLL Hub",
-			"url":      s.abs("/"),
-			"logo":     s.abs(seoDefaultImage),
-			"sameAs":   []string{"https://github.com/amll-dev/amll-hub"},
+			"@context":      "https://schema.org",
+			"@type":         "Organization",
+			"name":          "AMLL Hub",
+			"alternateName": []string{"amlldb", "AMLL DB", "AMLL TTML 歌词站"},
+			"url":           s.abs("/"),
+			"logo":          s.abs(seoDefaultImage),
+			"sameAs":        []string{"https://github.com/amll-dev/amll-hub"},
 		},
 	}
 
 	var b strings.Builder
 	b.WriteString("<h1>AMLL Hub — AMLL 逐词歌词库 · TTML 歌词检索与投稿</h1>")
 	b.WriteString("<p>Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词</p>")
+	b.WriteString("<p>AMLL Hub 是原 AMLL DB（amlldb）歌词站的升级版，旧站账号可直接登录。</p>")
 	b.WriteString("<h2>站内功能</h2><ul>")
 	b.WriteString(`<li><a href="/">词库歌词搜索</a>：按歌名、歌手、专辑、歌词、作者等检索已收录的 TTML 逐词歌词，也可搜索用户与社区内容</li>`)
 	b.WriteString(`<li>歌词查看：逐字高亮、背景歌词、翻译与音译显示，支持查看历史版本与下载 TTML 文件</li>`)

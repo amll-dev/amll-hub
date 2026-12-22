@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -33,6 +34,15 @@ import type { LucideIcon } from 'lucide-react';
 
 const PAGE_SIZE = 12;
 const RECOMMEND_SIZE = 6;
+// Tool 插件商店包含功能插件与主题包，两者共用 trusted-js / theme 两个通道
+const TOOL_CHANNELS = 'trusted-js,theme';
+
+type StoreTab = 'tool' | 'player';
+
+const storeTabs: { value: StoreTab; label: string; icon: LucideIcon }[] = [
+  { value: 'tool', label: 'Tool 商店', icon: Package },
+  { value: 'player', label: 'Player 商店', icon: Puzzle },
+];
 
 const channelOptions: { value: PluginChannel | ''; label: string }[] = [
   { value: '', label: '全部' },
@@ -48,30 +58,52 @@ const sortOptions = [
 
 type SortValue = (typeof sortOptions)[number]['value'];
 
-const heroSlides: {
+type HeroSlide = {
   title: string;
   tagline: string;
   icon: LucideIcon;
   background: string;
-}[] = [
+};
+
+const toolHeroSlides: HeroSlide[] = [
   {
-    title: '欢迎光临 AMLL TTML Tool 插件广场',
-    tagline: '使用适用于 AMLL TTML Tool 的插件和主题让编辑器如虎添翼',
+    title: '欢迎光临 AMLL TTML Tool 插件商店',
+    tagline: '使用适用于 AMLL TTML Tool 的插件和主题让你的编辑器如虎添翼',
     icon: Puzzle,
     background: 'linear-gradient(120deg, #b31f2e 0%, #e0303f 46%, #f27452 100%)',
   },
   {
-    title: '插件广场',
+    title: 'Tool 插件商店',
     tagline: '从简洁到华丽，为 Tool 挑一套合适的主题包。',
     icon: Palette,
     background: 'linear-gradient(120deg, #1f3b8f 0%, #3f6fd8 52%, #6fb6ee 100%)',
   },
 ];
 
-// 末尾多放一张首屏副本，用于无缝循环：始终向左滑动，播完副本后瞬间归位
-const heroLoopSlides = [...heroSlides, heroSlides[0]!];
+const playerHeroSlides: HeroSlide[] = [
+  {
+    title: '欢迎光临 AMLL Player 插件商店',
+    tagline: '使用适用于 AMLL Player 的插件让你的播放器如虎添翼',
+    icon: Puzzle,
+    background: 'linear-gradient(120deg, #4b2a8f 0%, #6d4bd8 52%, #9fb6ee 100%)',
+  },
+  {
+    title: 'Player 插件商店',
+    tagline: '',
+    icon: Package,
+    background: 'linear-gradient(120deg, #16606f 0%, #2a9bb8 52%, #7ed9d0 100%)',
+  },
+];
 
+/** 插件商店：顶部 Tab 切换 Tool 商店与 Player 商店 */
 export function PluginStore() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const storeMode: StoreTab = searchParams.get('store') === 'player' ? 'player' : 'tool';
+  const isPlayerStore = storeMode === 'player';
+  const heroSlides = isPlayerStore ? playerHeroSlides : toolHeroSlides;
+  // 末尾多放一张首屏副本，用于无缝循环：始终向左滑动，播完副本后瞬间归位
+  const heroLoopSlides = [...heroSlides, heroSlides[0]!];
+
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [channel, setChannel] = useState<PluginChannel | ''>('');
@@ -85,6 +117,20 @@ export function PluginStore() {
   // 一次切换未结束前不再接受新的手动切换，避免快速点击造成瞬移/闪烁
   const heroLockRef = useRef(false);
 
+  const setStoreMode = (next: StoreTab) => {
+    if (next === storeMode) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === 'player') params.set('store', 'player');
+    else params.delete('store');
+    setSearchParams(params);
+  };
+
+  // 切换 Tool / Player 商店时复位筛选与页码，避免沿用另一商店的状态
+  useEffect(() => {
+    setChannel('');
+    setPage(1);
+  }, [isPlayerStore]);
+
   useEffect(() => {
     if (heroPaused || heroHovered) return;
     const timer = setInterval(() => {
@@ -93,7 +139,7 @@ export function PluginStore() {
       setHeroTrackIndex((value) => (value >= heroSlides.length ? value : value + 1));
     }, 6000);
     return () => clearInterval(timer);
-  }, [heroPaused, heroHovered]);
+  }, [heroPaused, heroHovered, heroSlides]);
 
   // 归位瞬间禁用动画，归位完成后再解除切换锁
   useEffect(() => {
@@ -113,9 +159,11 @@ export function PluginStore() {
     return () => clearTimeout(timer);
   }, [qInput]);
 
+  const queryChannel = isPlayerStore ? 'amll-player' : channel || TOOL_CHANNELS;
   const listQuery = useQuery({
-    queryKey: queryKeys.pluginList({ page, pageSize: PAGE_SIZE, q, channel, sort }),
-    queryFn: () => api.pluginStore.list({ page, pageSize: PAGE_SIZE, q, channel, sort }),
+    queryKey: queryKeys.pluginList({ page, pageSize: PAGE_SIZE, q, channel: queryChannel, sort }),
+    queryFn: () =>
+      api.pluginStore.list({ page, pageSize: PAGE_SIZE, q, channel: queryChannel, sort }),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
@@ -124,10 +172,16 @@ export function PluginStore() {
       page: 1,
       pageSize: RECOMMEND_SIZE,
       q: '',
-      channel: '',
+      channel: queryChannel,
       sort: 'downloads',
     }),
-    queryFn: () => api.pluginStore.list({ page: 1, pageSize: RECOMMEND_SIZE, sort: 'downloads' }),
+    queryFn: () =>
+      api.pluginStore.list({
+        page: 1,
+        pageSize: RECOMMEND_SIZE,
+        channel: queryChannel,
+        sort: 'downloads',
+      }),
     staleTime: 60_000,
   });
 
@@ -135,6 +189,7 @@ export function PluginStore() {
   const total = listQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const recommended = recommendedQuery.data?.items ?? [];
+  const hasFilter = Boolean(q || (!isPlayerStore && channel));
 
   // 插件减少后当前页可能越界，自动收回
   useEffect(() => {
@@ -160,13 +215,50 @@ export function PluginStore() {
 
   return (
     <PageContainer width="md" className="py-8 sm:py-10">
+      {/* Tool / Player 商店切换 */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="插件商店切换"
+          className="inline-flex rounded-full border border-line bg-card p-0.5"
+        >
+          {storeTabs.map((item) => {
+            const active = storeMode === item.value;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStoreMode(item.value)}
+                className={cn(
+                  'relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors',
+                  active ? 'text-primary-foreground' : 'text-ink-2 hover:text-foreground'
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="plugin-store-tab"
+                    className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                    transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                  />
+                )}
+                <Icon className="relative z-10 h-3.5 w-3.5" />
+                <span className="relative z-10">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Hero 轮播 */}
       <section
         className="relative overflow-hidden rounded-2xl shadow-sm"
         onMouseEnter={() => setHeroHovered(true)}
         onMouseLeave={() => setHeroHovered(false)}
         aria-roledescription="carousel"
-        aria-label="插件广场介绍"
+        aria-label={isPlayerStore ? 'Player 插件商店介绍' : 'Tool 插件商店介绍'}
       >
         <motion.div
           className="flex"
@@ -206,9 +298,11 @@ export function PluginStore() {
                 <h1 className="relative max-w-3xl text-3xl font-bold tracking-tight text-white sm:text-4xl">
                   {item.title}
                 </h1>
-                <p className="relative mt-3 max-w-2xl text-sm leading-6 text-white/85">
-                  {item.tagline}
-                </p>
+                {item.tagline && (
+                  <p className="relative mt-3 max-w-2xl text-sm leading-6 text-white/85">
+                    {item.tagline}
+                  </p>
+                )}
               </div>
             );
           })}
@@ -276,7 +370,9 @@ export function PluginStore() {
       <section id="all-plugins" className="mt-8 scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">全部插件</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              {isPlayerStore ? '全部 Player 插件' : '全部 Tool 插件'}
+            </h2>
             <p className="mt-0.5 text-xs text-ink-3">共 {formatCount(total)} 个插件</p>
           </div>
 
@@ -286,8 +382,8 @@ export function PluginStore() {
               <Input
                 className="h-8 rounded-full pl-8 text-xs"
                 value={qInput}
-                placeholder="搜索插件、主题或作者"
-                aria-label="搜索插件"
+                placeholder={isPlayerStore ? '搜索 Player 插件或作者' : '搜索插件、主题或作者'}
+                aria-label={isPlayerStore ? '搜索 Player 插件' : '搜索 Tool 插件'}
                 onChange={(event) => setQInput(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
@@ -298,35 +394,37 @@ export function PluginStore() {
               />
             </div>
 
-            <div className="inline-flex rounded-full border border-line bg-card p-0.5">
-              {channelOptions.map((option) => {
-                const active = channel === option.value;
-                return (
-                  <button
-                    key={option.label}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setChannel(option.value);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      'relative rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                      active ? 'text-primary-foreground' : 'text-ink-2 hover:text-foreground'
-                    )}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="plugin-channel-pill"
-                        className="absolute inset-0 rounded-full bg-primary shadow-sm"
-                        transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                      />
-                    )}
-                    <span className="relative z-10">{option.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {!isPlayerStore && (
+              <div className="inline-flex rounded-full border border-line bg-card p-0.5">
+                {channelOptions.map((option) => {
+                  const active = channel === option.value;
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setChannel(option.value);
+                        setPage(1);
+                      }}
+                      className={cn(
+                        'relative rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                        active ? 'text-primary-foreground' : 'text-ink-2 hover:text-foreground'
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="plugin-channel-pill"
+                          className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                          transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                        />
+                      )}
+                      <span className="relative z-10">{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -381,9 +479,15 @@ export function PluginStore() {
           <EmptyState
             className="mt-5"
             icon={Package}
-            title={q || channel ? '没有匹配的插件' : '还没有插件'}
+            title={
+              hasFilter
+                ? '没有匹配的插件'
+                : isPlayerStore
+                  ? '还没有 Player 插件'
+                  : '还没有 Tool 插件'
+            }
             description={
-              q || channel ? '换个关键词或切换类型试试' : '暂时没有可浏览的插件，请稍后再来看看'
+              hasFilter ? '换个关键词或切换类型试试' : '暂时没有可浏览的插件，请稍后再来看看'
             }
           />
         ) : (

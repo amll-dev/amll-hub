@@ -180,7 +180,7 @@ func pickCatalogEntries(rows []repository.PluginCatalogRow) []PluginCatalogEntry
 			Homepage:      row.Homepage,
 			Channel:       row.Channel,
 			APIVersion:    row.APIVersion,
-			Entry:         "artifacts/" + row.SHA256 + ".zip",
+			Entry:         "artifacts/" + row.SHA256 + PluginArtifactExtension(row.Channel),
 			SHA256:        row.SHA256,
 			Platforms:     platforms,
 			MinAppVersion: row.MinAppVersion,

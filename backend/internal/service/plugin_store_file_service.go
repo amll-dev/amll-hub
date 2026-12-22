@@ -46,12 +46,28 @@ func NewPluginStoreFileService(ctx context.Context, cfg *config.Config, client *
 
 func (s *PluginStoreFileService) Bucket() string { return s.bucket }
 
-func (s *PluginStoreFileService) ArtifactKey(sha string) string {
-	return pluginArtifactPrefix + sha + ".zip"
+// PluginArtifactExtension 按通道返回 artifact 文件后缀
+func PluginArtifactExtension(channel string) string {
+	if channel == PluginKindAMLLPlayer {
+		return ".js"
+	}
+	return ".zip"
 }
 
-func (s *PluginStoreFileService) StatArtifact(ctx context.Context, sha string) (minio.ObjectInfo, bool, error) {
-	info, err := s.client.StatObject(ctx, s.bucket, s.ArtifactKey(sha), minio.StatObjectOptions{})
+// PluginArtifactContentType 按通道返回 artifact 响应类型
+func PluginArtifactContentType(channel string) string {
+	if channel == PluginKindAMLLPlayer {
+		return "application/javascript; charset=utf-8"
+	}
+	return "application/zip"
+}
+
+func (s *PluginStoreFileService) ArtifactKey(channel, sha string) string {
+	return pluginArtifactPrefix + sha + PluginArtifactExtension(channel)
+}
+
+func (s *PluginStoreFileService) StatArtifact(ctx context.Context, channel, sha string) (minio.ObjectInfo, bool, error) {
+	info, err := s.client.StatObject(ctx, s.bucket, s.ArtifactKey(channel, sha), minio.StatObjectOptions{})
 	if err != nil {
 		resp := minio.ToErrorResponse(err)
 		if resp.Code == "NoSuchKey" {
@@ -63,14 +79,14 @@ func (s *PluginStoreFileService) StatArtifact(ctx context.Context, sha string) (
 }
 
 // PutArtifact 内容寻址写入：已存在则直接复用，不覆盖
-func (s *PluginStoreFileService) PutArtifact(ctx context.Context, sha string, file *os.File, size int64) (bool, error) {
-	if _, exists, err := s.StatArtifact(ctx, sha); err != nil {
+func (s *PluginStoreFileService) PutArtifact(ctx context.Context, channel, sha string, file *os.File, size int64) (bool, error) {
+	if _, exists, err := s.StatArtifact(ctx, channel, sha); err != nil {
 		return false, err
 	} else if exists {
 		return false, nil
 	}
-	_, err := s.client.PutObject(ctx, s.bucket, s.ArtifactKey(sha), file, size, minio.PutObjectOptions{
-		ContentType: "application/zip",
+	_, err := s.client.PutObject(ctx, s.bucket, s.ArtifactKey(channel, sha), file, size, minio.PutObjectOptions{
+		ContentType: PluginArtifactContentType(channel),
 	})
 	if err != nil {
 		return false, err
@@ -78,8 +94,8 @@ func (s *PluginStoreFileService) PutArtifact(ctx context.Context, sha string, fi
 	return true, nil
 }
 
-func (s *PluginStoreFileService) GetArtifact(ctx context.Context, sha string) (io.ReadCloser, minio.ObjectInfo, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, s.ArtifactKey(sha), minio.GetObjectOptions{})
+func (s *PluginStoreFileService) GetArtifact(ctx context.Context, channel, sha string) (io.ReadCloser, minio.ObjectInfo, error) {
+	obj, err := s.client.GetObject(ctx, s.bucket, s.ArtifactKey(channel, sha), minio.GetObjectOptions{})
 	if err != nil {
 		return nil, minio.ObjectInfo{}, err
 	}
@@ -91,8 +107,8 @@ func (s *PluginStoreFileService) GetArtifact(ctx context.Context, sha string) (i
 	return obj, info, nil
 }
 
-func (s *PluginStoreFileService) DeleteArtifact(ctx context.Context, sha string) error {
-	return s.deleteObject(ctx, s.ArtifactKey(sha))
+func (s *PluginStoreFileService) DeleteArtifact(ctx context.Context, channel, sha string) error {
+	return s.deleteObject(ctx, s.ArtifactKey(channel, sha))
 }
 
 // TempArtifactKey 预校验包临时对象 key
@@ -215,12 +231,14 @@ func SniffObjectContentType(key string) string {
 		return "image/jpeg"
 	case "webp":
 		return "image/webp"
+	case "js":
+		return "application/javascript; charset=utf-8"
 	default:
 		return "application/octet-stream"
 	}
 }
 
-// PluginArtifactDownloadFilename 安全的下载文件名
-func PluginArtifactDownloadFilename(pluginKey, version string) string {
-	return sanitizeObjectNameSegment(pluginKey) + "-" + sanitizeObjectNameSegment(version) + ".zip"
+// PluginArtifactDownloadFilename 安全的下载文件名（后缀随通道变化）
+func PluginArtifactDownloadFilename(pluginKey, version, channel string) string {
+	return sanitizeObjectNameSegment(pluginKey) + "-" + sanitizeObjectNameSegment(version) + PluginArtifactExtension(channel)
 }

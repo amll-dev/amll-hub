@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { Navigate, createBrowserRouter } from 'react-router-dom';
 import { Layout } from '@/App';
 import { RouteErrorBoundary } from '@/components/ErrorBoundary';
 import { RouteGuard, type RouteRequirement } from '@/components/RouteGuard';
@@ -124,7 +124,12 @@ export const router = createBrowserRouter([
       { path: '/creator/plugins', element: guard('auth', <CreatorCenter />) },
       { path: '/creator/plugins/detail', element: guard('auth', <PluginManageDetailPage />) },
       { path: '/plugins', element: <PluginStore /> },
+      { path: '/plugins/player', element: <Navigate to="/plugins?store=player" replace /> },
       { path: '/plugins/submit', element: <Navigate to="/creator?tab=plugins" replace /> },
+      {
+        path: '/plugins/player/submit',
+        element: <Navigate to="/creator?tab=plugins" replace />,
+      },
       { path: '/plugins/admin', element: guard('admin', <PluginAdmin />) },
       { path: '/plugins/:key', element: <PluginDetail /> },
       { path: '/creator/requests', element: guard('auth', <CreatorCenter />) },

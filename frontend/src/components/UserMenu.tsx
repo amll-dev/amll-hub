@@ -189,7 +189,7 @@ export function UserMenu() {
               className="cursor-pointer"
             >
               <Package className="h-4 w-4" />
-              插件广场
+              插件商店
             </Link>
           </DropdownMenuItem>
 

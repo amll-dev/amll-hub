@@ -277,7 +277,7 @@ func (s *PluginStoreService) CreateSubmission(
 	if err != nil {
 		return nil, err
 	}
-	artifactCreated, err := s.files.PutArtifact(ctx, sha, artifactFile, size)
+	artifactCreated, err := s.files.PutArtifact(ctx, result.Kind, sha, artifactFile, size)
 	_ = artifactFile.Close()
 	if err != nil {
 		return nil, err
@@ -326,7 +326,7 @@ func (s *PluginStoreService) CreateSubmission(
 			MinAppVersion: in.MinAppVersion,
 			Platforms:     model.JSONStringArray(platforms),
 			Entry:         result.Entry,
-			ArtifactKey:   s.files.ArtifactKey(sha),
+			ArtifactKey:   s.files.ArtifactKey(result.Kind, sha),
 			SHA256:        sha,
 			SizeBytes:     size,
 			Manifest:      model.JSONObject(manifest),
@@ -342,7 +342,7 @@ func (s *PluginStoreService) CreateSubmission(
 	})
 	if txErr != nil {
 		if artifactCreated {
-			_ = s.files.DeleteArtifact(ctx, sha)
+			_ = s.files.DeleteArtifact(ctx, result.Kind, sha)
 		}
 		return nil, txErr
 	}
@@ -374,6 +374,9 @@ func (s *PluginStoreService) checkReservedID(pluginKey string) error {
 }
 
 func manifestAPIVersion(manifest map[string]any, kind string) int {
+	if kind == PluginKindAMLLPlayer {
+		return amllPlayerAPIVersion
+	}
 	if kind == PluginKindTheme {
 		if v, ok := manifest["themeApiVersion"].(float64); ok {
 			return int(v)
