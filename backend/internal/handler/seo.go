@@ -45,7 +45,8 @@ type SEOHandler struct {
 	template     string
 	templateMod  time.Time
 	templatePath string
-	warnedNoDist bool
+	// warnNoDistOnce 只告警一次模板读取失败，避免并发 NoRoute 下裸读写 data race
+	warnNoDistOnce sync.Once
 }
 
 // NewSEOHandler 创建 SEOHandler。
@@ -70,7 +71,12 @@ func (h *SEOHandler) Sitemap(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
-	xmlBody := h.svc.Sitemap(ctx)
+	xmlBody, err := h.svc.Sitemap(ctx)
+	if err != nil {
+		c.Header("Cache-Control", "no-store")
+		pkg.Fail(c, http.StatusServiceUnavailable, http.StatusServiceUnavailable, "sitemap 暂时不可用，请稍后重试")
+		return
+	}
 	c.Header("Cache-Control", "public, max-age=3600")
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(xmlBody))
 }
@@ -125,10 +131,9 @@ func (h *SEOHandler) Render(c *gin.Context) {
 
 	tpl, err := h.loadTemplate()
 	if err != nil {
-		if !h.warnedNoDist {
-			h.warnedNoDist = true
+		h.warnNoDistOnce.Do(func() {
 			logrus.WithError(err).Warnf("seo: load frontend index.html failed (SEO_STATIC_DIR=%s)", h.cfg.StaticDir)
-		}
+		})
 		body := h.renderStandalone(page)
 		h.writeHTML(c, page, body)
 		return

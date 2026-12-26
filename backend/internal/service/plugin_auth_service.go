@@ -344,12 +344,18 @@ type pluginAuthRepository interface {
 	RevokeByID(ctx context.Context, id int64, at time.Time) (bool, error)
 }
 
+// PluginAuthRegistry 校验发起授权的插件是否已在插件商店登记（可为空，仅测试/降级场景跳过）
+type PluginAuthRegistry interface {
+	VerifyPluginForAuthorization(ctx context.Context, pluginID, pluginName, pluginVersion string) error
+}
+
 // PluginAuthService 外部插件设备码授权服务
 type PluginAuthService struct {
-	repo    pluginAuthRepository
-	store   pluginDeviceStore
-	siteURL string
-	now     func() time.Time
+	repo     pluginAuthRepository
+	store    pluginDeviceStore
+	registry PluginAuthRegistry
+	siteURL  string
+	now      func() time.Time
 }
 
 // NewPluginAuthService 创建插件授权服务
@@ -368,6 +374,11 @@ func newPluginAuthServiceWithDeps(repo pluginAuthRepository, store pluginDeviceS
 		siteURL: site,
 		now:     func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// SetRegistry 注入插件商店登记校验器
+func (s *PluginAuthService) SetRegistry(registry PluginAuthRegistry) {
+	s.registry = registry
 }
 
 // hashPluginAuthSecret 对设备码 / 令牌做 SHA-256 十六进制摘要
@@ -450,6 +461,11 @@ func (s *PluginAuthService) StartDevice(ctx context.Context, in StartDeviceInput
 	scopes, ok := normalizePluginScopes(in.Scopes)
 	if !ok {
 		return nil, ErrInvalidInput
+	}
+	if s.registry != nil {
+		if err := s.registry.VerifyPluginForAuthorization(ctx, pluginID, pluginName, pluginVersion); err != nil {
+			return nil, err
+		}
 	}
 
 	deviceCode, err := generatePluginAuthRandom(32)

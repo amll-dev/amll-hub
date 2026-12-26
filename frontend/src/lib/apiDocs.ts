@@ -452,7 +452,7 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
         name: 'files',
         in: 'query',
         placeholder: '1768754400682-250306205-r6IrpmBd.ttml',
-        description: '歌词文件名（逗号分隔，最多 100 个）',
+        description: '歌词文件名（可重复传 files 参数，最多 100 个）',
       },
     ],
   },

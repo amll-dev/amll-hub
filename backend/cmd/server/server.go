@@ -364,6 +364,7 @@ func Run() {
 		cfg, db, pluginRepo, pluginVersionRepo, pluginReviewRepo, pluginAuditRepo, pluginCommentRepo, pluginRatingRepo,
 		pluginFileSvc, pluginValidator, pluginCatalogSvc,
 	)
+	pluginAuthSvc.SetRegistry(pluginStoreSvc)
 	pluginReviewSvc := service.NewPluginReviewService(
 		db, pluginRepo, pluginVersionRepo, pluginReviewRepo, pluginCatalogSvc,
 	)

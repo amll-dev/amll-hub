@@ -312,7 +312,7 @@ func (s *MusicAccountService) qqRawCall(
 		return nil, err
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("QM 接口 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawBody)))
+		return nil, fmt.Errorf("QM 接口 HTTP %d: %s", resp.StatusCode, clipUpstreamBody(rawBody))
 	}
 
 	var env struct {

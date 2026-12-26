@@ -23,7 +23,19 @@ export function useLyricPlayCounts(files: string[]): Record<string, number> {
 
   const { data } = useQuery({
     queryKey: queryKeys.lyricPlayCounts(uniqueFiles),
-    queryFn: () => api.getLyricPlayCounts(uniqueFiles),
+    queryFn: async () => {
+      // 后端单次最多接受 100 个文件名，超出时按 100 个一批分片请求后合并
+      const chunks: string[][] = [];
+      for (let i = 0; i < uniqueFiles.length; i += 100) {
+        chunks.push(uniqueFiles.slice(i, i + 100));
+      }
+      const results = await Promise.all(chunks.map((chunk) => api.getLyricPlayCounts(chunk)));
+      const counts: Record<string, number> = {};
+      for (const result of results) {
+        Object.assign(counts, result.counts);
+      }
+      return { counts };
+    },
     enabled: uniqueFiles.length > 0,
     staleTime: 60_000,
   });

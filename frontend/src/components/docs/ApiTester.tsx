@@ -5,7 +5,7 @@ import jsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { toast } from 'sonner';
 import { resolveApiUrl } from '@/lib/api';
-import { getToken } from '@/lib/auth';
+import { getToken, SYNC_SECRET_KEY as BEARER_TOKEN_KEY } from '@/lib/auth';
 import {
   formatEndpointPath,
   getApiDocEndpoint,
@@ -34,13 +34,14 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// resolveApiUrl('/') 在配置了 VITE_API_BASE 时返回 `${API_BASE}/`，未配置时返回 '/'；
+// 去掉尾部斜杠后回落到当前站点 origin，避免丢失生产 API 地址
 const API_BASE_URL =
   typeof window === 'undefined'
     ? ''
-    : resolveApiUrl('').replace(/\/+$/, '') || window.location.origin;
+    : resolveApiUrl('/').replace(/\/+$/, '') || window.location.origin;
 
 const DRAWER_WIDTH_KEY = 'amll_api_drawer_width';
-const BEARER_TOKEN_KEY = 'amll_sync_secret';
 
 function getInitialWidth(): number {
   if (typeof window !== 'undefined') {
@@ -57,7 +58,8 @@ function getInitialWidth(): number {
 
 function getInitialToken(): string {
   if (typeof window !== 'undefined') {
-    return getToken() || localStorage.getItem(BEARER_TOKEN_KEY) || '';
+    // 已保存的手动输入 token 优先，其次复用当前会话 JWT（仅在内存中，不回写 localStorage）
+    return localStorage.getItem(BEARER_TOKEN_KEY) || getToken() || '';
   }
   return '';
 }
@@ -292,6 +294,7 @@ function ApiTesterDrawer({
   const [monacoRef, setMonacoRef] = useState<typeof import('monaco-editor') | null>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
 
   // 主题变化同步（本站通过 html.dark 切换）
   useEffect(() => {
@@ -315,8 +318,13 @@ function ApiTesterDrawer({
     }
   }, [isDark, monacoRef]);
 
-  // 打开新的端点（或重复点击同一卡片）时重置全部输入与响应
+  // 打开新的端点（或重复点击同一卡片）时重置全部输入与响应，并取消旧端点的在途请求
   useEffect(() => {
+    requestSeqRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
     const nextPathParams = initialPathParams(endpoint);
     setPathParamsState(nextPathParams);
     setRequestUrl(`${API_BASE_URL}${formatEndpointPath(endpoint, nextPathParams)}`);
@@ -331,9 +339,16 @@ function ApiTesterDrawer({
     setRequestUrl(`${API_BASE_URL}${formatEndpointPath(endpoint, pathParamsState)}`);
   }, [endpoint, pathParamsState]);
 
-  useEffect(() => {
-    localStorage.setItem(BEARER_TOKEN_KEY, token);
-  }, [token]);
+  // 只有用户手动输入的 token 才持久化，避免把当前登录态 JWT 写入 localStorage
+  const handleTokenChange = (value: string) => {
+    setToken(value);
+    try {
+      if (value.trim()) localStorage.setItem(BEARER_TOKEN_KEY, value);
+      else localStorage.removeItem(BEARER_TOKEN_KEY);
+    } catch {
+      // 忽略存储异常
+    }
+  };
 
   useEffect(() => {
     document.documentElement.style.setProperty('--api-drawer-width', `${drawerWidth}px`);
@@ -417,6 +432,7 @@ function ApiTesterDrawer({
   };
 
   const handleCancel = () => {
+    requestSeqRef.current += 1;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -442,6 +458,10 @@ function ApiTesterDrawer({
       return;
     }
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const reqId = ++requestSeqRef.current;
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
@@ -514,6 +534,8 @@ function ApiTesterDrawer({
         }
       }
 
+      // 请求期间切换了端点 / 发了新请求 / 点了取消：丢弃旧响应，避免覆盖当前状态
+      if (requestSeqRef.current !== reqId) return;
       setResponse({
         loading: false,
         status: httpResponse.status,
@@ -524,6 +546,7 @@ function ApiTesterDrawer({
         error: null,
       });
     } catch (error) {
+      if (requestSeqRef.current !== reqId) return;
       const endTime = performance.now();
       const duration = Math.round(endTime - startTime);
       if (error instanceof Error && error.name === 'AbortError') {
@@ -540,7 +563,9 @@ function ApiTesterDrawer({
         });
       }
     } finally {
-      abortControllerRef.current = null;
+      if (requestSeqRef.current === reqId) {
+        abortControllerRef.current = null;
+      }
     }
   };
 
@@ -603,7 +628,7 @@ function ApiTesterDrawer({
                   <input
                     type="password"
                     value={token}
-                    onChange={(e) => setToken(e.target.value)}
+                    onChange={(e) => handleTokenChange(e.target.value)}
                     placeholder="4653679905858000d..."
                   />
                 </div>

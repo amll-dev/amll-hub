@@ -69,7 +69,7 @@ type QMMusicService struct {
 // NewQMMusicService 构造函数
 func NewQMMusicService(cfg *config.Config, redisClient *redis.Client) *QMMusicService {
 	cookie := strings.TrimSpace(cfg.QM.Cookie)
-	store := newQMCookieStore(redisClient, cfg.QM.CookieKey, cookie)
+	store := newQMCookieStore(redisClient, cfg.QM.CookieKey, cookie, cfg.Security.CredentialEncryptionKey)
 	loaded, _ := store.Load()
 
 	if loaded == "" {
@@ -125,12 +125,15 @@ func (s *QMMusicService) RefreshCredential(ctx context.Context) error {
 }
 
 // ClearCredential 彻底退出：清空内存与 Redis 凭据，重启后也不再回退环境变量初值
-func (s *QMMusicService) ClearCredential() {
+func (s *QMMusicService) ClearCredential() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.store.Clear()
+	if err := s.store.Clear(); err != nil {
+		return err
+	}
 	s.client = qm.NewClient("", qm.WithCookieStore(s.store))
 	logrus.Info("qm credential cleared")
+	return nil
 }
 
 // Search 搜索歌曲，limit 收敛到 1..100

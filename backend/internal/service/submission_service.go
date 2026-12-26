@@ -713,6 +713,7 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 	var prevVersionID *int64
 	var prevFileName, prevStatus string
 	var newVersionID, historyID int64
+	var revisionSnapshot *model.Submission
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		su, err := s.subRepo.GetByIDForUpdate(ctx, tx, id)
 		if err != nil {
@@ -728,14 +729,16 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 		}
 		prevFileName = su.FileName
 		prevStatus = su.Status
+		revisionSnapshot = su.SnapshotRevision()
 		if su.CurrentFileVersionID != nil {
 			prev := *su.CurrentFileVersionID
 			prevVersionID = &prev
 		}
 
-		// 仅 need_revision 状态下重置为 pending，其余状态（如 missing_audio）保持不变
+		// need_revision / revised（待确认修订版）上传新文件后都重新回到 pending；
+		// revised 的旧修订版字段与 SaveSubmitterContent 一致地清空
 		newStatus := ""
-		if su.Status == model.StatusNeedRevision {
+		if su.Status == model.StatusNeedRevision || su.Status == model.StatusRevised {
 			newStatus = model.StatusPending
 		}
 
@@ -786,6 +789,20 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 		if err := s.subRepo.UpdateFile(ctx, tx, id, fileName, metaUpdate, newStatus); err != nil {
 			return err
 		}
+		if su.Status == model.StatusRevised {
+			if err := tx.WithContext(ctx).Model(&model.Submission{}).
+				Where("id = ?", id).
+				Updates(map[string]any{
+					"revision_file_key":      "",
+					"revision_ttml":          nil,
+					"revision_metadata":      model.JSONObject{},
+					"revision_at":            nil,
+					"revision_reviewer":      "",
+					"revision_reviewer_info": nil,
+				}).Error; err != nil {
+				return err
+			}
+		}
 		// 新上传的文件追加为一个新版本，并设为当前版本
 		nextNo, err := s.versions.NextVersionNoTx(ctx, tx, id)
 		if err != nil {
@@ -822,7 +839,7 @@ func (s *SubmissionService) UpdateFile(ctx context.Context, user *SubmissionUser
 	if tempKey != "" {
 		if err := s.files.PutTTMLAt(ctx, PendingLyricKey(fileName), prepared); err != nil {
 			// 转正失败：撤销刚追加的版本与文件历史，并把当前版本指针恢复为更新前的值
-			if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus, nil); rbErr != nil {
+			if rbErr := s.rollbackFileUpdate(ctx, id, newVersionID, historyID, prevVersionID, prevFileName, prevStatus, revisionSnapshot); rbErr != nil {
 				logrus.WithError(rbErr).WithField("submission_id", id).
 					Error("rollback file update failed, manual fix required")
 			}

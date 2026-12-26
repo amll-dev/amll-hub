@@ -14,11 +14,12 @@ import { headerLightTextAtom, headerTransparentAtom } from '@/atoms/header';
 
 const baseNavItems = [
   { to: '/ncm', label: '音乐获取', requireLogin: true },
-  { to: '/lyrics-search', label: '歌词搜索', requireLogin: false },
   { to: '/ranking', label: '排行榜', requireLogin: false },
   { to: '/daily', label: '每日推荐', requireLogin: false },
   { to: '/creator', label: '创作中心', requireLogin: true },
 ];
+
+const docsNavItem = { to: '/docs', label: '文档', requireLogin: false };
 
 export function Header() {
   const [scrolled, setScrolled] = useState(false);
@@ -39,8 +40,9 @@ export function Header() {
             label: user.isReviewer ? '审核中心' : '管理中心',
             requireLogin: true,
           },
+          docsNavItem,
         ]
-      : baseNavItems;
+      : [...baseNavItems, docsNavItem];
 
   useMotionValueEvent(scrollY, 'change', (latest) => {
     setScrolled(latest > 8);
@@ -83,7 +85,7 @@ export function Header() {
         boxShadow: transparent || !scrolled ? 'none' : '0 1px 0 0 var(--amll-line)',
       }}
     >
-      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-4">
         {/* 左侧：logo + 搜索框槽位 */}
         <div className="flex min-w-0 items-center gap-3">
           <Link
@@ -200,7 +202,7 @@ export function Header() {
           layout={!scrolled}
           layoutDependency={hasQuery}
           transition={{ layout: { duration: 0.45, ease: [0.2, 0.8, 0.2, 1] } }}
-          className="flex shrink-0 items-center gap-3"
+          className="flex shrink-0 items-center justify-self-end gap-3"
         >
           {user && (
             <NotificationBellResponsive className={lightText ? `text-white ${overlayDrop}` : ''} />

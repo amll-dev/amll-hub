@@ -410,6 +410,42 @@ func TestPluginAuthTokenValidationAndSelfRevoke(t *testing.T) {
 	}
 }
 
+type fakePluginRegistry struct {
+	err   error
+	calls int
+}
+
+func (r *fakePluginRegistry) VerifyPluginForAuthorization(_ context.Context, _, _, _ string) error {
+	r.calls++
+	return r.err
+}
+
+func TestPluginAuthStartDeviceValidatesRegistry(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := newTestPluginAuthService()
+	registry := &fakePluginRegistry{}
+	svc.SetRegistry(registry)
+	start, err := svc.StartDevice(ctx, StartDeviceInput{
+		PluginID:   "amllhub.auth",
+		PluginName: "AMLL Hub",
+		Scopes:     []string{PluginScopeProfileRead},
+	})
+	if err != nil || start.DeviceCode == "" {
+		t.Fatalf("registered plugin should start: start=%+v err=%v", start, err)
+	}
+	if registry.calls != 1 {
+		t.Fatalf("registry calls = %d, want 1", registry.calls)
+	}
+	registry.err = ErrInvalidInput
+	if _, err := svc.StartDevice(ctx, StartDeviceInput{
+		PluginID:   "evil.site",
+		PluginName: "AMLL Hub",
+		Scopes:     []string{PluginScopeLyricsSubmit},
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unregistered plugin should be rejected, got %v", err)
+	}
+}
+
 func TestPluginAuthRoleScopesHelpers(t *testing.T) {
 	if _, ok := normalizePluginScopes([]string{PluginScopeLyricsSearch, "unknown"}); ok {
 		t.Fatal("unknown scope should be rejected")

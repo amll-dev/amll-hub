@@ -17,12 +17,12 @@ import {
 import {
   BadgeCheck,
   Bell,
-  BookOpen,
   LogOut,
   Monitor,
   Moon,
   Package,
   Palette,
+  Search,
   Sun,
   User,
   SquareUser,
@@ -126,6 +126,18 @@ export function UserMenu() {
             </Link>
           </DropdownMenuItem>
 
+          <DropdownMenuItem asChild>
+            <Link
+              to="/lyrics-search"
+              onClick={nav}
+              onMouseEnter={() => preloadRoute('/lyrics-search')}
+              className="cursor-pointer"
+            >
+              <Search className="h-4 w-4" />
+              歌词搜索
+            </Link>
+          </DropdownMenuItem>
+
           {/* 主题二级菜单 */}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="cursor-pointer">
@@ -190,18 +202,6 @@ export function UserMenu() {
             >
               <Package className="h-4 w-4" />
               插件商店
-            </Link>
-          </DropdownMenuItem>
-
-          <DropdownMenuItem asChild>
-            <Link
-              to="/docs"
-              onClick={nav}
-              onMouseEnter={() => preloadRoute('/docs')}
-              className="cursor-pointer"
-            >
-              <BookOpen className="h-4 w-4" />
-              文档
             </Link>
           </DropdownMenuItem>
         </div>

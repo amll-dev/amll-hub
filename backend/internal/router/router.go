@@ -437,7 +437,8 @@ func New(deps RouterDeps) *gin.Engine {
 
 			// 插件侧（插件令牌 ahp_）：查询身份、退出授权
 			pluginToken := middleware.PluginAuth(pluginAuthH, "")
-			pluginAuth.GET("/me", pluginToken, pluginAuthH.Me)
+			pluginMe := middleware.PluginAuth(pluginAuthH, service.PluginScopeProfileRead)
+			pluginAuth.GET("/me", pluginMe, pluginAuthH.Me)
 			pluginAuth.POST("/revoke", pluginToken, pluginAuthH.RevokeSelf)
 
 			// 插件侧（需要投稿权限）：校验 / 上传 / 创建投稿，复用现有 handler

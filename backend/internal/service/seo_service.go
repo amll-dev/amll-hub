@@ -32,6 +32,9 @@ type PageSEO struct {
 	JSONLD    []map[string]any
 	// BodyHTML 注入到 #root 内的无脚本可读正文（已转义/已消毒）
 	BodyHTML string
+
+	// transient 标记故障降级页（如上游暂不可用），只做短缓存
+	transient bool
 }
 
 const (
@@ -43,10 +46,16 @@ const (
 	seoHomeTitle = "AMLL Hub — AMLL TTML DB 歌词库"
 	seoHomeDesc  = "Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词"
 
-	seoPageCacheTTL    = 10 * time.Minute
-	seoSitemapCacheTTL = time.Hour
-	// sitemap 单文件上限按协议为 50000，这里留余量给静态/详情页
-	seoSitemapMaxLyricURLs = 45000
+	seoPageCacheTTL = 10 * time.Minute
+	// 404 与故障降级页只做短缓存，避免瞬时故障被固定 10 分钟
+	seoTransientCacheTTL = time.Minute
+	seoSitemapCacheTTL   = time.Hour
+	// sitemap 单文件上限按协议为 50000，各数据源配额之和不得超过该值
+	seoSitemapMaxURLs            = 50000
+	seoSitemapMaxLyricURLs       = 30000
+	seoSitemapMaxSubmissionURLs  = 2000
+	seoSitemapMaxRequestURLs     = 2000
+	seoSitemapMaxPlaceholderURLs = 2000
 )
 
 var (
@@ -76,6 +85,9 @@ type SeoService struct {
 	cacheMu   sync.RWMutex
 	pageCache map[string]seoPageCacheEntry
 
+	resolveMu       sync.Mutex
+	resolveInFlight map[string]*seoResolveCall
+
 	sitemapMu      sync.Mutex
 	sitemapXML     string
 	sitemapExpires time.Time
@@ -84,6 +96,11 @@ type SeoService struct {
 type seoPageCacheEntry struct {
 	page    *PageSEO
 	expires time.Time
+}
+
+type seoResolveCall struct {
+	done chan struct{}
+	page *PageSEO
 }
 
 // NewSeoService 创建 SeoService。
@@ -193,6 +210,17 @@ func (s *SeoService) privatePage(title string) *PageSEO {
 	}
 }
 
+// temporaryUnavailablePage 上游故障时的临时不可用页（503 + noindex，只做短缓存）
+func (s *SeoService) temporaryUnavailablePage(canonical, heading, message string) *PageSEO {
+	page := s.simplePage("暂时无法加载 · AMLL Hub", message)
+	page.Status = 503
+	page.Canonical = canonical
+	page.Robots = seoRobotsNoindex
+	page.transient = true
+	page.BodyHTML = `<h1>` + html.EscapeString(heading) + `</h1><p>` + html.EscapeString(message) + `</p>`
+	return page
+}
+
 // Resolve 解析页面 SEO（带进程内短缓存）。
 func (s *SeoService) Resolve(ctx context.Context, rawPath, rawQuery string) *PageSEO {
 	p := normalizeSEOPath(rawPath)
@@ -217,6 +245,27 @@ func (s *SeoService) Resolve(ctx context.Context, rawPath, rawQuery string) *Pag
 		return entry.page
 	}
 
+	// 同 key 并发请求合并：只解析一次，其他请求等待同一结果
+	s.resolveMu.Lock()
+	if s.resolveInFlight == nil {
+		s.resolveInFlight = make(map[string]*seoResolveCall)
+	}
+	if call, ok := s.resolveInFlight[key]; ok {
+		s.resolveMu.Unlock()
+		select {
+		case <-call.done:
+			return call.page
+		case <-ctx.Done():
+			fallback := s.notFoundPage()
+			fallback.Canonical = p
+			fallback.transient = true
+			return fallback
+		}
+	}
+	call := &seoResolveCall{done: make(chan struct{})}
+	s.resolveInFlight[key] = call
+	s.resolveMu.Unlock()
+
 	page := s.resolveUncached(ctx, p, rawQuery)
 	if page == nil {
 		page = s.notFoundPage()
@@ -225,12 +274,22 @@ func (s *SeoService) Resolve(ctx context.Context, rawPath, rawQuery string) *Pag
 		page.Canonical = p
 	}
 
+	ttl := seoPageCacheTTL
+	if page.Status == 404 || page.transient {
+		ttl = seoTransientCacheTTL
+	}
 	s.cacheMu.Lock()
 	if len(s.pageCache) > 2000 {
 		s.pageCache = make(map[string]seoPageCacheEntry)
 	}
-	s.pageCache[key] = seoPageCacheEntry{page: page, expires: now.Add(seoPageCacheTTL)}
+	s.pageCache[key] = seoPageCacheEntry{page: page, expires: now.Add(ttl)}
 	s.cacheMu.Unlock()
+
+	s.resolveMu.Lock()
+	call.page = page
+	delete(s.resolveInFlight, key)
+	close(call.done)
+	s.resolveMu.Unlock()
 	return page
 }
 
@@ -258,6 +317,8 @@ func (s *SeoService) resolveUncached(ctx context.Context, p, rawQuery string) *P
 		page.Canonical = "/lyrics-search"
 		page.BodyHTML = `<h1>平台歌词搜索</h1><p>搜索并查看各平台歌词</p>`
 		return page
+	case p == "/plugin-auth":
+		return s.privatePage("插件授权 · AMLL Hub")
 	case p == "/ncm":
 		return s.toolPage(
 			"音乐获取 · AMLL Hub",
@@ -496,7 +557,7 @@ func (s *SeoService) homePage(ctx context.Context) *PageSEO {
 	var b strings.Builder
 	b.WriteString("<h1>AMLL Hub — AMLL 逐词歌词库 · TTML 歌词检索与投稿</h1>")
 	b.WriteString("<p>Apple Music Like Lyrics 歌词社区 · 搜索、发现、贡献逐词歌词</p>")
-	b.WriteString("<p>AMLL Hub 是原 AMLL DB（amlldb）歌词站的升级版，旧站账号可直接登录。</p>")
+	b.WriteString("<p>AMLL Hub 是原 AMLL DB（amlldb）歌词站的重构版。</p>")
 	b.WriteString("<h2>站内功能</h2><ul>")
 	b.WriteString(`<li><a href="/">词库歌词搜索</a>：按歌名、歌手、专辑、歌词、作者等检索已收录的 TTML 逐词歌词，也可搜索用户与社区内容</li>`)
 	b.WriteString(`<li>歌词查看：逐字高亮、背景歌词、翻译与音译显示，支持查看历史版本与下载 TTML 文件</li>`)
@@ -671,7 +732,7 @@ func (s *SeoService) lyricPage(ctx context.Context, filename string) *PageSEO {
 			return s.notFoundPage()
 		}
 		logrus.WithError(err).Warnf("seo: view lyric %s failed", filename)
-		return s.notFoundPage()
+		return s.temporaryUnavailablePage("/lyric/"+url.PathEscape(filename), "歌词暂时无法加载", "歌词服务暂时不可用，请稍后重试。")
 	}
 
 	titles := seoMetadataNames(resp.Metadata, "musicName")
@@ -774,7 +835,7 @@ func (s *SeoService) lyricVersionsPage(ctx context.Context, filename string) *Pa
 			return s.notFoundPage()
 		}
 		logrus.WithError(err).Warnf("seo: list lyric versions %s failed", filename)
-		return s.notFoundPage()
+		return s.temporaryUnavailablePage("/lyric/"+url.PathEscape(filename)+"/versions", "歌词历史版本暂时无法加载", "歌词服务暂时不可用，请稍后重试。")
 	}
 	songTitle := "未知歌曲"
 	if len(res.MusicNames) > 0 && strings.TrimSpace(res.MusicNames[0]) != "" {
@@ -1002,6 +1063,7 @@ func (s *SeoService) userPage(ctx context.Context, name string) *PageSEO {
 		page := s.simplePage(name+" 的个人主页 · AMLL Hub", "查看 AMLL Hub 用户的公开资料、歌词投稿与社区贡献记录。")
 		page.Canonical = "/user/" + url.PathEscape(name)
 		page.Robots = seoRobotsNoindex
+		page.transient = true
 		page.BodyHTML = `<h1>` + html.EscapeString(name) + ` 的个人主页</h1><p>暂时无法加载用户资料，请稍后重试。</p>`
 		return page
 	}
@@ -1175,7 +1237,7 @@ func (s *SeoService) requestPage(ctx context.Context, rawID string) *PageSEO {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	item, err := s.reqs.Get(ctx, id, "")
-	if err != nil {
+	if err != nil || item.MergedIntoID != nil {
 		return s.notFoundPage()
 	}
 	songTitle := strings.TrimSpace(item.SongName)
@@ -1318,7 +1380,7 @@ func (s *SeoService) RobotsTxt() string {
 		"/api/", "/v1/", "/review", "/profile", "/messages", "/bind-account",
 		"/register", "/reset-password", "/auth/", "/creator/lyrics/editor",
 		"/creator/plugins", "/creator/requests/*/edit", "/creator/placeholders/*/edit",
-		"/stats",
+		"/plugin-auth", "/stats",
 	}
 	for _, p := range disallow {
 		b.WriteString("Disallow: ")
@@ -1356,16 +1418,20 @@ func seoISO(t time.Time) string {
 }
 
 // Sitemap 生成 sitemap.xml（进程内缓存 1 小时）。
-func (s *SeoService) Sitemap(ctx context.Context) string {
+// 任一数据源查询失败时返回错误且不刷新缓存，避免把残缺结果缓存 1 小时。
+func (s *SeoService) Sitemap(ctx context.Context) (string, error) {
 	s.sitemapMu.Lock()
 	defer s.sitemapMu.Unlock()
 	now := time.Now()
 	if s.sitemapXML != "" && s.sitemapExpires.After(now) {
-		return s.sitemapXML
+		return s.sitemapXML, nil
 	}
 
 	urls := make([]seoSitemapURL, 0, 256)
 	add := func(path string, lastmod time.Time, freq string, priority string) {
+		if len(urls) >= seoSitemapMaxURLs {
+			return
+		}
 		u := seoSitemapURL{
 			loc:        s.abs(path),
 			lastmod:    seoISO(lastmod),
@@ -1389,12 +1455,13 @@ func (s *SeoService) Sitemap(ctx context.Context) string {
 
 	// 文档
 	if s.docs != nil {
-		if items, err := s.docs.ListNav(ctx); err == nil {
-			for _, item := range items {
-				add("/docs/"+url.PathEscape(item.Slug), item.UpdatedAt, "weekly", "0.7")
-			}
-		} else {
+		items, err := s.docs.ListNav(ctx)
+		if err != nil {
 			logrus.WithError(err).Warn("seo: sitemap list docs failed")
+			return "", fmt.Errorf("sitemap docs: %w", err)
+		}
+		for _, item := range items {
+			add("/docs/"+url.PathEscape(item.Slug), item.UpdatedAt, "weekly", "0.7")
 		}
 	}
 
@@ -1405,7 +1472,7 @@ func (s *SeoService) Sitemap(ctx context.Context) string {
 			items, total, err := s.plugins.ListPublic(ctx, repository.PluginListQuery{Page: page, PageSize: pageSize, Sort: "downloads"})
 			if err != nil {
 				logrus.WithError(err).Warn("seo: sitemap list plugins failed")
-				break
+				return "", fmt.Errorf("sitemap plugins: %w", err)
 			}
 			for _, item := range items {
 				if item.Plugin.PluginKey == "" {
@@ -1421,39 +1488,43 @@ func (s *SeoService) Sitemap(ctx context.Context) string {
 
 	if s.repo != nil {
 		// 歌词详情
-		if rows, err := s.repo.ListLyricFiles(ctx, seoSitemapMaxLyricURLs); err == nil {
-			for _, row := range rows {
-				if strings.TrimSpace(row.RawLyricFile) == "" {
-					continue
-				}
-				add("/lyric/"+url.PathEscape(row.RawLyricFile), row.UpdatedAt, "weekly", "0.6")
-			}
-		} else {
+		lyricRows, err := s.repo.ListLyricFiles(ctx, seoSitemapMaxLyricURLs)
+		if err != nil {
 			logrus.WithError(err).Warn("seo: sitemap list lyrics failed")
+			return "", fmt.Errorf("sitemap lyrics: %w", err)
+		}
+		for _, row := range lyricRows {
+			if strings.TrimSpace(row.RawLyricFile) == "" {
+				continue
+			}
+			add("/lyric/"+url.PathEscape(row.RawLyricFile), row.UpdatedAt, "weekly", "0.6")
 		}
 		// 投稿详情
-		if rows, err := s.repo.ListSubmissionIDs(ctx, 10000); err == nil {
-			for _, row := range rows {
-				add(fmt.Sprintf("/creator/gallery/detail?id=%d", row.ID), row.UpdatedAt, "weekly", "0.5")
-			}
-		} else {
+		submissionRows, err := s.repo.ListSubmissionIDs(ctx, seoSitemapMaxSubmissionURLs)
+		if err != nil {
 			logrus.WithError(err).Warn("seo: sitemap list submissions failed")
+			return "", fmt.Errorf("sitemap submissions: %w", err)
+		}
+		for _, row := range submissionRows {
+			add(fmt.Sprintf("/creator/gallery/detail?id=%d", row.ID), row.UpdatedAt, "weekly", "0.5")
 		}
 		// 歌词请愿
-		if rows, err := s.repo.ListRequestIDs(ctx, 10000); err == nil {
-			for _, row := range rows {
-				add(fmt.Sprintf("/creator/requests/%d", row.ID), row.UpdatedAt, "weekly", "0.5")
-			}
-		} else {
+		requestRows, err := s.repo.ListRequestIDs(ctx, seoSitemapMaxRequestURLs)
+		if err != nil {
 			logrus.WithError(err).Warn("seo: sitemap list requests failed")
+			return "", fmt.Errorf("sitemap requests: %w", err)
+		}
+		for _, row := range requestRows {
+			add(fmt.Sprintf("/creator/requests/%d", row.ID), row.UpdatedAt, "weekly", "0.5")
 		}
 		// 歌词制作占位
-		if rows, err := s.repo.ListPlaceholderIDs(ctx, 10000); err == nil {
-			for _, row := range rows {
-				add(fmt.Sprintf("/creator/placeholders/%d", row.ID), row.UpdatedAt, "weekly", "0.5")
-			}
-		} else {
+		placeholderRows, err := s.repo.ListPlaceholderIDs(ctx, seoSitemapMaxPlaceholderURLs)
+		if err != nil {
 			logrus.WithError(err).Warn("seo: sitemap list placeholders failed")
+			return "", fmt.Errorf("sitemap placeholders: %w", err)
+		}
+		for _, row := range placeholderRows {
+			add(fmt.Sprintf("/creator/placeholders/%d", row.ID), row.UpdatedAt, "weekly", "0.5")
 		}
 	}
 
@@ -1487,5 +1558,5 @@ func (s *SeoService) Sitemap(ctx context.Context) string {
 
 	s.sitemapXML = b.String()
 	s.sitemapExpires = now.Add(seoSitemapCacheTTL)
-	return s.sitemapXML
+	return s.sitemapXML, nil
 }
