@@ -131,9 +131,9 @@ func writeMusicAccountErr(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrMusicCredentialInvalid):
 		pkg.BadRequest(c, "Cookie 无效或已过期")
 	case errors.Is(err, service.ErrUpstreamUnavailable):
+		// 上游详情（含截断后的响应体）只进日志，不回传前端
 		logrus.WithError(err).Warn("music account upstream error")
-		pkg.Fail(c, http.StatusBadGateway, http.StatusBadGateway,
-			musicAccountErrDetail(err, service.ErrUpstreamUnavailable, "上游服务暂不可用"))
+		pkg.Fail(c, http.StatusBadGateway, http.StatusBadGateway, "上游服务暂不可用，请稍后重试")
 	default:
 		logrus.WithError(err).Error("music account operation failed")
 		pkg.InternalError(c, "操作失败")

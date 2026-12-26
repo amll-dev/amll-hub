@@ -57,12 +57,13 @@ func (r *SeoRepo) ListSubmissionIDs(ctx context.Context, limit int) ([]SeoIDRow,
 	return rows, err
 }
 
-// ListRequestIDs 返回全部歌词请愿 ID（公开详情页）。
+// ListRequestIDs 返回未合并隐藏的歌词请愿 ID（公开详情页）。
 func (r *SeoRepo) ListRequestIDs(ctx context.Context, limit int) ([]SeoIDRow, error) {
 	var rows []SeoIDRow
 	err := r.db.WithContext(ctx).
 		Table("lyric_requests").
 		Select("id, updated_at").
+		Where("merged_into_id IS NULL").
 		Order("updated_at DESC").
 		Limit(limit).
 		Scan(&rows).Error

@@ -67,7 +67,8 @@ type SecurityConfig struct {
 	LoginNotifyEnabled bool
 	// IPDBFile ipip.net IP 库路径（17mon .dat 或 ipdb .ipdb），
 	// 默认使用仓库内 backend/data/ipipfree.ipdb；留空时退化为网段判定
-	IPDBFile string
+	IPDBFile                string
+	CredentialEncryptionKey string
 }
 
 // SEOConfig 服务端 HTML 注入 / sitemap / robots 配置
@@ -677,8 +678,9 @@ func Load() (*Config, error) {
 			SiteURL:         strings.TrimSuffix(v.GetString("SITE_URL"), "/"),
 		},
 		Security: SecurityConfig{
-			LoginNotifyEnabled: v.GetBool("SECURITY_LOGIN_NOTIFY_ENABLED"),
-			IPDBFile:           strings.TrimSpace(v.GetString("SECURITY_IP_DB_FILE")),
+			LoginNotifyEnabled:      v.GetBool("SECURITY_LOGIN_NOTIFY_ENABLED"),
+			IPDBFile:                strings.TrimSpace(v.GetString("SECURITY_IP_DB_FILE")),
+			CredentialEncryptionKey: strings.TrimSpace(v.GetString("CREDENTIAL_ENCRYPTION_KEY")),
 		},
 		SEO: SEOConfig{
 			Enabled:            v.GetBool("SEO_ENABLED"),

@@ -255,7 +255,13 @@ func (h *PluginAuthHandler) RevokeSelf(c *gin.Context) {
 func writePluginAuthErr(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidInput):
-		pkg.BadRequest(c, "请求参数非法")
+		msg := "请求参数非法"
+		if err != service.ErrInvalidInput {
+			if detail := strings.TrimSpace(strings.TrimPrefix(err.Error(), service.ErrInvalidInput.Error())); detail != "" {
+				msg = strings.TrimPrefix(detail, ": ")
+			}
+		}
+		pkg.BadRequest(c, msg)
 	case errors.Is(err, service.ErrPluginAuthCodeExpired):
 		pkg.Fail(c, http.StatusGone, http.StatusGone, "授权请求已过期，请回到 AMLL TTML Tool 重新发起登录")
 	case errors.Is(err, service.ErrPluginAuthCodeHandled):

@@ -319,7 +319,7 @@ func (s *MusicAccountService) neteaseEAPIRequest(
 		return nil, nil, err
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, nil, fmt.Errorf("网易云接口 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, nil, fmt.Errorf("网易云接口 HTTP %d: %s", resp.StatusCode, clipUpstreamBody(body))
 	}
 
 	setCookies := make(map[string]string)
@@ -376,7 +376,7 @@ func (s *MusicAccountService) neteaseWEAPIRequest(
 		return nil, err
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("网易云接口 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("网易云接口 HTTP %d: %s", resp.StatusCode, clipUpstreamBody(body))
 	}
 	return body, nil
 }

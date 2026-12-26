@@ -188,6 +188,26 @@ func (v *PluginValidator) validateAMLLPlayerScript(raw []byte) *PluginValidation
 	if name != "" && pkg.UTF16Len(name) > amllPlayerNameMaxChars {
 		issues = append(issues, PluginIssue{Path: "/meta/name", Message: "must contain at most 128 characters"})
 	}
+	if author, ok := meta["author"].(string); ok && pkg.UTF16Len(author) > 256 {
+		issues = append(issues, PluginIssue{Path: "/meta/author", Message: "must contain at most 256 characters"})
+	}
+	if raw, exists := meta["homepage"]; exists {
+		homepage, ok := raw.(string)
+		if !ok {
+			issues = append(issues, PluginIssue{Path: "/meta/homepage", Message: "must appear only once"})
+		} else {
+			homepage = strings.TrimSpace(homepage)
+			if homepage != "" {
+				if pkg.UTF16Len(homepage) > 500 {
+					issues = append(issues, PluginIssue{Path: "/meta/homepage", Message: "must contain at most 500 characters"})
+				} else if !strings.HasPrefix(strings.ToLower(homepage), "https://") {
+					issues = append(issues, PluginIssue{Path: "/meta/homepage", Message: "must be a valid https URL"})
+				} else if _, err := validateExternalURL(homepage); err != nil {
+					issues = append(issues, PluginIssue{Path: "/meta/homepage", Message: "must be a valid https URL"})
+				}
+			}
+		}
+	}
 
 	if strings.TrimSpace(body) == "" {
 		issues = append(issues, PluginIssue{Path: "/", Message: "扩展脚本内容为空"})

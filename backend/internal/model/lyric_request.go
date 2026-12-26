@@ -27,8 +27,10 @@ type LyricRequest struct {
 	SupportCount  int        `gorm:"column:support_count;not null;default:0" json:"supportCount"`
 	RequestCount  int        `gorm:"column:request_count;not null;default:1" json:"requestCount"`
 	CompletedAt   *time.Time `gorm:"column:completed_at" json:"completedAt"`
-	CreatedAt     time.Time  `gorm:"not null;default:CURRENT_TIMESTAMP" json:"createdAt"`
-	UpdatedAt     time.Time  `gorm:"not null;default:CURRENT_TIMESTAMP" json:"updatedAt"`
+	// MergedIntoID 被合并到的目标请愿 ID；非空表示本条已隐藏
+	MergedIntoID *int64    `gorm:"column:merged_into_id" json:"-"`
+	CreatedAt    time.Time `gorm:"not null;default:CURRENT_TIMESTAMP" json:"createdAt"`
+	UpdatedAt    time.Time `gorm:"not null;default:CURRENT_TIMESTAMP" json:"updatedAt"`
 }
 
 func (LyricRequest) TableName() string { return "lyric_requests" }

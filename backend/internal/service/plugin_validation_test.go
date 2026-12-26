@@ -557,6 +557,30 @@ func TestPluginValidator_AMLLPlayerMetadataRules(t *testing.T) {
 		}
 	})
 
+	t.Run("author and homepage limits", func(t *testing.T) {
+		base := "// @id net.stevexmh.demo\n// @version 1.0.0\n// @icon https://example.com/a.png\n"
+		longAuthor := base + "// @author " + strings.Repeat("a", 257) + "\nconsole.log(1)"
+		result := v.Validate([]byte(longAuthor))
+		if result.OK || !hasIssue(result, "/meta/author") {
+			t.Fatalf("author > 256 should be rejected, issues: %+v", result.Issues)
+		}
+		longHomepage := base + "// @homepage https://example.com/" + strings.Repeat("a", 490) + "\nconsole.log(1)"
+		result = v.Validate([]byte(longHomepage))
+		if result.OK || !hasIssue(result, "/meta/homepage") {
+			t.Fatalf("homepage > 500 should be rejected, issues: %+v", result.Issues)
+		}
+		insecureHomepage := base + "// @homepage http://example.com\nconsole.log(1)"
+		result = v.Validate([]byte(insecureHomepage))
+		if result.OK || !hasIssue(result, "/meta/homepage") {
+			t.Fatalf("http homepage should be rejected, issues: %+v", result.Issues)
+		}
+		valid := base + "// @author " + strings.Repeat("a", 256) + "\n// @homepage https://example.com\nconsole.log(1)"
+		result = v.Validate([]byte(valid))
+		if !result.OK {
+			t.Fatalf("valid author/homepage should be accepted, issues: %+v", result.Issues)
+		}
+	})
+
 	t.Run("non-extension text and binary rejected", func(t *testing.T) {
 		if result := v.Validate([]byte("console.log(1)")); result.OK {
 			t.Fatal("script without metadata header must be rejected")

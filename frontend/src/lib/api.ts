@@ -367,10 +367,12 @@ export const api = {
     return request<LyricPlayRankingResult>(`/api/v1/lyric-plays/ranking${qs}`);
   },
 
-  /** 批量查询歌词播放量 GET /api/v1/lyric-plays/counts */
+  /** 批量查询歌词播放量 GET /api/v1/lyric-plays/counts（重复 files 参数） */
   getLyricPlayCounts(files: string[]): Promise<LyricPlayCountsResult> {
-    const qs = buildQuery({ files: files.join(',') });
-    return request<LyricPlayCountsResult>(`/api/v1/lyric-plays/counts${qs}`);
+    const sp = new URLSearchParams();
+    for (const file of files) sp.append('files', file);
+    const qs = sp.toString();
+    return request<LyricPlayCountsResult>(`/api/v1/lyric-plays/counts${qs ? `?${qs}` : ''}`);
   },
   search(params: {
     q: string;

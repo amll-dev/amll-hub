@@ -109,6 +109,8 @@ export interface QrTicketStatus {
 
 const TOKEN_KEY = 'amll_hub_token';
 const USER_KEY = 'amll_hub_user';
+/** API 调试器手动输入的 Bearer Token 存储键（不保存登录态 JWT） */
+export const SYNC_SECRET_KEY = 'amll_sync_secret';
 
 export function getToken(): string | null {
   try {
@@ -164,6 +166,12 @@ export function clearStoredUser(): void {
 export function clearAuth(): void {
   clearToken();
   clearStoredUser();
+  try {
+    // 同步/调试用的手动 token 也一并清理，避免共享设备残留 JWT
+    localStorage.removeItem(SYNC_SECRET_KEY);
+  } catch {
+    // 忽略
+  }
 }
 
 // 后端 POST /api/v1/auth/github/bind/info 返回（绑定页预填信息）

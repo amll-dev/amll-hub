@@ -68,31 +68,29 @@ func (h *LyricPlayHandler) Ranking(c *gin.Context) {
 	pkg.OK(c, result)
 }
 
-// Counts GET /api/v1/lyric-plays/counts?files=a.ttml,b.ttml
-// 批量查询歌词文件的总播放量（最多 100 个，逗号分隔或重复传 files 参数）
+// Counts GET /api/v1/lyric-plays/counts?files=a.ttml&files=b.ttml
+// 批量查询歌词文件的总播放量（最多 100 个，每个 files 参数一个文件名，可重复传）
 func (h *LyricPlayHandler) Counts(c *gin.Context) {
 	rawValues := c.QueryArray("files")
-	files := make([]string, 0, 16)
-	seen := make(map[string]struct{})
+	files := make([]string, 0, len(rawValues))
+	seen := make(map[string]struct{}, len(rawValues))
 	for _, raw := range rawValues {
-		for _, part := range strings.Split(raw, ",") {
-			file := strings.TrimSpace(part)
-			if file == "" {
-				continue
-			}
-			if len(file) > lyricPlayCountsMaxFileLen {
-				pkg.BadRequest(c, "歌词文件名过长")
-				return
-			}
-			if _, ok := seen[file]; ok {
-				continue
-			}
-			seen[file] = struct{}{}
-			files = append(files, file)
+		file := strings.TrimSpace(raw)
+		if file == "" {
+			continue
 		}
+		if len(file) > lyricPlayCountsMaxFileLen {
+			pkg.BadRequest(c, "歌词文件名过长")
+			return
+		}
+		if _, ok := seen[file]; ok {
+			continue
+		}
+		seen[file] = struct{}{}
+		files = append(files, file)
 	}
 	if len(files) == 0 {
-		pkg.BadRequest(c, "缺少 files 参数（逗号分隔的歌词文件名，最多 100 个）")
+		pkg.BadRequest(c, "缺少 files 参数（可重复传 files=歌词文件名，最多 100 个）")
 		return
 	}
 	if len(files) > lyricPlayCountsMaxFiles {

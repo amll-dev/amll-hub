@@ -64,6 +64,38 @@ func (e *PluginIssueError) Error() string {
 
 func (e *PluginIssueError) Unwrap() error { return ErrPluginValidation }
 
+// VerifyPluginForAuthorization 设备码发起授权时校验插件已在商店登记且名称/版本一致，
+// 防止任意站点冒充商店内的官方插件申请授权。
+func (s *PluginStoreService) VerifyPluginForAuthorization(ctx context.Context, pluginID, pluginName, pluginVersion string) error {
+	plugin, err := s.plugins.GetByKey(ctx, pluginID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("%w: 插件未在插件商店登记", ErrInvalidInput)
+		}
+		return err
+	}
+	if plugin.Status != model.PluginStatusActive {
+		return fmt.Errorf("%w: 插件未在插件商店上架", ErrInvalidInput)
+	}
+	if strings.TrimSpace(pluginName) != strings.TrimSpace(plugin.Name) {
+		return fmt.Errorf("%w: 插件名称与商店登记不一致", ErrInvalidInput)
+	}
+	versions, err := s.versions.ListByPlugin(ctx, plugin.ID)
+	if err != nil {
+		return err
+	}
+	pluginVersion = strings.TrimSpace(pluginVersion)
+	for _, v := range versions {
+		if v.ReviewStatus != model.PluginReviewApproved || v.ListingStatus != model.PluginListingListed {
+			continue
+		}
+		if pluginVersion == "" || v.Version == pluginVersion {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: 插件版本未在插件商店上架", ErrInvalidInput)
+}
+
 // PluginUser 当前登录用户
 type PluginUser struct {
 	Name        string

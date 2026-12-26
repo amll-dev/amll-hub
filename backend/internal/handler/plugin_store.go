@@ -91,15 +91,22 @@ func (h *PluginStoreHandler) Catalog(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
 }
 
+// parsePluginArtifactFile 解析 /store/artifacts/:file 路径参数，返回 sha256 与扩展名
+func parsePluginArtifactFile(name string) (sha, ext string, ok bool) {
+	match := pluginArtifactFilePattern.FindStringSubmatch(name)
+	if len(match) != 3 {
+		return "", "", false
+	}
+	return match[1], "." + match[2], true
+}
+
 // Artifact GET /api/v1/store/artifacts/:file
 func (h *PluginStoreHandler) Artifact(c *gin.Context) {
-	match := pluginArtifactFilePattern.FindStringSubmatch(c.Param("file"))
-	if len(match) != 2 {
+	sha, ext, ok := parsePluginArtifactFile(c.Param("file"))
+	if !ok {
 		pkg.NotFound(c, "插件包不存在")
 		return
 	}
-	sha := match[1]
-	ext := "." + match[2]
 	ctx, cancel := context.WithTimeout(c.Request.Context(), longTimeout)
 	defer cancel()
 

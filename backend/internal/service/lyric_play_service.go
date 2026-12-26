@@ -18,9 +18,12 @@ import (
 const (
 	// lyricPlayMaxPerIdentityPerDay 同一用户/设备每天对同一首歌最多计数 3 次
 	lyricPlayMaxPerIdentityPerDay = 3
-	lyricPlayBufferSize           = 4096
-	lyricPlayFlushSize            = 500
-	lyricPlayFlushEvery           = time.Second
+	// lyricPlayMaxPerIPPerDay 匿名场景下同一 IP 每天对同一首歌的合计上限：
+	// 保留设备号用于细分去重，同时防止换 X-Device-ID 绕过每设备 3 次限制无限刷榜
+	lyricPlayMaxPerIPPerDay = 10
+	lyricPlayBufferSize     = 4096
+	lyricPlayFlushSize      = 500
+	lyricPlayFlushEvery     = time.Second
 	// lyricPlayRankingMax 排行榜只保留前 100 名
 	lyricPlayRankingMax      = 100
 	lyricPlayDefaultPageSize = 20
@@ -84,6 +87,8 @@ type LyricPlayService struct {
 	localMu     sync.Mutex
 	localDay    string
 	localCounts map[string]int
+	// localIPCounts 匿名 IP 聚合计数（本地降级用）
+	localIPCounts map[string]int
 }
 
 func NewLyricPlayService(
@@ -138,6 +143,10 @@ func (s *LyricPlayService) RecordFetch(ctx context.Context, rawLyricFile, userID
 	if !s.allowPlay(recCtx, day, groupID, identity) {
 		return
 	}
+	// 匿名访问追加每 IP 聚合上限：设备号仍参与身份去重，但换设备号不能无限刷
+	if userID == "" && !s.allowAnonymousIP(recCtx, day, groupID, clientIP) {
+		return
+	}
 
 	select {
 	case s.ch <- lyricPlayEvent{GroupID: groupID, Day: day}:
@@ -188,12 +197,48 @@ func (s *LyricPlayService) allowPlay(ctx context.Context, day string, groupID in
 	return s.allowPlayLocal(day, groupID, identity)
 }
 
+// allowAnonymousIP 匿名播放量每 IP 聚合去重：与设备号维度的 3 次上限叠加生效。
+func (s *LyricPlayService) allowAnonymousIP(ctx context.Context, day string, groupID int64, clientIP string) bool {
+	if s.redis != nil {
+		key := fmt.Sprintf("lyric_play:dedup_ip:%s:%d:%s", day, groupID, clientIP)
+		pipe := s.redis.TxPipeline()
+		incr := pipe.Incr(ctx, key)
+		pipe.Expire(ctx, key, 48*time.Hour)
+		if _, err := pipe.Exec(ctx); err == nil {
+			return incr.Val() <= lyricPlayMaxPerIPPerDay
+		} else {
+			logrus.WithError(err).Warn("[lyric_play] redis ip dedup failed, fallback to local")
+		}
+	}
+	return s.allowAnonymousIPLocal(day, groupID, clientIP)
+}
+
+func (s *LyricPlayService) allowAnonymousIPLocal(day string, groupID int64, clientIP string) bool {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	if s.localDay != day || s.localCounts == nil {
+		s.localDay = day
+		s.localCounts = make(map[string]int)
+		s.localIPCounts = make(map[string]int)
+	}
+	if s.localIPCounts == nil {
+		s.localIPCounts = make(map[string]int)
+	}
+	if len(s.localIPCounts) > 200000 {
+		s.localIPCounts = make(map[string]int)
+	}
+	key := strconv.FormatInt(groupID, 10) + ":" + clientIP
+	s.localIPCounts[key]++
+	return s.localIPCounts[key] <= lyricPlayMaxPerIPPerDay
+}
+
 func (s *LyricPlayService) allowPlayLocal(day string, groupID int64, identity string) bool {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
 	if s.localDay != day || s.localCounts == nil {
 		s.localDay = day
 		s.localCounts = make(map[string]int)
+		s.localIPCounts = make(map[string]int)
 	}
 	if len(s.localCounts) > 200000 {
 		s.localCounts = make(map[string]int)

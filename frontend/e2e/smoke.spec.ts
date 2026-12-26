@@ -64,7 +64,8 @@ test.describe('首页', () => {
     // 顶栏品牌
     await expect(page.getByText('AMLL Hub').first()).toBeVisible();
     // 导航链接存在
-    await expect(page.getByRole('link', { name: '歌词搜索' })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: '排行榜' })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: '文档' })).toBeVisible();
   });
 
   test('统计徽章渲染 mock 数据', async ({ page }) => {
@@ -83,11 +84,11 @@ test.describe('首页', () => {
 });
 
 test.describe('导航', () => {
-  test('顶栏跳转歌词搜索页', async ({ page }) => {
+  test('顶栏跳转文档页', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('link', { name: '歌词搜索' }).click();
-    await expect(page).toHaveURL(/\/lyrics-search/);
-    await expect(page.getByRole('heading', { name: '平台歌词搜索' })).toBeVisible();
+    await page.getByRole('banner').getByRole('link', { name: '文档' }).click();
+    await expect(page).toHaveURL(/\/docs/);
+    await expect(page.getByRole('heading', { level: 1, name: '文档' })).toBeVisible();
   });
 
   test('直接访问排行榜页渲染标题', async ({ page }) => {

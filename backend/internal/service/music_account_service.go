@@ -9,8 +9,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amll-dev/amll-hub/backend/internal/pkg"
 	logrus "github.com/sirupsen/logrus"
 )
+
+// clipUpstreamBody 截断上游错误响应体，避免整段 HTML/大响应进入错误信息、前端响应与日志
+func clipUpstreamBody(raw []byte) string {
+	return pkg.Truncate(strings.TrimSpace(string(raw)), 300)
+}
 
 // 音源平台标识
 const (
@@ -212,11 +218,15 @@ func (s *MusicAccountService) Logout(ctx context.Context, platform string) error
 			}
 		}
 		if s.cloud != nil {
-			s.cloud.ClearCredential()
+			if err := s.cloud.ClearCredential(); err != nil {
+				return fmt.Errorf("%w: 保存登出状态失败，请稍后重试", ErrUpstreamUnavailable)
+			}
 		}
 	case MusicPlatformQQMusic:
 		if s.qm != nil {
-			s.qm.ClearCredential()
+			if err := s.qm.ClearCredential(); err != nil {
+				return fmt.Errorf("%w: 保存登出状态失败，请稍后重试", ErrUpstreamUnavailable)
+			}
 		}
 	}
 	return nil

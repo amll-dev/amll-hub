@@ -54,7 +54,7 @@ export function Footer() {
               </span>
             </div>
             <p className="mt-3 text-sm text-ink-2">与 AMLL 歌词生态协作</p>
-            <p className="mt-1 text-xs text-ink-3">原 AMLL DB（amlldb）歌词站升级版</p>
+            <p className="mt-1 text-xs text-ink-3">原 AMLL DB（amlldb）歌词站重构版</p>
             <p className="mt-1 text-xs text-ink-3">测试版本，不代表最终品质</p>
             <p className="mt-4 text-xs text-ink-3">© 2026 AMLL Hub</p>
           </div>

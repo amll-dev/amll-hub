@@ -30,7 +30,7 @@ type CloudMusicService struct {
 // NewCloudMusicService 构造函数；优先使用持久化凭据，未配置时 client=nil，调用时返回错误
 func NewCloudMusicService(cfg *config.Config, redisClient *redis.Client) *CloudMusicService {
 	s := &CloudMusicService{cfg: cfg, redis: redisClient}
-	s.store = newNCMCredentialStore(redisClient, cfg.NCM.CookieKey, cfg.NCM.MusicU)
+	s.store = newNCMCredentialStore(redisClient, cfg.NCM.CookieKey, cfg.NCM.MusicU, cfg.Security.CredentialEncryptionKey)
 
 	cookie, _ := s.store.Load()
 	cookie = normalizeNeteaseCookie(cookie)
@@ -104,13 +104,16 @@ func (s *CloudMusicService) ReplaceCredential(expected, next string) bool {
 }
 
 // ClearCredential 彻底退出：清空内存与 Redis 凭据，重启后也不再回退环境变量初值
-func (s *CloudMusicService) ClearCredential() {
+func (s *CloudMusicService) ClearCredential() error {
 	s.mu.Lock()
-	s.store.Clear()
+	defer s.mu.Unlock()
+	if err := s.store.Clear(); err != nil {
+		return err
+	}
 	s.token = ""
 	s.client = nil
-	s.mu.Unlock()
 	logrus.Info("ncm credential cleared")
+	return nil
 }
 
 // Search 搜索音乐
